@@ -1,0 +1,219 @@
+// SharePoint-Anbindung über Microsoft Graph.
+// Gemeinsamer Baustein für Aufmaß-App und späteres Dashboard:
+// Anmeldung, Ordner lesen, Datei hochladen.
+
+import { CONFIG } from './config.js';
+
+let msalApp = null;
+let konto = null;
+
+export function istEingerichtet() {
+  return CONFIG.clientId && !CONFIG.clientId.startsWith('HIER-');
+}
+
+export async function anmeldungStarten() {
+  if (!istEingerichtet()) return null;
+  if (!window.msal) throw new Error('Anmeldebaustein (MSAL) fehlt');
+  msalApp = new window.msal.PublicClientApplication({
+    auth: {
+      clientId: CONFIG.clientId,
+      authority: `https://login.microsoftonline.com/${CONFIG.tenant}`,
+      redirectUri: new URL('./', location.href).href,
+    },
+    cache: { cacheLocation: 'localStorage' },
+  });
+  await msalApp.initialize();
+  const antwort = await msalApp.handleRedirectPromise();
+  if (antwort?.account) konto = antwort.account;
+  if (!konto) konto = msalApp.getAllAccounts()[0] || null;
+  if (konto) msalApp.setActiveAccount(konto);
+  return konto;
+}
+
+export function angemeldet() { return konto; }
+
+export async function anmelden() {
+  if (!msalApp) throw new Error('SharePoint ist noch nicht eingerichtet (Client-ID fehlt).');
+  await msalApp.loginRedirect({ scopes: CONFIG.scopes, prompt: 'select_account' });
+}
+
+export async function abmelden() {
+  if (msalApp && konto) await msalApp.logoutRedirect({ account: konto });
+}
+
+async function token() {
+  if (!konto) throw new Error('Nicht angemeldet');
+  try {
+    const r = await msalApp.acquireTokenSilent({ scopes: CONFIG.scopes, account: konto });
+    return r.accessToken;
+  } catch (e) {
+    if (e instanceof window.msal.InteractionRequiredAuthError) {
+      await msalApp.acquireTokenRedirect({ scopes: CONFIG.scopes, account: konto });
+    }
+    throw e;
+  }
+}
+
+async function graph(pfad, opt = {}) {
+  const t = await token();
+  const r = await fetch('https://graph.microsoft.com/v1.0' + pfad, {
+    ...opt,
+    headers: { Authorization: 'Bearer ' + t, ...(opt.headers || {}) },
+  });
+  if (!r.ok) {
+    let text = '';
+    try { text = (await r.json()).error?.message || ''; } catch { /* leer */ }
+    const f = new Error(`SharePoint meldet ${r.status}${text ? ': ' + text : ''}`);
+    f.status = r.status; // für die Einordnung: vorübergehend oder dauerhaft
+    throw f;
+  }
+  return r.status === 204 ? null : r.json();
+}
+
+const pfadKodieren = (p) => p.split('/').map(encodeURIComponent).join('/');
+
+/** Ordner per Pfad holen ('' = Wurzel der Bibliothek) */
+export async function ordnerPerPfad(pfad) {
+  const d = CONFIG.driveId;
+  const el = pfad ? await graph(`/drives/${d}/root:/${pfadKodieren(pfad)}`) : await graph(`/drives/${d}/root`);
+  return { id: el.id, name: el.name || 'Dokumente', pfad };
+}
+
+/** Unterordner eines Ordners, alphabetisch */
+export async function unterordner(ordnerId) {
+  const d = CONFIG.driveId;
+  let url = `/drives/${d}/items/${ordnerId}/children?$select=id,name,folder,lastModifiedDateTime&$top=999`;
+  const liste = [];
+  while (url) {
+    const r = await graph(url.replace('https://graph.microsoft.com/v1.0', ''));
+    for (const el of r.value) if (el.folder) liste.push({ id: el.id, name: el.name, geaendert: el.lastModifiedDateTime });
+    url = r['@odata.nextLink'] || null;
+  }
+  return liste.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+}
+
+/** Liegt die Datei schon mit gleicher Größe im Ordner? (Schutz vor Doppelten beim Nachladen) */
+/**
+ * QuickXorHash (Microsoft, für OneDrive/SharePoint): 160-Bit-Ring, jedes Byte 11 Bit weiter
+ * hineingeXORt, am Ende die Länge (64 Bit) in die letzten 8 Byte. Ergebnis Base64.
+ */
+export async function quickXorHash(blob) {
+  const daten = new Uint8Array(await blob.arrayBuffer());
+  const ring = new Uint8Array(20);
+  let bit = 0;
+  for (let i = 0; i < daten.length; i++) {
+    const b = daten[i], idx = bit >> 3, off = bit & 7;
+    ring[idx] ^= (b << off) & 0xff;
+    if (off) ring[(idx + 1) % 20] ^= b >> (8 - off);
+    bit = (bit + 11) % 160;
+  }
+  let laenge = daten.length;
+  for (let k = 0; k < 8; k++) { ring[12 + k] ^= laenge & 0xff; laenge = Math.floor(laenge / 256); }
+  return btoa(String.fromCharCode(...ring));
+}
+
+/**
+ * Ist dieser Inhalt seit unserem Upload-Versuch schon im Ordner angekommen? Auch unter dem
+ * Namen, den SharePoint bei gleichem Namen vergibt ("Name 1.pdf"). Erkannt wird die Datei
+ * am Inhalt (QuickXorHash), nicht nur an Name und Größe.
+ * seit: Zeitpunkt unseres Upload-Versuchs (2 Min. Toleranz für Uhren).
+ */
+export async function dateiVorhanden(ordnerId, dateiname, blob, seit = 0) {
+  const d = CONFIG.driveId;
+  const punkt = dateiname.lastIndexOf('.');
+  const stamm = punkt > 0 ? dateiname.slice(0, punkt) : dateiname;
+  const endung = punkt > 0 ? dateiname.slice(punkt) : '';
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const muster = new RegExp('^' + esc(stamm) + '( \\d+)?' + esc(endung) + '$', 'i');
+  let hash = null;
+  let url = `/drives/${d}/items/${ordnerId}/children?$select=id,name,size,createdDateTime,file&$top=200`;
+  for (let seite = 0; url && seite < 20; seite++) {
+    const r = await graph(url);
+    for (const el of r.value || []) {
+      if (!el.file || !muster.test(el.name) || el.size !== blob.size) continue;
+      if (seit && Date.parse(el.createdDateTime) < seit - 120000) continue;
+      hash = hash || await quickXorHash(blob);
+      if (el.file.hashes?.quickXorHash === hash) return true;
+    }
+    url = r['@odata.nextLink'] ? r['@odata.nextLink'].replace('https://graph.microsoft.com/v1.0', '') : null;
+  }
+  return false;
+}
+
+/** Datei in Ordner hochladen; bei gleichem Namen legt SharePoint "Name 1.pdf" an */
+export async function hochladen(ordnerId, dateiname, blob) {
+  const d = CONFIG.driveId;
+  const pfad = `/drives/${d}/items/${ordnerId}:/${encodeURIComponent(dateiname)}:/content?@microsoft.graph.conflictBehavior=rename`;
+  if (blob.size < 3.5 * 1024 * 1024) {
+    return graph(pfad, { method: 'PUT', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
+  }
+  // große Dateien: Upload-Sitzung in Stücken
+  const s = await graph(`/drives/${d}/items/${ordnerId}:/${encodeURIComponent(dateiname)}:/createUploadSession`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'rename' } }),
+  });
+  const stueck = 320 * 1024 * 10;
+  let ergebnis = null;
+  for (let start = 0; start < blob.size; start += stueck) {
+    const ende = Math.min(start + stueck, blob.size);
+    const r = await fetch(s.uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Range': `bytes ${start}-${ende - 1}/${blob.size}` },
+      body: blob.slice(start, ende),
+    });
+    if (!r.ok && r.status !== 202) { const f = new Error(`Upload abgebrochen (${r.status})`); f.status = r.status; throw f; }
+    if (r.status === 200 || r.status === 201) ergebnis = await r.json();
+  }
+  return ergebnis;
+}
+
+/** Dateien eines Ordners mit bestimmter Endung, neueste zuerst */
+export async function dateienImOrdner(ordnerId, endung) {
+  const liste = [];
+  let url = `/drives/${CONFIG.driveId}/items/${ordnerId}/children?$select=id,name,size,file,lastModifiedDateTime&$top=200`;
+  for (let seite = 0; url && seite < 20; seite++) {
+    const r = await graph(url);
+    for (const el of r.value || []) {
+      if (el.file && el.name.toLowerCase().endsWith(endung.toLowerCase())) liste.push({ id: el.id, name: el.name, groesse: el.size, geaendert: el.lastModifiedDateTime });
+    }
+    url = r['@odata.nextLink'] ? r['@odata.nextLink'].replace('https://graph.microsoft.com/v1.0', '') : null;
+  }
+  return liste.sort((a, b) => Date.parse(b.geaendert) - Date.parse(a.geaendert));
+}
+
+/** Inhalt einer Datei als Text (per Datei-ID) */
+export async function dateiText(dateiId) {
+  const el = await graph(`/drives/${CONFIG.driveId}/items/${dateiId}`);
+  const r = await fetch(el['@microsoft.graph.downloadUrl'], { cache: 'no-store' });
+  if (!r.ok) { const f = new Error(`SharePoint meldet ${r.status}`); f.status = r.status; throw f; }
+  return r.text();
+}
+
+/** Textdatei per Pfad lesen; null, wenn es sie noch nicht gibt */
+export async function textLesen(pfad, mitStand = false) {
+  let el;
+  try {
+    el = await graph(`/drives/${CONFIG.driveId}/root:/${pfadKodieren(pfad)}`);
+  } catch (e) {
+    if (/ 404/.test(e.message)) return null;
+    throw e;
+  }
+  const url = el['@microsoft.graph.downloadUrl'];
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`SharePoint meldet ${r.status}`);
+  const text = await r.text();
+  return mitStand ? { text, eTag: el.eTag } : text;
+}
+
+/** Kleine Textdatei per Pfad schreiben (fehlende Ordner legt SharePoint an) */
+// stand: eTag beim Lesen (nur schreiben, wenn unverändert), null = Datei darf noch nicht existieren,
+// undefined = ohne Prüfung. Bei Konflikt wirft SharePoint 412.
+export async function textSchreiben(pfad, text, typ = 'application/json', stand) {
+  const pruefen = stand === undefined ? {} : stand === null ? { 'If-None-Match': '*' } : { 'If-Match': stand };
+  return graph(`/drives/${CONFIG.driveId}/root:/${pfadKodieren(pfad)}:/content`, {
+    method: 'PUT',
+    headers: { 'Content-Type': typ, ...pruefen },
+    body: new Blob([text], { type: typ }),
+  });
+}
+

@@ -1,0 +1,131 @@
+// Zuschnitt (Z) für Kantteile: Summe aller Schenkelmaße, Umschläge und Falze voll,
+// kein Abzug, kein K-Faktor, keine Rundung (Regel Stefan, 08.12.2026).
+// Alle Maße in Zentimetern (Stefan, 08.12.2026), Z in cm mit Nachkommastelle.
+//
+// Ein Bauteil ist ein Linienzug oder eine Linie (Korrekturstift, Standarddetail) oder ein großer Freihandstrich.
+// Maße kommen aus
+//  - el.masse[i]: per Antippen eingegeben oder aus Handschrift bestätigt
+//  - einer Maßlinie (typ 'mass') parallel und nah am Schenkel
+
+import { zugAnalysieren } from './formen.js';
+
+// Freihandstriche ab dieser Größe (Blatteinheiten) gelten als Teil, kleinere sind Schrift
+export const FREIHAND_TEIL_MIN = 450;
+
+const formCache = new WeakMap();
+/**
+ * Schenkelgeometrie eines Bauteils: {punkte, rund, ohneMass}.
+ * Korrekturstift/Details: direkt am Element. Freihandstrich: Ecken und Rundungen werden
+ * aus dem Strich gesucht, die Zeichnung selbst bleibt unverändert.
+ */
+export function bauteilForm(el) {
+  if (el.typ !== 'strich') return { punkte: el.punkte, rund: el.rund || [], ohneMass: el.ohneMass || [] };
+  const pts = el.punkte, n = pts.length;
+  const sig = n + ':' + pts[0] + ':' + pts[n >> 1] + ':' + pts[n - 1];
+  let c = formCache.get(el);
+  if (!c || c.sig !== sig) {
+    const z = zugAnalysieren(pts.map(q => [q[0], q[1]]), 1);
+    c = { sig, punkte: z.punkte, rund: z.rund, ohneMass: [] };
+    formCache.set(el, c);
+  }
+  return c;
+}
+
+function strichGross(el) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const q of el.punkte) { minX = Math.min(minX, q[0]); maxX = Math.max(maxX, q[0]); minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]); }
+  return Math.max(maxX - minX, maxY - minY) >= FREIHAND_TEIL_MIN;
+}
+
+export function istBauteil(el) {
+  if (el.typ === 'strich') return !el.sid && el.punkte?.length >= 3 && strichGross(el);
+  return (el.typ === 'linienzug' || el.typ === 'linie') && !el.bogen && el.punkte?.length >= 2;
+}
+
+// Schenkel, die ein Maß brauchen (Falzversatz bei Details zählt nicht; ein Bogen ist ein Schenkel)
+export function schenkelListe(el) {
+  const f = bauteilForm(el);
+  const ohne = new Set([...f.ohneMass, ...f.rund]); // Segment Bogenmitte -> Bogenende gehört zum Bogen davor
+  const s = [];
+  for (let i = 0; i < f.punkte.length - 1; i++) if (!ohne.has(i)) s.push(i);
+  return s;
+}
+
+/** Anfang, Ende und Mitte von Schenkel i (beim Bogen: Mitte auf dem Bogen) */
+export function schenkelStrecke(el, i) {
+  const f = bauteilForm(el);
+  const a = f.punkte[i];
+  if (f.rund.includes(i + 1)) return { a, b: f.punkte[i + 2], m: f.punkte[i + 1], bogen: true };
+  const b = f.punkte[i + 1];
+  return { a, b, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], bogen: false };
+}
+
+// streng: der ganze Text muss eine Zahl sein (optional "cm"), sonst null. Für die Maßeingabe,
+// damit z. B. "15-20" nicht still als 15 gilt. Ohne streng: erste Zahl im Text (Maßlinien "15 cm").
+export function zahlAus(text, streng = false) {
+  const roh = String(text || '').replace(/\s/g, '');
+  if (streng && !/^\d+(?:[.,]\d+)?(?:cm)?$/i.test(roh)) return null;
+  const m = roh.match(/\d+(?:[.,]\d+)?/);
+  if (!m) return null;
+  let t = m[0];
+  // "1.250" als Tausenderpunkt lesen, "12,5" als Komma
+  if (/^\d{1,3}\.\d{3}$/.test(t)) t = t.replace('.', '');
+  return parseFloat(t.replace(',', '.'));
+}
+
+function abstandPunktStrecke(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const l2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+  return { d: Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy), t };
+}
+
+// Maßlinie, die zu Schenkel i gehört
+function massliniFuer(el, i, massLinien) {
+  const { a, b } = schenkelStrecke(el, i);
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const ws = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  let best = null, bestD = Infinity;
+  for (const m of massLinien) {
+    const [p, q] = m.punkte;
+    let dw = Math.abs(Math.atan2(q[1] - p[1], q[0] - p[0]) - ws) % Math.PI;
+    if (dw > Math.PI / 2) dw = Math.PI - dw;
+    if (dw > 0.26) continue; // nicht parallel (15°)
+    const mitte = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    const { d, t } = abstandPunktStrecke(mitte, a, b);
+    if (t <= 0.02 || t >= 0.98) continue;
+    if (d > Math.max(250, 0.6 * len)) continue;
+    if (d < bestD) { bestD = d; best = m; }
+  }
+  return best;
+}
+
+// { werte: {i: zahl}, fehlend: Anzahl, summe }
+// Handschriftliches Maß gilt nur, solange seine Striche noch auf dem Blatt sind
+export function handGueltig(el, i, sids) {
+  const quelle = el.masseHand?.[i];
+  if (!Array.isArray(quelle)) return true;
+  return quelle.length > 0 && quelle.every(id => sids.has(id)); // ein Strich radiert = Maß weg
+}
+
+export function zuschnitt(el, elemente) {
+  const massLinien = elemente.filter(x => x.typ === 'mass' && zahlAus(x.text) != null);
+  const sids = new Set(elemente.filter(x => x.sid).map(x => x.sid));
+  const werte = {};
+  let fehlend = 0, summe = 0;
+  for (const i of schenkelListe(el)) {
+    let w = el.masse?.[i];
+    if (w != null && !handGueltig(el, i, sids)) w = null;
+    if (w == null) {
+      const m = massliniFuer(el, i, massLinien);
+      if (m) w = zahlAus(m.text);
+    }
+    if (w == null) fehlend++;
+    else { werte[i] = w; summe += w; }
+  }
+  return { werte, fehlend, summe: Math.round(summe * 1000) / 1000 };
+}
+
+export function zahlText(z) {
+  return String(z).replace('.', ',');
+}

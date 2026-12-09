@@ -1,0 +1,1390 @@
+// Zeichenfläche der Aufmaß-App.
+// Eigenständiger Baustein: kennt weder SharePoint noch Bedienleiste.
+// Das spätere Dashboard bindet ihn genauso ein wie die App selbst.
+
+import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
+import { istBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm } from './zuschnitt.js';
+
+const HAND_AUSBLENDEN_MS = 5000; // blaue Kontrollwerte so lange nach vollständigem Z sichtbar
+const FINGER_TIPP_MS = 300, FINGER_TIPP_PX = 10;
+
+// Blatt: A4 quer, 1 Einheit = 0,1 mm
+export const BLATT_BREITE = 2970;
+export const BLATT_HOEHE = 2100;
+const RASTER = 50; // 5 mm Kästchen
+
+export const STAERKEN = { duenn: 4, mittel: 8, dick: 16, sehrdick: 28 };
+export const TEXTGROESSEN = { duenn: 45, mittel: 65, dick: 95, sehrdick: 130 };
+
+// Blattkopf wie der MemoMeister-Schmierzettel
+export const KOPF_HOEHE = 250;
+// Seiten liegen untereinander, mit einem Spalt dazwischen
+export const SPALT = 160;
+export const SEITE = BLATT_HOEHE + SPALT;
+const KOPF_FELDER = [['kunde', 'Kunde'], ['baustelle', 'Baustelle'], ['projektNr', 'Projekt-Nr.'], ['datum', 'Datum'], ['ersteller', 'Erstellt von'], ['material', 'Material']];
+const logoBild = new Image();
+logoBild.src = new URL('../icons/logo.png', import.meta.url).href;
+
+function abstandPunktStrecke(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const l2 = dx * dx + dy * dy;
+  let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+function pfadLaengeL(p) {
+  let l = 0;
+  for (let i = 1; i < p.length; i++) l += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+  return l;
+}
+
+function rechteckAus(a, b) {
+  return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+}
+
+function imVieleck(pt, poly) {
+  let innen = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi || 1e-9) + xi) innen = !innen;
+  }
+  return innen;
+}
+
+// Rahmen eines Elements in Blattkoordinaten
+function rahmenVon(el, editor) {
+  switch (el.typ) {
+    case 'kreis': return { minX: el.cx - el.r, minY: el.cy - el.r, maxX: el.cx + el.r, maxY: el.cy + el.r };
+    case 'ellipse': {
+      const w = el.winkel || 0, c = Math.cos(w), s = Math.sin(w);
+      const hw = Math.hypot(el.rx * c, el.ry * s), hh = Math.hypot(el.rx * s, el.ry * c);
+      return { minX: el.cx - hw, minY: el.cy - hh, maxX: el.cx + hw, maxY: el.cy + hh };
+    }
+    case 'bild': {
+      const w = el.winkel || 0, c = Math.abs(Math.cos(w)), s = Math.abs(Math.sin(w));
+      const hw = (el.w * c + el.h * s) / 2, hh = (el.w * s + el.h * c) / 2;
+      return { minX: el.cx - hw, minY: el.cy - hh, maxX: el.cx + hw, maxY: el.cy + hh };
+    }
+    case 'text': {
+      const m = editor._textMasse(el);
+      const w = el.winkel || 0, c = Math.cos(w), s = Math.sin(w);
+      const ecken = [[0, 0], [m.w, 0], [0, m.h], [m.w, m.h]].map(([x, y]) => [el.x + x * c - y * s, el.y + x * s + y * c]);
+      const xs = ecken.map(q => q[0]), ys = ecken.map(q => q[1]);
+      return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+    }
+    default: {
+      const pts = el.rund?.length ? zugDicht(el.punkte, el.rund) : el.punkte;
+      const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]);
+      return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+    }
+  }
+}
+
+// Element aus seiner Vorlage um (cx, cy) drehen, w im Bogenmaß, im Uhrzeigersinn auf dem Blatt
+function gedrehtes(orig, cx, cy, w) {
+  const el = JSON.parse(JSON.stringify(orig));
+  const c = Math.cos(w), s = Math.sin(w);
+  const rot = (x, y) => [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+  if (el.punkte) for (const q of el.punkte) { const [x, y] = rot(q[0], q[1]); q[0] = x; q[1] = y; }
+  if (el.typ === 'kreis' || el.typ === 'ellipse' || el.typ === 'bild') [el.cx, el.cy] = rot(el.cx, el.cy);
+  if (el.typ === 'ellipse' || el.typ === 'text' || el.typ === 'bild') el.winkel = ((el.winkel || 0) + w) % (2 * Math.PI);
+  if (el.typ === 'text') [el.x, el.y] = rot(el.x, el.y);
+  return el;
+}
+
+// Element aus seiner Vorlage skalieren, Bezugspunkt (ax, ay)
+function skaliertes(orig, ax, ay, sx, sy) {
+  const el = JSON.parse(JSON.stringify(orig));
+  const tx = (x) => ax + (x - ax) * sx, ty = (y) => ay + (y - ay) * sy;
+  if (el.punkte) for (const q of el.punkte) { q[0] = tx(q[0]); q[1] = ty(q[1]); }
+  if (el.typ === 'kreis') {
+    el.cx = tx(el.cx); el.cy = ty(el.cy);
+    if (Math.abs(Math.abs(sx) - Math.abs(sy)) < 1e-6) el.r *= Math.abs(sx);
+    else { el.typ = 'ellipse'; el.rx = el.r * Math.abs(sx); el.ry = el.r * Math.abs(sy); delete el.r; }
+  } else if (el.typ === 'ellipse') {
+    el.cx = tx(el.cx); el.cy = ty(el.cy); el.rx *= Math.abs(sx); el.ry *= Math.abs(sy);
+  } else if (el.typ === 'bild') {
+    el.cx = tx(el.cx); el.cy = ty(el.cy); el.w *= Math.abs(sx); el.h *= Math.abs(sy);
+  } else if (el.typ === 'text') {
+    el.x = tx(el.x); el.y = ty(el.y);
+    el.groesse = Math.max(10, el.groesse * Math.sqrt(Math.abs(sx * sy)));
+  }
+  return el;
+}
+
+function verschieben(el, dx, dy) {
+  if (el.punkte) for (const q of el.punkte) { q[0] += dx; q[1] += dy; }
+  if ('cx' in el) { el.cx += dx; el.cy += dy; }
+  if (el.typ === 'text') { el.x += dx; el.y += dy; }
+}
+
+export class Editor {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {object} hooks onAenderung(), onTextAnfrage({x,y,element}), onZustand()
+   */
+  constructor(canvas, hooks = {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.hooks = hooks;
+    this.elemente = [];
+    this.verlauf = [];
+    this.zukunft = [];
+    this.werkzeug = 'stift';
+    this.farbe = '#111111';
+    this.staerke = 'mittel';
+    this.raster = true;
+    this.fingerZeichnet = true; // false: Finger verschieben/zoomen nur, Stift zeichnet (Handballen stört nicht)
+    this.view = { s: 1, ox: 0, oy: 0 };
+    this.zeiger = new Map();    // aktive Pointer
+    this.aktuell = null;        // Strich in Arbeit
+    this.geste = null;          // Zwei-Finger-Zoom
+    this.stiftGesehen = false;
+    this._geplant = false;
+    this.auswahl = [];          // markierte Elemente (Werkzeug "auswahl")
+    this.bilder = {};           // Bild-Id -> data-URL (nicht im Rückgängig-Verlauf)
+    this._bildCache = new Map();
+    this._handSicht = new WeakMap();
+    this._rahmenCache = new WeakMap();
+    this._textCache = new WeakMap();
+    this._schicht = null; this._vollMs = 0;
+    this.formTyp = 'rechteck';  // Werkzeug "form": rechteck, kreis, bogen, pfeil
+    this.kopf = { kunde: '', baustelle: '', projektNr: '', datum: '', ersteller: '', material: '' };
+    logoBild.addEventListener('load', () => this.zeichnen());
+
+    canvas.style.touchAction = 'none';
+    canvas.addEventListener('pointerdown', e => this._down(e));
+    canvas.addEventListener('pointermove', e => this._move(e));
+    canvas.addEventListener('pointerup', e => this._up(e));
+    canvas.addEventListener('pointercancel', e => this._up(e, true));
+    canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') this._up(e); });
+    canvas.addEventListener('wheel', e => this._wheel(e), { passive: false });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    new ResizeObserver(() => this.groesseAnpassen()).observe(canvas);
+    this.groesseAnpassen();
+    this.einpassen();
+  }
+
+  // ---------- Ansicht ----------
+  groesseAnpassen() {
+    const r = this.canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    this.canvas.width = Math.max(1, Math.round(r.width * dpr));
+    this.canvas.height = Math.max(1, Math.round(r.height * dpr));
+    this.dpr = dpr;
+    if (!this._eingepasst) this.einpassen();
+    this.zeichnen();
+  }
+
+  einpassen() {
+    const r = this.canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const rand = 16;
+    const s = Math.min((r.width - 2 * rand) / BLATT_BREITE, (r.height - 2 * rand) / BLATT_HOEHE);
+    this.view = { s, ox: (r.width - BLATT_BREITE * s) / 2, oy: (r.height - BLATT_HOEHE * s) / 2 };
+    this._eingepasst = true;
+    this.zeichnen();
+  }
+
+  _zuDok(e) {
+    const r = this.canvas.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    return [(x - this.view.ox) / this.view.s, (y - this.view.oy) / this.view.s];
+  }
+
+  _zoomUm(sx, sy, faktor) {
+    const v = this.view;
+    const neu = Math.min(Math.max(v.s * faktor, 0.05), 8);
+    const f = neu / v.s;
+    v.ox = sx - (sx - v.ox) * f;
+    v.oy = sy - (sy - v.oy) * f;
+    v.s = neu;
+    this.zeichnen();
+  }
+
+  _wheel(e) {
+    e.preventDefault();
+    const r = this.canvas.getBoundingClientRect();
+    if (e.ctrlKey || !e.shiftKey) this._zoomUm(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
+  }
+
+  // ---------- Eingabe ----------
+  _istGeste(e) {
+    if (this.werkzeug === 'hand') return true;
+    if (e.pointerType !== 'touch') return false;
+    return !this.fingerZeichnet || this._fingerAnzahl() > 1;
+  }
+
+  _down(e) {
+    if (e.pointerType === 'pen') { this._stiftZeit = Date.now(); this._fingerTipp = null; }
+    if (e.pointerType === 'pen' && !this.stiftGesehen) {
+      // erster Stiftkontakt: ab jetzt zeichnet nur der Stift, Finger verschieben
+      this.stiftGesehen = true;
+      this.fingerZeichnet = false;
+      this.hooks.onZustand?.();
+    }
+    this.canvas.setPointerCapture?.(e.pointerId);
+    this.zeiger.set(e.pointerId, { x: e.clientX, y: e.clientY, typ: e.pointerType });
+
+    // zweiter Finger: laufenden Fingerstrich verwerfen, Zoom beginnen
+    if (e.pointerType === 'touch' && this._fingerAnzahl() === 2) {
+      this._fingerTipp = null;
+      if (this.aktuell && this.aktuell.typFinger) this.aktuell = null;
+      this._gesteStarten();
+      return;
+    }
+    // Handballen, während der Stift zeichnet: ignorieren
+    if (e.pointerType === 'touch' && this.aktuell && !this.aktuell.typFinger) return;
+    if (this._istGeste(e)) {
+      // kurzer Fingertipp ohne Bewegung = Antippen (Kopf, blaue Werte, Z); nur ein Finger, Stift nicht auf dem Blatt
+      this._fingerTipp = e.pointerType === 'touch' && this._fingerAnzahl() === 1 && !this.aktuell
+        ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() } : null;
+      this._gesteStarten();
+      return;
+    }
+    if (this.aktuell) return; // es zeichnet schon jemand
+
+    const p = this._zuDok(e);
+    const druck = e.pointerType === 'pen' ? (e.pressure || 0.5) : 0.5;
+    // Tippen in den Blattkopf: Felder bearbeiten (dort wird nicht gezeichnet)
+    const yS = ((p[1] % SEITE) + SEITE) % SEITE;
+    if (p[1] >= 0 && Math.floor(p[1] / SEITE) < this.anzeigeSeiten() && yS < KOPF_HOEHE && p[0] >= 0 && p[0] <= BLATT_BREITE && this.werkzeug !== 'hand'
+        && !(this.werkzeug === 'auswahl' && this.auswahl.length)) {
+      this.aktuell = { id: e.pointerId, kopfTipp: true };
+      return;
+    }
+    const ziel = this.werkzeug !== 'hand' && this.werkzeug !== 'radierer' ? this._tippZiel(p) : null;
+    if (ziel && (ziel.handLabel || ziel.zTipp)) {
+      this.aktuell = { id: e.pointerId, ...ziel };
+      return;
+    }
+    if (this.werkzeug === 'form') {
+      this.aktuell = { id: e.pointerId, form: true, a: p, b: p };
+    } else if (this.werkzeug === 'stift' || this.werkzeug === 'korrektur') {
+      this.aktuell = { id: e.pointerId, punkte: [[p[0], p[1], druck]], typFinger: e.pointerType === 'touch', stift: e.pointerType === 'pen' };
+    } else if (this.werkzeug === 'radierer') {
+      this.aktuell = { id: e.pointerId, radieren: true, geloescht: false };
+      this._radieren(p);
+    } else if (this.werkzeug === 'text') {
+      this.aktuell = { id: e.pointerId, textTipp: p };
+    } else if (this.werkzeug === 'auswahl') {
+      const r = this.auswahlRahmen();
+      const tol = 14 / this.view.s;
+      const anf = this._anfasserBei(p);
+      const dg = this._drehGriff();
+      if (dg && Math.hypot(p[0] - dg.x, p[1] - dg.y) < 22 / this.view.s) {
+        const mitte = [(r.minX + r.maxX) / 2, (r.minY + r.maxY) / 2];
+        this.aktuell = { id: e.pointerId, drehen: true, mitte, start: Math.atan2(p[1] - mitte[1], p[0] - mitte[0]), orig: this.auswahl.map(x => JSON.parse(JSON.stringify(x))), gesichert: false };
+      } else if (anf) {
+        this.aktuell = { id: e.pointerId, skalieren: anf, start: p, rahmen: r, orig: this.auswahl.map(x => JSON.parse(JSON.stringify(x))), gesichert: false };
+      } else if (r && p[0] > r.minX - tol && p[0] < r.maxX + tol && p[1] > r.minY - tol && p[1] < r.maxY + tol) {
+        this.aktuell = { id: e.pointerId, ziehen: true, letzter: p, gesichert: false };
+      } else {
+        this.aktuell = { id: e.pointerId, lasso: [p] };
+      }
+    }
+    this.zeichnen();
+  }
+
+  _move(e) {
+    const z = this.zeiger.get(e.pointerId);
+    if (!z) return;
+    z.x = e.clientX; z.y = e.clientY;
+    const ft = this._fingerTipp;
+    if (ft && ft.id === e.pointerId && Math.hypot(e.clientX - ft.x, e.clientY - ft.y) > FINGER_TIPP_PX) this._fingerTipp = null;
+    const a = this.aktuell;
+    if (this.geste && (!a || a.id !== e.pointerId)) { this._gesteBewegen(); return; }
+    if (!a || a.id !== e.pointerId) return;
+    const evts = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    if (a.punkte) {
+      for (const ce of evts.length ? evts : [e]) {
+        const p = this._zuDok(ce);
+        a.punkte.push([p[0], p[1], ce.pointerType === 'pen' ? (ce.pressure || 0.5) : 0.5]);
+      }
+      this._planen();
+    } else if (a.radieren) {
+      this._radieren(this._zuDok(e));
+    } else if (a.lasso) {
+      a.lasso.push(this._zuDok(e));
+      this._planen();
+    } else if (a.form) {
+      a.b = this._zuDok(e);
+      this._planen();
+    } else if (a.drehen) {
+      if (!a.gesichert) { this._sichern(); a.gesichert = true; }
+      const q = this._zuDok(e);
+      const w = Math.atan2(q[1] - a.mitte[1], q[0] - a.mitte[0]) - a.start; // stufenlos
+      a.winkel = w;
+      a.orig.forEach((o, i) => {
+        const el = this.auswahl[i];
+        for (const k of Object.keys(el)) delete el[k];
+        Object.assign(el, gedrehtes(o, a.mitte[0], a.mitte[1], w));
+      });
+      this._auswahlMelden();
+      this._planen();
+    } else if (a.skalieren) {
+      if (!a.gesichert) { this._sichern(); a.gesichert = true; }
+      this._skalieren(a, this._zuDok(e));
+      this._auswahlMelden();
+      this._planen();
+    } else if (a.ziehen) {
+      const p = this._zuDok(e);
+      const dx = p[0] - a.letzter[0], dy = p[1] - a.letzter[1];
+      if (!a.gesichert) { this._sichern(); a.gesichert = true; }
+      for (const el of this.auswahl) verschieben(el, dx, dy);
+      a.letzter = p;
+      this._auswahlMelden();
+      this._planen();
+    }
+  }
+
+  _up(e, abbruch = false) {
+    this.zeiger.delete(e.pointerId);
+    const ft = this._fingerTipp;
+    if (ft && ft.id === e.pointerId) {
+      this._fingerTipp = null;
+      const kurz = Date.now() - ft.t < FINGER_TIPP_MS;
+      const stiftDazwischen = (this._stiftZeit || 0) >= ft.t;
+      if (!abbruch && kurz && !stiftDazwischen && !this.aktuell && this._fingerAnzahl() === 0
+          && Math.hypot(e.clientX - ft.x, e.clientY - ft.y) <= FINGER_TIPP_PX) {
+        const ziel = this._tippZiel(this._zuDok(e));
+        if (ziel) setTimeout(() => this._tippAusfuehren(ziel), 0);
+      }
+    }
+    const a = this.aktuell;
+    if (this.geste && (!a || a.id !== e.pointerId)) {
+      if (this._gestenZeiger().length === 0) { this.geste = null; this.zeichnen(); }
+      else this._gesteStarten();
+      return;
+    }
+    if (!a || a.id !== e.pointerId) return;
+    this.aktuell = null;
+    if (abbruch) { this.zeichnen(); return; }
+
+    if (a.punkte && a.punkte.length) {
+      const st = STAERKEN[this.staerke];
+      if (this.werkzeug === 'korrektur') {
+        const endp = this.elemente.flatMap(endpunkteVon);
+        const form = formErkennen(a.punkte.map(q => [q[0], q[1]]), endp, this.view.s);
+        this._hinzu({ ...form, farbe: this.farbe, breite: st });
+      } else {
+        const pts = a.punkte.length === 1 ? [a.punkte[0], [a.punkte[0][0] + 0.1, a.punkte[0][1], a.punkte[0][2]]] : a.punkte;
+        const strich = { typ: 'strich', punkte: pts.map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10, Math.round(q[2] * 100) / 100]), farbe: this.farbe, breite: st, druck: !!a.stift };
+        this._hinzu(strich);
+        this.hooks.onStrichFertig?.(strich);
+      }
+    } else if (a.radieren) {
+      if (a.geloescht) this._geaendert();
+    } else if (a.textTipp) {
+      const treffer = this._trefferText(a.textTipp);
+      this.hooks.onTextAnfrage?.({ x: a.textTipp[0], y: a.textTipp[1], element: treffer });
+    } else if (a.lasso) {
+      this._lassoAuswerten(a.lasso);
+    } else if (a.ziehen || a.skalieren || a.drehen) {
+      if (a.gesichert) this._geaendert();
+    } else if (a.form) {
+      const el = this._formElement(a.a, a.b);
+      if (el) {
+        this._hinzu(el);
+        if (el.typ === 'mass') this.hooks.onMassAnfrage?.({ element: el });
+      } else if (this.formTyp === 'mass') {
+        // Antippen eines Schenkels: Maß direkt eingeben
+        const t = this._schenkelBei(a.a);
+        if (t) this.hooks.onMassAnfrage?.({ bauteil: t.el, index: t.i, wert: t.el.masse?.[t.i] });
+      }
+    } else if (a.handLabel || a.zTipp || a.kopfTipp) {
+      this._tippAusfuehren(a);
+    }
+    this.zeichnen();
+  }
+
+  // Was liegt unter p zum Antippen? (Blattkopf, blauer Kontrollwert, Z)
+  _tippZiel(p) {
+    const yS = ((p[1] % SEITE) + SEITE) % SEITE;
+    if (p[1] >= 0 && Math.floor(p[1] / SEITE) < this.anzeigeSeiten() && yS < KOPF_HOEHE && p[0] >= 0 && p[0] <= BLATT_BREITE) return { kopfTipp: true };
+    const tol = 8 / this.view.s;
+    const imRahmen = (l) => p[0] > l.minX - tol && p[0] < l.maxX + tol && p[1] > l.minY - tol && p[1] < l.maxY + tol;
+    const hl = (this._handLabels || []).find(imRahmen);
+    if (hl) return { handLabel: hl };
+    const zl = (this._zLabels || []).find(imRahmen);
+    if (zl) return { zTipp: zl };
+    return null;
+  }
+  _tippAusfuehren(a) {
+    if (a.handLabel) {
+      const { el, i, versteckt } = a.handLabel;
+      if (versteckt) this.handWerteZeigen(el);
+      else this.hooks.onMassAnfrage?.({ bauteil: el, index: i, wert: el.masse?.[i], hand: el.masseHand?.[i] });
+    } else if (a.zTipp) {
+      this.handWerteZeigen(a.zTipp.el);
+    } else if (a.kopfTipp) {
+      this.hooks.onKopfAntippen?.();
+    }
+  }
+
+  // ---------- Standardformen ----------
+  _formElement(a, b, vorschau = false) {
+    const farbe = this.farbe, breite = STAERKEN[this.staerke];
+    const min = 6 / this.view.s;
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < min) return null;
+    switch (this.formTyp) {
+      case 'rechteck': {
+        const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+        return { typ: 'vieleck', punkte: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], farbe, breite };
+      }
+      case 'kreis':
+        return { typ: 'kreis', cx: a[0], cy: a[1], r: Math.hypot(b[0] - a[0], b[1] - a[1]), farbe, breite };
+      case 'bogen': {
+        // Halbkreis über der Strecke a-b; Wölbung links der Zugrichtung (links nach rechts = nach oben)
+        const z = winkelFangen(a, b);
+        const cx = (a[0] + z[0]) / 2, cy = (a[1] + z[1]) / 2, r = Math.hypot(z[0] - a[0], z[1] - a[1]) / 2;
+        const w0 = Math.atan2(a[1] - cy, a[0] - cx);
+        const punkte = [];
+        for (let i = 0; i <= 48; i++) {
+          const w = w0 + Math.PI * i / 48;
+          punkte.push([cx + r * Math.cos(w), cy + r * Math.sin(w)]);
+        }
+        return { typ: 'linienzug', punkte, farbe, breite, bogen: true };
+      }
+      case 'mass':
+        return { typ: 'mass', punkte: [a, winkelFangen(a, b)], text: '', farbe, breite: Math.min(breite, 8), groesse: TEXTGROESSEN[this.staerke] };
+      case 'pfeil':
+        return { typ: 'pfeil', punkte: [a, winkelFangen(a, b)], farbe, breite };
+    }
+    return null;
+  }
+
+  // ---------- Größe ändern ----------
+  _anfasser() {
+    const r = this.auswahlRahmen();
+    if (!r) return [];
+    const rand = 10 / this.view.s;
+    const x0 = r.minX - rand, x1 = r.maxX + rand, y0 = r.minY - rand, y1 = r.maxY + rand, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+    return [
+      { n: 'nw', x: x0, y: y0 }, { n: 'n', x: xm, y: y0 }, { n: 'ne', x: x1, y: y0 }, { n: 'e', x: x1, y: ym },
+      { n: 'se', x: x1, y: y1 }, { n: 's', x: xm, y: y1 }, { n: 'sw', x: x0, y: y1 }, { n: 'w', x: x0, y: ym },
+    ];
+  }
+
+  _drehGriff() {
+    const r = this.auswahlRahmen();
+    if (!r) return null;
+    const rand = 10 / this.view.s;
+    return { x: (r.minX + r.maxX) / 2, y: r.minY - rand - 42 / this.view.s, y0: r.minY - rand };
+  }
+
+  // Auswahl um ihre Mitte drehen (Grad, im Uhrzeigersinn)
+  auswahlDrehen(grad) {
+    const r = this.auswahlRahmen();
+    if (!r) return;
+    this._sichern();
+    const cx = (r.minX + r.maxX) / 2, cy = (r.minY + r.maxY) / 2;
+    for (const el of this.auswahl) {
+      const neu = gedrehtes(el, cx, cy, grad * Math.PI / 180);
+      for (const k of Object.keys(el)) delete el[k];
+      Object.assign(el, neu);
+    }
+    this._geaendert();
+  }
+
+  _anfasserBei(p) {
+    const tol = 18 / this.view.s;
+    for (const h of this._anfasser()) if (Math.abs(p[0] - h.x) < tol && Math.abs(p[1] - h.y) < tol) return h.n;
+    return null;
+  }
+
+  _skalieren(a, p) {
+    const r = a.rahmen, n = a.skalieren;
+    // Bezugspunkt ist die gegenüberliegende Seite oder Ecke
+    const ax = n.includes('w') ? r.maxX : n.includes('e') ? r.minX : (r.minX + r.maxX) / 2;
+    const ay = n.includes('n') ? r.maxY : n.includes('s') ? r.minY : (r.minY + r.maxY) / 2;
+    const w = (r.maxX - r.minX) || 1, h = (r.maxY - r.minY) || 1;
+    let sx = 1, sy = 1;
+    if (n.includes('e')) sx = (p[0] - r.minX) / w;
+    if (n.includes('w')) sx = (r.maxX - p[0]) / w;
+    if (n.includes('s')) sy = (p[1] - r.minY) / h;
+    if (n.includes('n')) sy = (r.maxY - p[1]) / h;
+    if (n.length === 2) { const s = Math.max(sx, sy); sx = s; sy = s; } // Ecke: gleiches Verhältnis
+    sx = Math.max(sx, 0.05); sy = Math.max(sy, 0.05);
+    a.orig.forEach((o, i) => {
+      const el = this.auswahl[i];
+      for (const k of Object.keys(el)) delete el[k];
+      Object.assign(el, skaliertes(o, ax, ay, sx, sy));
+    });
+  }
+
+  // ---------- Blattkopf ----------
+  kopfSetzen(werte) {
+    this.kopf = { ...this.kopf, ...werte };
+    this.hooks.onAenderung?.();
+    this.zeichnen();
+  }
+
+  _kopfZeichnen(ctx, seite = 0, gesamt = 1, bildschirm = false) {
+    const k = this.kopf;
+    ctx.save();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, BLATT_BREITE, KOPF_HOEHE);
+    // Logo links
+    if (logoBild.complete && logoBild.naturalWidth) {
+      const h = 150, w = h * logoBild.naturalWidth / logoBild.naturalHeight;
+      ctx.drawImage(logoBild, 60, (KOPF_HOEHE - h) / 2, w, h);
+    } else {
+      ctx.fillStyle = '#1f3a5f'; ctx.font = 'bold 90px sans-serif'; ctx.textBaseline = 'middle';
+      ctx.fillText('ZOLYNSKI', 60, KOPF_HOEHE / 2);
+    }
+    // Felder rechts, zweispaltig
+    const x0 = 1000, spalte = 985, zeile = 72, y0 = 30;
+    ctx.textBaseline = 'top';
+    KOPF_FELDER.forEach(([key, name], i) => {
+      const sp = i < 3 ? 0 : 1, ze = i < 3 ? i : i - 3;
+      const x = x0 + sp * spalte, y = y0 + ze * zeile;
+      ctx.fillStyle = '#6b7380'; ctx.font = '34px sans-serif';
+      ctx.fillText(name, x, y + 12);
+      ctx.fillStyle = '#111111'; ctx.font = '44px sans-serif';
+      let t = k[key] || '';
+      if (bildschirm && !t && ['kunde', 'baustelle', 'projektNr', 'material'].includes(key)) {
+        // nur am Bildschirm: leeres Feld zum Ausfüllen kennzeichnen
+        ctx.fillStyle = '#e8f0fb'; ctx.fillRect(x + 235, y - 2, spalte - 265, 60);
+        ctx.fillStyle = '#8a96a6'; ctx.font = 'italic 34px sans-serif';
+        ctx.fillText('antippen', x + 250, y + 12);
+        ctx.fillStyle = '#111111'; ctx.font = '44px sans-serif';
+      }
+      while (t && ctx.measureText(t).width > spalte - 260) t = t.slice(0, -2) + '…';
+      ctx.fillText(t, x + 240, y + 6);
+      ctx.strokeStyle = '#c9d1db'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x + 235, y + 60); ctx.lineTo(x + spalte - 30, y + 60); ctx.stroke();
+    });
+    if (gesamt > 1) {
+      ctx.fillStyle = '#6b7380'; ctx.font = '32px sans-serif'; ctx.textBaseline = 'bottom';
+      ctx.fillText(`Seite ${seite + 1} von ${gesamt}`, 520, KOPF_HOEHE - 16);
+    }
+    if (bildschirm) {
+      // nur am Bildschirm: zeigt, dass der Kopf antippbar ist
+      ctx.fillStyle = '#1f6feb'; ctx.font = '56px sans-serif'; ctx.textBaseline = 'top'; ctx.textAlign = 'right';
+      ctx.fillText('✎', BLATT_BREITE - 30, 22);
+      ctx.textAlign = 'left';
+    }
+    ctx.strokeStyle = '#1f3a5f'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(40, KOPF_HOEHE - 4); ctx.lineTo(BLATT_BREITE - 40, KOPF_HOEHE - 4); ctx.stroke();
+    ctx.restore();
+  }
+
+  // ---------- Auswahl ----------
+  _lassoAuswerten(lasso) {
+    const lang = pfadLaengeL(lasso) > 30 / this.view.s;
+    if (!lang) {
+      // Antippen: oberstes Element unter dem Stift
+      const p = lasso[0];
+      const tol = Math.max(14 / this.view.s, 8);
+      const rueck = [...this.elemente].reverse();
+      const el = rueck.find(x => x.typ !== 'bild' && this._trifft(x, p, tol)) || rueck.find(x => x.typ === 'bild' && this._trifft(x, p, tol));
+      this.auswahl = el ? [el] : [];
+    } else {
+      // Rahmen oder Lasso: kurzer, fast gerader Zug = Rechteck aus Anfang und Ende
+      const zu = Math.hypot(lasso[lasso.length - 1][0] - lasso[0][0], lasso[lasso.length - 1][1] - lasso[0][1]);
+      const poly = zu > 0.5 * pfadLaengeL(lasso) ? rechteckAus(lasso[0], lasso[lasso.length - 1]) : lasso;
+      this.auswahl = this.elemente.filter(el => {
+        const b = rahmenVon(el, this);
+        return imVieleck([(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2], poly);
+      });
+    }
+    this._auswahlMelden();
+  }
+
+  auswahlRahmen() {
+    if (!this.auswahl.length) return null;
+    const r = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    for (const el of this.auswahl) {
+      const b = rahmenVon(el, this);
+      r.minX = Math.min(r.minX, b.minX); r.minY = Math.min(r.minY, b.minY);
+      r.maxX = Math.max(r.maxX, b.maxX); r.maxY = Math.max(r.maxY, b.maxY);
+    }
+    return r;
+  }
+
+  // Bildschirmrechteck der Auswahl (für die Knöpfe der App)
+  _auswahlMelden() {
+    const r = this.auswahlRahmen();
+    if (!r) { this.hooks.onAuswahl?.(null); return; }
+    const v = this.view;
+    this.hooks.onAuswahl?.({ x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length });
+  }
+
+  auswahlAufheben() {
+    if (!this.auswahl.length) return;
+    this.auswahl = [];
+    this._auswahlMelden();
+    this.zeichnen();
+  }
+
+  auswahlLoeschen() {
+    if (!this.auswahl.length) return;
+    this._sichern();
+    this.elemente = this.elemente.filter(el => !this.auswahl.includes(el));
+    this.auswahl = [];
+    this._auswahlMelden();
+    this._geaendert();
+  }
+
+  auswahlKopieren() {
+    if (!this.auswahl.length) return;
+    this._sichern();
+    const kopien = this.auswahl.map(el => JSON.parse(JSON.stringify(el)));
+    for (const k of kopien) verschieben(k, 60, 60);
+    this.elemente.push(...kopien);
+    this.auswahl = kopien;
+    this._auswahlMelden();
+    this._geaendert();
+  }
+
+  auswahlStilSetzen() {
+    if (!this.auswahl.length) return;
+    this._sichern();
+    for (const el of this.auswahl) {
+      el.farbe = this.farbe;
+      if (el.typ === 'text') el.groesse = TEXTGROESSEN[this.staerke];
+      else el.breite = STAERKEN[this.staerke];
+    }
+    this._auswahlMelden();
+    this._geaendert();
+  }
+
+  _fingerAnzahl() {
+    let n = 0;
+    for (const z of this.zeiger.values()) if (z.typ === 'touch') n++;
+    return n;
+  }
+
+  _gestenZeiger() {
+    const out = [];
+    for (const [id, z] of this.zeiger) if (!this.aktuell || this.aktuell.id !== id) out.push(z);
+    return out;
+  }
+
+  _gesteStarten() {
+    const pts = this._gestenZeiger();
+    const r = this.canvas.getBoundingClientRect();
+    if (pts.length >= 2) {
+      const [a, b] = pts;
+      this.geste = { mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, zwei: true };
+    } else if (pts.length === 1) {
+      this.geste = { mx: pts[0].x - r.left, my: pts[0].y - r.top, zwei: false };
+    }
+  }
+
+  _gesteBewegen() {
+    const g = this.geste;
+    const pts = this._gestenZeiger();
+    const r = this.canvas.getBoundingClientRect();
+    if (g.zwei && pts.length >= 2) {
+      const [a, b] = pts;
+      const mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      this.view.ox += mx - g.mx; this.view.oy += my - g.my;
+      this._zoomUm(mx, my, d / g.d);
+      g.mx = mx; g.my = my; g.d = d;
+    } else if (pts.length >= 1) {
+      const mx = pts[0].x - r.left, my = pts[0].y - r.top;
+      this.view.ox += mx - g.mx; this.view.oy += my - g.my;
+      g.mx = mx; g.my = my;
+      this.zeichnen();
+    }
+  }
+
+  // ---------- Elemente ----------
+  // Stand für Zurück/Vor: je Element ein Text. Freihandstriche machen die Masse aus und ändern
+  // sich selten, ihr Text wird deshalb gemerkt und von allen Ständen geteilt (schnell, wenig Speicher).
+  _stand() {
+    return this.elemente.map((el) => {
+      if (el.typ !== 'strich') return JSON.stringify(el);
+      const p = el.punkte, n = p.length;
+      const sig = n + ':' + p[0][0] + ',' + p[0][1] + ':' + p[n >> 1][0] + ',' + p[n >> 1][1] + ':' + p[n - 1][0] + ',' + p[n - 1][1]
+        + '|' + el.farbe + '|' + el.breite + '|' + (el.sid || '') + '|' + (el.masse ? JSON.stringify(el.masse) + JSON.stringify(el.masseHand || {}) : '');
+      let c = this._textCache.get(el);
+      if (!c || c.sig !== sig) { c = { sig, text: JSON.stringify(el) }; this._textCache.set(el, c); }
+      return c.text;
+    });
+  }
+  _standLaden(stand) { this.elemente = stand.map(t => JSON.parse(t)); }
+  _sichern() {
+    this.verlauf.push(this._stand());
+    if (this.verlauf.length > 200) this.verlauf.shift();
+    this.zukunft = [];
+  }
+
+  _geaendert() {
+    this.hooks.onAenderung?.();
+    this.hooks.onZustand?.();
+    this.zeichnen();
+  }
+
+  // ---------- Seiten ----------
+  // Rahmen eines Elements; für Freihandstriche gemerkt (sie ändern sich nur beim Verschieben/Drehen)
+  _rahmen(el) {
+    if (el.typ !== 'strich') return rahmenVon(el, this);
+    const p = el.punkte, n = p.length;
+    const sig = n + ':' + p[0][0] + ',' + p[0][1] + ':' + p[n >> 1][0] + ',' + p[n >> 1][1] + ':' + p[n - 1][0] + ',' + p[n - 1][1];
+    let c = this._rahmenCache.get(el);
+    if (!c || c.sig !== sig) { c = { sig, r: rahmenVon(el, this) }; this._rahmenCache.set(el, c); }
+    return c.r;
+  }
+  benutzteSeiten() {
+    let maxY = 0;
+    for (const el of this.elemente) maxY = Math.max(maxY, this._rahmen(el).maxY);
+    return Math.max(1, Math.floor(Math.max(0, maxY - 1) / SEITE) + 1);
+  }
+  anzeigeSeiten() { return this.benutzteSeiten() + 1; } // immer eine leere Seite zum Weiterzeichnen
+
+  // ---------- Bilder ----------
+  bildEinfuegen(url, breite, hoehe) {
+    const id = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    this.bilder[id] = url;
+    const f = Math.min(1600 / breite, 1000 / hoehe);
+    this.einfuegen([{ typ: 'bild', bild: id, cx: 0, cy: 0, w: breite * f, h: hoehe * f, winkel: 0 }]);
+  }
+  /** Wartet, bis alle eingefügten Bilder geladen sind (vor dem Export) */
+  async bilderBereit() {
+    const ids = new Set(this.elemente.filter(e => e.typ === 'bild').map(e => e.bild));
+    await Promise.all([...ids].map(id => {
+      const img = this._bild(id);
+      if (!img) return null;
+      return img.decode ? img.decode().catch(() => {}) : null;
+    }));
+  }
+  _bild(id) {
+    let img = this._bildCache.get(id);
+    if (!img && this.bilder[id]) {
+      img = new Image();
+      img.onload = () => this.zeichnen();
+      img.src = this.bilder[id];
+      this._bildCache.set(id, img);
+    }
+    return img;
+  }
+
+  // ---------- Maße und Zuschnitt ----------
+  // Abstand von p zu Schenkel i (beim Bogen zum Bogen)
+  _schenkelAbstand(el, i, p) {
+    const s = schenkelStrecke(el, i);
+    const pts = s.bogen ? zugDicht([s.a, s.m, s.b], [1]) : [s.a, s.b];
+    let d = Infinity;
+    for (let k = 1; k < pts.length; k++) d = Math.min(d, abstandPunktStrecke(p, pts[k - 1], pts[k]));
+    return d;
+  }
+  _schenkelBei(p) {
+    const tol = Math.max(20 / this.view.s, 10);
+    for (let k = this.elemente.length - 1; k >= 0; k--) {
+      const el = this.elemente[k];
+      if (!istBauteil(el)) continue;
+      for (const i of schenkelListe(el)) {
+        if (this._schenkelAbstand(el, i, p) < tol + el.breite / 2) return { el, i };
+      }
+    }
+    return null;
+  }
+  // nächster Schenkel eines Bauteils zu Punkt p (für handschriftliche Maße)
+  schenkelNahe(p, maxAbstand) {
+    let best = null;
+    for (const el of this.elemente) {
+      if (!istBauteil(el)) continue;
+      for (const i of schenkelListe(el)) {
+        const d = this._schenkelAbstand(el, i, p);
+        // freie Schenkel leicht bevorzugen
+        const wertung = d * (el.masse?.[i] != null ? 1.5 : 1);
+        if (d < maxAbstand && (!best || wertung < best.wertung)) best = { el, i, d, wertung };
+      }
+    }
+    return best;
+  }
+
+  // ohneVerlauf: handschriftliches Maß gehört zum letzten Strich seiner Zahl (kein eigener Zurück-Schritt)
+  schenkelMassSetzen(el, i, wert, hand = false, ohneVerlauf = false) {
+    if (!ohneVerlauf) this._sichern();
+    el.masse = { ...(el.masse || {}) };
+    el.masseHand = { ...(el.masseHand || {}) };
+    if (wert == null || wert === '') { delete el.masse[i]; delete el.masseHand[i]; }
+    else { el.masse[i] = wert; if (hand) el.masseHand[i] = hand; else delete el.masseHand[i]; }
+    this._geaendert();
+  }
+  massTextSetzen(el, text) {
+    this._sichern();
+    el.text = String(text || '').trim();
+    this._geaendert();
+  }
+
+  _massLinieZeichnen(ctx, el) {
+    const [a, b] = el.punkte;
+    const w = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const nx = -Math.sin(w), ny = Math.cos(w);
+    const t = Math.max(22, el.groesse * 0.4);
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+    for (const q of [a, b]) {
+      ctx.moveTo(q[0] + nx * t, q[1] + ny * t); ctx.lineTo(q[0] - nx * t, q[1] - ny * t);
+      // Schrägstrich wie in Bauzeichnungen
+      ctx.moveTo(q[0] - Math.cos(w + Math.PI / 4) * t * 0.8, q[1] - Math.sin(w + Math.PI / 4) * t * 0.8);
+      ctx.lineTo(q[0] + Math.cos(w + Math.PI / 4) * t * 0.8, q[1] + Math.sin(w + Math.PI / 4) * t * 0.8);
+    }
+    ctx.stroke();
+    if (el.text) {
+      let tw = w;
+      if (tw > Math.PI / 2 || tw <= -Math.PI / 2) tw += Math.PI; // lesbar halten
+      ctx.save();
+      ctx.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      ctx.rotate(tw);
+      ctx.font = `${el.groesse}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText(el.text, 0, -el.groesse * 0.15);
+      ctx.restore();
+    }
+  }
+
+  // Eingetippte Maße an den Schenkeln und Z neben dem Bauteil
+  _zuschnittZeichnen(ctx) {
+    this._zLabels = [];
+    for (const el of this.elemente) {
+      if (!istBauteil(el)) continue;
+      const z = zuschnitt(el, this.elemente);
+      const anzahl = Object.keys(z.werte).length;
+      if (!anzahl) continue;
+      const gr = 50;
+      ctx.save();
+      ctx.fillStyle = el.farbe;
+      ctx.font = `${gr}px sans-serif`;
+      // eingetippte Maße (nicht die handschriftlichen, die stehen schon da)
+      for (const [i, wert] of Object.entries(el.masse || {})) {
+        if (el.masseHand?.[i]) continue;
+        const st = schenkelStrecke(el, +i);
+        const a = st.a, b = st.b;
+        if (!a || !b) continue;
+        const w = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        let tw = w; if (tw > Math.PI / 2 || tw <= -Math.PI / 2) tw += Math.PI;
+        ctx.save();
+        ctx.translate(st.m[0], st.m[1]);
+        ctx.rotate(tw);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.fillText(zahlText(wert), 0, -(el.breite / 2 + 8));
+        ctx.restore();
+      }
+      const r = rahmenVon(el, this);
+      ctx.font = `bold ${gr + 6}px sans-serif`;
+      ctx.textBaseline = 'top';
+      const text = z.fehlend ? `Z = ? (${z.fehlend} ${z.fehlend === 1 ? 'Maß fehlt' : 'Maße fehlen'})` : `Z = ${zahlText(z.summe)} cm`;
+      if (z.fehlend) ctx.fillStyle = '#8a8f98';
+      ctx.fillText(text, r.maxX + 50, r.minY);
+      const tw = ctx.measureText(text).width;
+      (this._zLabels ||= []).push({ minX: r.maxX + 40, maxX: r.maxX + 60 + tw, minY: r.minY - 10, maxY: r.minY + gr + 16, el });
+      ctx.restore();
+    }
+  }
+
+  // Fertige Elemente (z. B. Standarddetail) in die Mitte der Ansicht setzen und markieren
+  einfuegen(elemente) {
+    if (!elemente.length) return;
+    const r = this.canvas.getBoundingClientRect(), v = this.view;
+    let mx = (r.width / 2 - v.ox) / v.s, my = (r.height / 2 - v.oy) / v.s;
+    mx = Math.min(Math.max(mx, 300), BLATT_BREITE - 300);
+    const seite = Math.max(0, Math.floor(my / SEITE));
+    my = Math.min(Math.max(my, seite * SEITE + KOPF_HOEHE + 300), seite * SEITE + BLATT_HOEHE - 300);
+    const rahmen = elemente.map(el => rahmenVon(el, this)).reduce((a, b) => ({ minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) }));
+    const dx = mx - (rahmen.minX + rahmen.maxX) / 2, dy = my - (rahmen.minY + rahmen.maxY) / 2;
+    elemente.forEach(el => verschieben(el, dx, dy));
+    this._sichern();
+    this.elemente.push(...elemente);
+    this.auswahl = [...elemente];
+    this._geaendert();
+  }
+
+  _hinzu(el) {
+    this._sichern();
+    this.elemente.push(el);
+    this._geaendert();
+  }
+
+  textSetzen(x, y, text, vorhandenes = null) {
+    const t = (text || '').replace(/\s+$/, '');
+    if (vorhandenes) {
+      this._sichern();
+      const i = this.elemente.indexOf(vorhandenes);
+      if (i >= 0) {
+        if (t) this.elemente[i] = { ...vorhandenes, text: t };
+        else this.elemente.splice(i, 1);
+      }
+      this._geaendert();
+    } else if (t) {
+      this._hinzu({ typ: 'text', x, y, text: t, farbe: this.farbe, groesse: TEXTGROESSEN[this.staerke] });
+    }
+  }
+
+  rueckgaengig() {
+    if (!this.verlauf.length) return;
+    this.auswahl = []; this._auswahlMelden();
+    this.zukunft.push(this._stand());
+    this._standLaden(this.verlauf.pop());
+    this._geaendert();
+  }
+
+  wiederholen() {
+    if (!this.zukunft.length) return;
+    this.auswahl = []; this._auswahlMelden();
+    this.verlauf.push(this._stand());
+    this._standLaden(this.zukunft.pop());
+    this._geaendert();
+  }
+
+  leeren() {
+    if (!this.elemente.length) return;
+    this.auswahl = []; this._auswahlMelden();
+    this._sichern();
+    this.elemente = [];
+    this._geaendert();
+  }
+
+  laden(daten) {
+    this.auswahl = []; this._auswahlMelden();
+    this.elemente = Array.isArray(daten?.elemente) ? daten.elemente : [];
+    if (daten?.kopf) this.kopf = { ...this.kopf, ...daten.kopf };
+    this.bilder = { ...(daten?.bilder || {}) };
+    this._bildCache.clear();
+    this.verlauf = []; this.zukunft = [];
+    this.hooks.onZustand?.();
+    this.zeichnen();
+  }
+
+  daten() {
+    const genutzt = new Set(this.elemente.filter(e => e.typ === 'bild').map(e => e.bild));
+    // auch Bilder aus dem Rückgängig-Verlauf behalten, solange die App offen ist
+    const bilder = {};
+    for (const id of genutzt) if (this.bilder[id]) bilder[id] = this.bilder[id];
+    return { version: 2, blatt: [BLATT_BREITE, BLATT_HOEHE], kopf: this.kopf, bilder, elemente: this.elemente };
+  }
+
+  istLeer() { return this.elemente.length === 0; }
+
+  _radieren(p) {
+    const tol = Math.max(12 / this.view.s, 8);
+    for (let i = this.elemente.length - 1; i >= 0; i--) {
+      if (this.elemente[i].typ !== 'bild' && this._trifft(this.elemente[i], p, tol)) {
+        if (!this.aktuell.geloescht) { this._sichern(); this.aktuell.geloescht = true; }
+        this.elemente.splice(i, 1);
+        this.zeichnen();
+        return;
+      }
+    }
+  }
+
+  _trefferText(p) {
+    for (let i = this.elemente.length - 1; i >= 0; i--) {
+      const el = this.elemente[i];
+      if ((el.typ === 'text' || el.typ === 'mass') && this._trifft(el, p, 10 / this.view.s)) return el;
+    }
+    return null;
+  }
+
+  _textMasse(el) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.font = `${el.groesse}px sans-serif`;
+    const zeilen = el.text.split('\n');
+    const w = Math.max(...zeilen.map(z => ctx.measureText(z).width));
+    ctx.restore();
+    return { w, h: zeilen.length * el.groesse * 1.2 };
+  }
+
+  _trifft(el, p, tol) {
+    const t = tol + (el.breite || 0) / 2;
+    switch (el.typ) {
+      case 'bild': {
+        const w = -(el.winkel || 0), dx = p[0] - el.cx, dy = p[1] - el.cy;
+        const lx = dx * Math.cos(w) - dy * Math.sin(w), ly = dx * Math.sin(w) + dy * Math.cos(w);
+        return Math.abs(lx) < el.w / 2 + tol && Math.abs(ly) < el.h / 2 + tol;
+      }
+      case 'strich': case 'linie': case 'linienzug': case 'vieleck': case 'pfeil': case 'mass': {
+        const pts = el.rund?.length ? zugDicht(el.punkte, el.rund) : el.punkte;
+        if (pts.length === 1) return Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) < t;
+        for (let i = 1; i < pts.length; i++) if (abstandPunktStrecke(p, pts[i - 1], pts[i]) < t) return true;
+        if (el.typ === 'vieleck' && abstandPunktStrecke(p, pts[pts.length - 1], pts[0]) < t) return true;
+        return false;
+      }
+      case 'kreis':
+        return Math.abs(Math.hypot(p[0] - el.cx, p[1] - el.cy) - el.r) < t;
+      case 'ellipse': {
+        const w = -(el.winkel || 0), dx = p[0] - el.cx, dy = p[1] - el.cy;
+        const lx = dx * Math.cos(w) - dy * Math.sin(w), ly = dx * Math.sin(w) + dy * Math.cos(w);
+        const nx = lx / (el.rx || 1), ny = ly / (el.ry || 1);
+        const d = Math.hypot(nx, ny);
+        return Math.abs(d - 1) * Math.min(el.rx, el.ry) < t;
+      }
+      case 'text': {
+        const m = this._textMasse(el);
+        const w = -(el.winkel || 0), dx = p[0] - el.x, dy = p[1] - el.y;
+        const lx = dx * Math.cos(w) - dy * Math.sin(w), ly = dx * Math.sin(w) + dy * Math.cos(w);
+        return lx > -tol && lx < m.w + tol && ly > -tol && ly < m.h + tol;
+      }
+    }
+    return false;
+  }
+
+  // ---------- Zeichnen ----------
+  _planen() {
+    if (this._geplant) return;
+    this._geplant = true;
+    requestAnimationFrame(() => { this._geplant = false; this.zeichnen(); });
+  }
+
+  /**
+   * Zeichnet die Fläche. Tempo: Während eines Strichs (auch Lasso, Form) ändert sich am Bestand
+   * nichts, deshalb wird er einmal als Bild abgelegt und je Bewegung nur der neue Strich darüber
+   * gezeichnet. Beim Verschieben/Zoomen voller Blätter wird das Bild mitbewegt und der Bestand
+   * nur alle 200 ms frisch gezeichnet.
+   */
+  zeichnen() {
+    const ctx = this.ctx, v = this.view, dpr = this.dpr || 1;
+    const a = this.aktuell;
+    const live = a && (a.punkte || a.lasso || a.form) ? a : null;
+    const jetzt = performance.now();
+    const sch = this._schicht;
+    const passt = sch && sch.w === this.canvas.width && sch.h === this.canvas.height;
+    if (live && passt && sch.fuer === live && sch.s === v.s && sch.ox === v.ox && sch.oy === v.oy) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(sch.bild, 0, 0);
+    } else if (this.geste && !live && passt && sch.fuer === 'geste' && this._vollMs > 14 && jetzt - sch.zeit < 200) {
+      // Bestand als Bild mitbewegen, gleich danach frisch zeichnen
+      const k = v.s / sch.s;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#d9dde3';
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      ctx.setTransform(k, 0, 0, k, (v.ox - sch.ox * k) * dpr, (v.oy - sch.oy * k) * dpr);
+      ctx.drawImage(sch.bild, 0, 0);
+      this._spaeterZeichnen(220 - (jetzt - sch.zeit));
+      return;
+    } else {
+      this._bestandZeichnen(ctx);
+      this._vollMs = performance.now() - jetzt;
+      if (live || (this.geste && this._vollMs > 14)) this._schichtAblegen(live || 'geste');
+      else if (sch) sch.fuer = null;
+    }
+    ctx.setTransform(v.s * dpr, 0, 0, v.s * dpr, v.ox * dpr, v.oy * dpr);
+    if (a && a.lasso && a.lasso.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = '#2f6fb3'; ctx.lineWidth = 2 / v.s; ctx.setLineDash([6 / v.s, 5 / v.s]);
+      ctx.beginPath();
+      ctx.moveTo(a.lasso[0][0], a.lasso[0][1]);
+      for (const q of a.lasso.slice(1)) ctx.lineTo(q[0], q[1]);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (a && a.form) {
+      const vor = this._formElement(a.a, a.b, true);
+      if (vor) { ctx.save(); ctx.globalAlpha = 0.6; this._element(ctx, vor); ctx.restore(); }
+    }
+    if (a && a.punkte) {
+      if (this.werkzeug === 'korrektur') {
+        this._strich(ctx, { punkte: a.punkte, farbe: this.farbe, breite: STAERKEN[this.staerke], druck: false }, 0.45);
+      } else {
+        this._strich(ctx, { punkte: a.punkte, farbe: this.farbe, breite: STAERKEN[this.staerke], druck: a.stift });
+      }
+    }
+  }
+
+  _schichtAblegen(fuer) {
+    const v = this.view;
+    let sch = this._schicht;
+    if (!sch) sch = this._schicht = { bild: document.createElement('canvas') };
+    if (sch.bild.width !== this.canvas.width || sch.bild.height !== this.canvas.height) { sch.bild.width = this.canvas.width; sch.bild.height = this.canvas.height; }
+    const c = sch.bild.getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(this.canvas, 0, 0);
+    Object.assign(sch, { fuer, s: v.s, ox: v.ox, oy: v.oy, w: this.canvas.width, h: this.canvas.height, zeit: performance.now() });
+  }
+
+  // Alles außer dem gerade entstehenden Strich
+  _bestandZeichnen(ctx) {
+    const v = this.view, dpr = this.dpr || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#d9dde3';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.setTransform(v.s * dpr, 0, 0, v.s * dpr, v.ox * dpr, v.oy * dpr);
+    const seiten = this.anzeigeSeiten(), benutzt = this.benutzteSeiten();
+    for (let i = 0; i < seiten; i++) {
+      ctx.save();
+      ctx.translate(0, i * SEITE);
+      ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 12;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, BLATT_BREITE, BLATT_HOEHE);
+      ctx.shadowBlur = 0;
+      if (this.raster) this._rasterZeichnen(ctx, v.s);
+      this._kopfZeichnen(ctx, i, Math.max(benutzt, i + 1), true);
+      if (i > 0) {
+        ctx.fillStyle = '#5b6470'; ctx.font = 'bold 60px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(`Seite ${i + 1}`, BLATT_BREITE / 2, -SPALT / 2);
+      }
+      ctx.restore();
+    }
+    // nur zeichnen, was im Fenster liegt
+    const rand = 150;
+    this._alleElemente(ctx, true, { minX: -v.ox / v.s - rand, minY: -v.oy / v.s - rand, maxX: (this.canvas.width / dpr - v.ox) / v.s + rand, maxY: (this.canvas.height / dpr - v.oy) / v.s + rand });
+    if (this.hinweis && this.elemente.includes(this.hinweis.el)) {
+      const { el, i } = this.hinweis;
+      const q0 = el.punkte[i], q1 = el.punkte[i + 1];
+      ctx.save();
+      ctx.strokeStyle = 'rgba(47,111,179,0.45)'; ctx.lineWidth = el.breite + 16 / v.s; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]); ctx.stroke();
+      ctx.restore();
+    }
+    const ar = this.auswahlRahmen();
+    if (ar) {
+      const rand = 10 / v.s;
+      ctx.save();
+      ctx.strokeStyle = '#2f6fb3'; ctx.lineWidth = 2 / v.s; ctx.setLineDash([8 / v.s, 6 / v.s]);
+      ctx.fillStyle = 'rgba(47,111,179,0.06)';
+      ctx.fillRect(ar.minX - rand, ar.minY - rand, ar.maxX - ar.minX + 2 * rand, ar.maxY - ar.minY + 2 * rand);
+      ctx.strokeRect(ar.minX - rand, ar.minY - rand, ar.maxX - ar.minX + 2 * rand, ar.maxY - ar.minY + 2 * rand);
+      ctx.setLineDash([]);
+      const hs = 7 / v.s;
+      for (const h of this._anfasser()) {
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(h.x - hs, h.y - hs, 2 * hs, 2 * hs);
+        ctx.strokeRect(h.x - hs, h.y - hs, 2 * hs, 2 * hs);
+      }
+      const dg = this._drehGriff();
+      ctx.beginPath(); ctx.moveTo(dg.x, dg.y0); ctx.lineTo(dg.x, dg.y + 9 / v.s); ctx.stroke();
+      ctx.beginPath(); ctx.arc(dg.x, dg.y, 9 / v.s, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(dg.x, dg.y, 4.5 / v.s, -Math.PI * 0.9, Math.PI * 0.5); ctx.stroke();
+      ctx.restore();
+    }
+    if (ar) this._auswahlMelden(); // Knöpfe folgen Zoom und Verschieben
+  }
+
+  _rasterZeichnen(ctx, s) {
+    ctx.save();
+    ctx.lineWidth = 1 / Math.max(s, 0.3) * 0.6;
+    ctx.strokeStyle = '#dde6f0';
+    ctx.beginPath();
+    for (let x = RASTER; x < BLATT_BREITE; x += RASTER) { ctx.moveTo(x, 0); ctx.lineTo(x, BLATT_HOEHE); }
+    for (let y = RASTER; y < BLATT_HOEHE; y += RASTER) { ctx.moveTo(0, y); ctx.lineTo(BLATT_BREITE, y); }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  _strich(ctx, el, alpha = 1) {
+    const p = el.punkte;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = el.farbe;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (!el.druck) {
+      ctx.lineWidth = el.breite;
+      ctx.beginPath();
+      ctx.moveTo(p[0][0], p[0][1]);
+      for (let i = 1; i < p.length - 1; i++) {
+        const mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2;
+        ctx.quadraticCurveTo(p[i][0], p[i][1], mx, my);
+      }
+      if (p.length > 1) ctx.lineTo(p[p.length - 1][0], p[p.length - 1][1]);
+      ctx.stroke();
+    } else {
+      // Stiftdruck: Breite je Abschnitt
+      for (let i = 1; i < p.length; i++) {
+        const dr = (p[i - 1][2] + p[i][2]) / 2;
+        ctx.lineWidth = el.breite * (0.45 + dr * 1.1);
+        ctx.beginPath();
+        ctx.moveTo(p[i - 1][0], p[i - 1][1]);
+        ctx.lineTo(p[i][0], p[i][1]);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Bilder zuerst (Hintergrund), dann alles andere, dann Zuschnitt
+  _alleElemente(ctx, bildschirm = false, sicht = null) {
+    const drin = (el) => {
+      if (!sicht) return true;
+      const r = this._rahmen(el), m = (el.breite || 0) + 4;
+      return r.maxX + m >= sicht.minX && r.minX - m <= sicht.maxX && r.maxY + m >= sicht.minY && r.minY - m <= sicht.maxY;
+    };
+    for (const el of this.elemente) if (el.typ === 'bild' && drin(el)) this._element(ctx, el);
+    for (const el of this.elemente) if (el.typ !== 'bild' && drin(el)) this._element(ctx, el);
+    this._zuschnittZeichnen(ctx);
+    if (bildschirm) this._handWerteZeichnen(ctx);
+  }
+
+  // Kontrolle: gelesenen Wert klein in Blau neben die Handschrift (nur auf dem Bildschirm)
+  _spaeterZeichnen(ms) {
+    if (this._spaeterTimer && this._spaeterZeit <= Date.now() + ms) return;
+    clearTimeout(this._spaeterTimer);
+    this._spaeterZeit = Date.now() + ms;
+    this._spaeterTimer = setTimeout(() => { this._spaeterTimer = null; if (this._schicht && this._schicht.fuer === 'geste') this._schicht.zeit = -1e9; this.zeichnen(); }, Math.max(0, ms));
+  }
+  /** Blaue Kontrollwerte eines Bauteils wieder 5 s zeigen */
+  handWerteZeigen(el) {
+    const st = this._handSicht.get(el);
+    if (st) st.zeigenBis = Date.now() + HAND_AUSBLENDEN_MS;
+    this.zeichnen();
+  }
+  _handWerteZeichnen(ctx) {
+    this._handLabels = [];
+    const striche = new Map(this.elemente.filter(x => x.sid).map(x => [x.sid, x]));
+    const gr = 15 / this.view.s;
+    ctx.save();
+    ctx.font = `bold ${gr}px sans-serif`; ctx.textBaseline = 'bottom';
+    const jetzt = Date.now();
+    for (const el of this.elemente) {
+      if (!istBauteil(el)) continue;
+      if (!Object.keys(el.masseHand || {}).length) continue;
+      // nach vollständigem Z blenden die Werte nach 5 s aus; Antippen zeigt sie wieder
+      const z = zuschnitt(el, this.elemente);
+      const sig = JSON.stringify(el.masse || {}) + '|' + z.fehlend;
+      let st = this._handSicht.get(el);
+      if (!st || st.sig !== sig) { st = { sig, seit: jetzt, zeigenBis: 0 }; this._handSicht.set(el, st); }
+      let versteckt = false;
+      if (!z.fehlend) {
+        const bis = Math.max(st.seit + HAND_AUSBLENDEN_MS, st.zeigenBis);
+        if (jetzt >= bis) versteckt = true;
+        else this._spaeterZeichnen(bis - jetzt + 30);
+      }
+      for (const [i, quelle] of Object.entries(el.masseHand || {})) {
+        if (!Array.isArray(quelle) || el.masse?.[i] == null) continue;
+        const st = quelle.map(id => striche.get(id)).filter(Boolean);
+        if (!st.length) continue;
+        let maxX = -Infinity, minY = Infinity;
+        for (const s of st) for (const q of s.punkte) { maxX = Math.max(maxX, q[0]); minY = Math.min(minY, q[1]); }
+        const t = zahlText(el.masse[i]);
+        const w = ctx.measureText(t).width, pad = 4 / this.view.s;
+        const x = maxX + 6 / this.view.s, y = minY;
+        if (versteckt) {
+          // unsichtbar, aber antippbar: zeigt die Werte wieder
+          this._handLabels.push({ minX: x - pad, maxX: x + w + pad, minY: y - gr - pad, maxY: y + pad, el, i: +i, versteckt: true });
+          continue;
+        }
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.fillRect(x - pad, y - gr - pad, w + 2 * pad, gr + 2 * pad);
+        ctx.fillStyle = '#1565c0';
+        ctx.fillText(t, x, y);
+        this._handLabels.push({ minX: x - pad, maxX: x + w + pad, minY: y - gr - pad, maxY: y + pad, el, i: +i });
+      }
+    }
+    ctx.restore();
+  }
+
+  _element(ctx, el) {
+    if (el.typ === 'strich') return this._strich(ctx, el);
+    if (el.typ === 'bild') {
+      const img = this._bild(el.bild);
+      ctx.save();
+      ctx.translate(el.cx, el.cy);
+      if (el.winkel) ctx.rotate(el.winkel);
+      if (img && img.complete && img.naturalWidth) ctx.drawImage(img, -el.w / 2, -el.h / 2, el.w, el.h);
+      else { ctx.strokeStyle = '#aab'; ctx.lineWidth = 4; ctx.strokeRect(-el.w / 2, -el.h / 2, el.w, el.h); }
+      ctx.restore();
+      return;
+    }
+    if (el.typ === 'mass') {
+      ctx.save();
+      ctx.strokeStyle = el.farbe; ctx.fillStyle = el.farbe; ctx.lineWidth = el.breite; ctx.lineCap = 'round';
+      this._massLinieZeichnen(ctx, el);
+      ctx.restore();
+      return;
+    }
+    ctx.save();
+    ctx.strokeStyle = el.farbe; ctx.fillStyle = el.farbe;
+    ctx.lineWidth = el.breite; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    switch (el.typ) {
+      case 'linie': case 'linienzug': case 'vieleck':
+        ctx.moveTo(el.punkte[0][0], el.punkte[0][1]);
+        for (let i = 1; i < el.punkte.length; i++) {
+          const a = el.punkte[i - 1], q = el.punkte[i];
+          const l = Math.hypot(q[0] - a[0], q[1] - a[1]);
+          if (el.rund?.includes(i) && el.punkte[i + 1]) {
+            // Rundung: Kreisbogen durch Anfang, Mitte und Ende
+            const k = kreisDurchDrei(a, q, el.punkte[i + 1]);
+            if (k) ctx.arc(k.cx, k.cy, k.r, k.wa, k.wb, k.gegen);
+            else { ctx.lineTo(q[0], q[1]); ctx.lineTo(el.punkte[i + 1][0], el.punkte[i + 1][1]); }
+            i++;
+          } else if (i >= 2 && el.ohneMass?.includes(i - 1) && l < 80) {
+            // 180°-Biegung rund zeichnen, Wölbung in Richtung des vorigen Schenkels
+            const v = el.punkte[i - 2];
+            const dl = Math.hypot(a[0] - v[0], a[1] - v[1]) || 1;
+            const d = [(a[0] - v[0]) / dl, (a[1] - v[1]) / dl];
+            const cx = (a[0] + q[0]) / 2, cy = (a[1] + q[1]) / 2, r = l / 2;
+            const w0 = Math.atan2(a[1] - cy, a[0] - cx);
+            const vor = Math.cos(w0 + Math.PI / 2) * d[0] + Math.sin(w0 + Math.PI / 2) * d[1] > 0;
+            ctx.arc(cx, cy, r, w0, vor ? w0 + Math.PI : w0 - Math.PI, !vor);
+          } else ctx.lineTo(q[0], q[1]);
+        }
+        if (el.typ === 'vieleck') ctx.closePath();
+        ctx.stroke();
+        break;
+      case 'kreis':
+        ctx.arc(el.cx, el.cy, el.r, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      case 'pfeil': {
+        const [a, b] = el.punkte;
+        const w = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        const spitze = Math.max(50, el.breite * 4.5);
+        ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0] - Math.cos(w) * spitze * 0.6, b[1] - Math.sin(w) * spitze * 0.6);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(b[0], b[1]);
+        ctx.lineTo(b[0] - spitze * Math.cos(w - 0.42), b[1] - spitze * Math.sin(w - 0.42));
+        ctx.lineTo(b[0] - spitze * Math.cos(w + 0.42), b[1] - spitze * Math.sin(w + 0.42));
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+      case 'ellipse':
+        ctx.ellipse(el.cx, el.cy, Math.abs(el.rx), Math.abs(el.ry), el.winkel || 0, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      case 'text':
+        ctx.font = `${el.groesse}px sans-serif`;
+        ctx.textBaseline = 'top';
+        ctx.translate(el.x, el.y);
+        if (el.winkel) ctx.rotate(el.winkel);
+        el.text.split('\n').forEach((z, i) => ctx.fillText(z, 0, i * el.groesse * 1.2));
+        break;
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Bild des Blattes zum Speichern.
+   * @param {number} breitePx Pixelbreite des Ergebnisses
+   * @param {object} opt {raster:boolean, fusszeile:string}
+   */
+  // Alle benutzten Seiten als Bilder
+  exportSeiten(breitePx = 3508, opt = {}) {
+    const n = this.benutzteSeiten();
+    return Array.from({ length: n }, (_, i) => this.exportCanvas(breitePx, { ...opt, fusszeile: opt.fusszeile && n > 1 ? `${opt.fusszeile}  |  Seite ${i + 1}/${n}` : opt.fusszeile }, i, n));
+  }
+
+  exportCanvas(breitePx = 3508, opt = {}, seite = 0, gesamt = 1) {
+    const f = breitePx / BLATT_BREITE;
+    const c = document.createElement('canvas');
+    c.width = Math.round(BLATT_BREITE * f);
+    c.height = Math.round(BLATT_HOEHE * f);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.setTransform(f, 0, 0, f, 0, 0);
+    if (opt.raster) this._rasterZeichnen(ctx, 1);
+    this._kopfZeichnen(ctx, seite, gesamt);
+    ctx.save();
+    ctx.translate(0, -seite * SEITE);
+    this._alleElemente(ctx);
+    ctx.restore();
+    if (opt.fusszeile) {
+      ctx.fillStyle = '#666666';
+      ctx.font = '32px sans-serif';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(opt.fusszeile, 40, BLATT_HOEHE - 20);
+    }
+    return c;
+  }
+}

@@ -1,0 +1,258 @@
+// Tests der Aufmaß-App. Start: node tests/alle.js (im Ordner aufmass_app).
+// Braucht Node und Playwright (npm i playwright; npx playwright install chromium).
+// Die Tests starten einen eigenen kleinen Webserver, öffnen die App im unsichtbaren Browser
+// und prüfen die wichtigsten Abläufe. Es wird nichts nach SharePoint geschrieben.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const WURZEL = path.join(__dirname, '..');
+const TYP = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+let cssZusatz = ''; // für den Test "neue Version": der Server liefert dann eine geänderte Datei
+
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(req.url.split('?')[0]);
+  if (p.endsWith('/')) p += 'index.html';
+  const datei = path.join(WURZEL, p);
+  if (!datei.startsWith(WURZEL) || !fs.existsSync(datei) || fs.statSync(datei).isDirectory()) { res.writeHead(404); res.end(); return; }
+  let inhalt = fs.readFileSync(datei);
+  if (p === '/css/app.css' && cssZusatz) inhalt = Buffer.concat([inhalt, Buffer.from(cssZusatz)]);
+  res.writeHead(200, { 'Content-Type': TYP[path.extname(datei)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+  res.end(inhalt);
+});
+
+// Ziffern als Strichfolgen im Einheitsfeld (Breite 0.6, Höhe 1), y nach unten
+const arc = (cx, cy, rx, ry, a0, a1, n = 14) => Array.from({ length: n + 1 }, (_, i) => { const a = (a0 + (a1 - a0) * i / n) * Math.PI / 180; return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]; });
+const Z = {
+  '1': [[[0.12, 0.25], [0.35, 0.0], [0.35, 1.0]]],
+  '2': [[...arc(0.3, 0.28, 0.26, 0.26, 200, 370, 10), [0.02, 1.0], [0.6, 1.0]]],
+  '3': [[...arc(0.3, 0.25, 0.25, 0.24, 200, 450, 12), ...arc(0.3, 0.74, 0.28, 0.26, -90, 160, 12)]],
+  '5': [[[0.55, 0.0], [0.08, 0.0], [0.05, 0.45], ...arc(0.3, 0.7, 0.28, 0.29, -120, 150, 12)]],
+};
+
+const ergebnisse = [];
+async function test(name, fn) {
+  try { await fn(); ergebnisse.push([true, name]); console.log('  ok     ', name); }
+  catch (e) { ergebnisse.push([false, name]); console.log('  FEHLER ', name, '\n          ', String(e.message || e).split('\n')[0]); }
+}
+function gleich(ist, soll, was = '') {
+  if (JSON.stringify(ist) !== JSON.stringify(soll)) throw new Error(`${was} erwartet ${JSON.stringify(soll)}, ist ${JSON.stringify(ist)}`);
+}
+function wahr(w, was) { if (!w) throw new Error(was); }
+const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+
+(async () => {
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok));
+  const basis = `http://localhost:${server.address().port}/`;
+  const browser = await chromium.launch();
+  const kontext = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+  const p = await kontext.newPage();
+  const fehler = [];
+  p.on('pageerror', e => fehler.push(String(e)));
+  p.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) fehler.push(m.text()); });
+  await p.goto(basis);
+  await p.waitForFunction(() => window.aufmassApp);
+  await p.waitForTimeout(600);
+
+  const ed = (fn, arg) => p.evaluate(fn, arg);
+  const leeren = async () => { await ed(() => { const e = window.aufmassApp.editor; e.leeren(); e.einpassen(); }); await p.keyboard.press('Escape'); };
+  const feld = async () => p.locator('#blatt').boundingBox();
+  const S = async (x, y) => { const bx = await feld(); const v = await ed(() => window.aufmassApp.editor.view); return [bx.x + v.ox + x * v.s, bx.y + v.oy + y * v.s]; };
+  const strich = async (pts, schritte = 2) => {
+    await p.mouse.move(...await S(...pts[0])); await p.mouse.down();
+    for (const q of pts.slice(1)) await p.mouse.move(...await S(...q), { steps: schritte });
+    await p.mouse.up();
+  };
+  const zuschnitt = (i = 0) => ed(async (i) => { const m = await import('./js/zuschnitt.js'); const e = window.aufmassApp.editor; return m.zuschnitt(e.elemente[i], e.elemente); }, i);
+  const schreibe = async (text, x0, y0, h) => {
+    let x = x0;
+    for (const ch of text) {
+      if (ch === ',') { await strich([[x - h * 0.1, y0 + h * 0.95], [x - h * 0.15, y0 + h * 1.1]]); x += h * 0.2; continue; }
+      for (const st of Z[ch]) await strich(st.map(([u, w]) => [x + u * h, y0 + w * h]));
+      x += h * 0.8;
+    }
+  };
+
+  console.log('Aufmaß-App Tests');
+
+  await test('Start ohne Fehler, Testversion ohne SharePoint', async () => {
+    gleich(fehler, [], 'Fehler in der Konsole:');
+    wahr(await p.isVisible('#blatt'), 'Blatt fehlt');
+  });
+
+  await test('Zuschnitt: Summe der Schenkel in cm, ohne Abzug und ohne Rundung', async () => {
+    await leeren();
+    await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 900], [1200, 900], [1200, 0]], farbe: '#111111', breite: 8 }]);
+      e.schenkelMassSetzen(e.elemente[0], 0, 15);
+      e.schenkelMassSetzen(e.elemente[0], 1, 33.5);
+    });
+    gleich((await zuschnitt()).fehlend, 1, 'fehlende Maße vor dem letzten Maß');
+    await ed(() => { const e = window.aufmassApp.editor; e.schenkelMassSetzen(e.elemente[0], 2, 2.25); });
+    const z = await zuschnitt();
+    wahr(nahe(z.summe, 50.75), `Z erwartet 50,75, ist ${JSON.stringify(z)}`);
+  });
+
+  await test('Maßeingabe streng: "15-20" und Text werden abgelehnt', async () => {
+    const r = await ed(async () => { const m = await import('./js/zuschnitt.js'); return [m.zahlAus('15-20', true), m.zahlAus('abc', true), m.zahlAus('2,5', true), m.zahlAus('15', true)]; });
+    gleich(r, [null, null, 2.5, 15]);
+  });
+
+  await test('Handschrift: 15, 33,5 und 2 werden als Maß an den Schenkel gesetzt', async () => {
+    await leeren();
+    await ed(() => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 900], [1200, 900], [1200, 0]], farbe: '#111111', breite: 8 }]));
+    await p.keyboard.press('Escape'); await p.click('[data-wz=stift]');
+    const el = await ed(() => window.aufmassApp.editor.elemente[0].punkte);
+    const h = 110, faelle = [['15', 0], ['33,5', 1], ['2', 2]];
+    for (const [t, i] of faelle) {
+      const a = el[i], c = el[i + 1], m = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
+      const [x0, y0] = i === 0 ? [m[0] - 120 - h * 0.8 * t.length, m[1] - h / 2] : i === 1 ? [m[0] - h * t.length * 0.4, m[1] + 50] : [m[0] + 60, m[1] - h / 2];
+      await schreibe(t, x0, y0, h);
+      await p.waitForTimeout(1500);
+    }
+    const masse = await ed(() => window.aufmassApp.editor.elemente[0].masse);
+    gleich([0, 1, 2].map(i => masse[i]), [15, 33.5, 2], 'Maße');
+  });
+
+  await test('Zurück nimmt bei einer Zahl aus zwei Strichen erst den letzten Strich', async () => {
+    await leeren();
+    await ed(() => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 900], [1200, 900]], farbe: '#111111', breite: 8 }]));
+    await p.keyboard.press('Escape'); await p.click('[data-wz=stift]');
+    const el = await ed(() => window.aufmassApp.editor.elemente[0].punkte);
+    await schreibe('15', el[0][0] - 300, 400, 110);
+    await p.waitForTimeout(1500);
+    const vorher = await ed(() => window.aufmassApp.editor.elemente.length);
+    await p.click('#btnZurueck');
+    const danach = await ed(() => window.aufmassApp.editor.elemente.length);
+    gleich(danach, vorher - 1, 'Elemente nach Zurück');
+  });
+
+  await test('Korrekturstift: gerader Strich wird Linie, Rundung wird Bogen', async () => {
+    await leeren();
+    await p.click('[data-wz=korrektur]');
+    const gerade = Array.from({ length: 21 }, (_, i) => [300 + i * 40, 500 + Math.sin(i) * 6]);
+    await strich(gerade, 1);
+    await p.waitForTimeout(200);
+    const e1 = await ed(() => window.aufmassApp.editor.elemente.at(-1));
+    wahr(['linie', 'linienzug'].includes(e1.typ) && (e1.punkte ? e1.punkte.length === 2 : true), 'kein gerader Strich: ' + e1.typ);
+    // Schenkel, Viertelbogen (Radius 300), Schenkel
+    const pts = [];
+    for (let i = 0; i <= 15; i++) pts.push([1300, 1500 - i * 30]);
+    for (let i = 1; i <= 20; i++) { const a = Math.PI - (i / 20) * Math.PI / 2; pts.push([1600 + 300 * Math.cos(a), 1050 - 300 * Math.sin(a)]); }
+    for (let i = 1; i <= 15; i++) pts.push([1600 + i * 30, 750]);
+    await strich(pts, 1);
+    await p.waitForTimeout(200);
+    const e2 = await ed(() => window.aufmassApp.editor.elemente.at(-1));
+    wahr(e2.typ === 'linienzug' && Array.isArray(e2.rund) && e2.rund.length === 1, 'Rundung nicht erkannt: ' + JSON.stringify({ typ: e2.typ, rund: e2.rund }));
+  });
+
+  await test('Freihand: großer Strich ist bemaßbares Bauteil', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    const pts = [];
+    for (let i = 0; i <= 20; i++) pts.push([400, 400 + i * 30]);
+    for (let i = 1; i <= 25; i++) pts.push([400 + i * 30, 1000]);
+    await strich(pts, 1);
+    await p.waitForTimeout(900);
+    const r = await ed(async () => { const m = await import('./js/zuschnitt.js'); const e = window.aufmassApp.editor; const el = e.elemente.at(-1); return { bauteil: m.istBauteil(el), schenkel: m.schenkelListe(el).length }; });
+    gleich(r, { bauteil: true, schenkel: 2 });
+  });
+
+  await test('Zurück und Vor stellen den Stand wieder her', async () => {
+    await leeren();
+    await ed(() => { const e = window.aufmassApp.editor; e.einfuegen([{ typ: 'linie', punkte: [[100, 400], [900, 400]], farbe: '#111111', breite: 8 }]); e.einfuegen([{ typ: 'linie', punkte: [[100, 600], [900, 600]], farbe: '#111111', breite: 8 }]); });
+    await p.keyboard.press('Escape');
+    await p.click('#btnZurueck');
+    gleich(await ed(() => window.aufmassApp.editor.elemente.length), 1, 'nach Zurück');
+    await p.click('#btnVor');
+    gleich(await ed(() => window.aufmassApp.editor.elemente.length), 2, 'nach Vor');
+  });
+
+  await test('Speichern auf Tablet: PDF, PNG und Zeichnung, Datum am Ende des Namens', async () => {
+    await p.fill('#skizzenName', 'Test Dachrinne');
+    await p.click('#btnSpeichern');
+    const namen = [];
+    const fertig = new Promise(ok => { kontext.on('page', () => {}); p.on('download', async d => { namen.push(d.suggestedFilename()); if (d.suggestedFilename().endsWith('.aufmass')) await d.saveAs(path.join(require('os').tmpdir(), 'aufmass_test.aufmass')); if (namen.length === 3) ok(); }); });
+    await p.click('#spLokal');
+    await Promise.race([fertig, p.waitForTimeout(8000)]);
+    gleich(namen.length, 3, 'Anzahl Dateien');
+    for (const n of namen) wahr(/^Aufma\S* Test Dachrinne \d{4}-\d{2}-\d{2}\.(pdf|png|aufmass)$/.test(n), 'Name falsch: ' + n);
+  });
+
+  await test('Öffnen: gespeicherte Zeichnung kommt vollständig zurück', async () => {
+    const vorher = await ed(() => JSON.stringify(window.aufmassApp.editor.daten().elemente));
+    await leeren();
+    await p.fill('#skizzenName', '');
+    await p.click('#btnOeffnen');
+    await p.setInputFiles('#oeffnenDatei', path.join(require('os').tmpdir(), 'aufmass_test.aufmass'));
+    await p.waitForTimeout(500);
+    gleich(await ed(() => JSON.stringify(window.aufmassApp.editor.daten().elemente)), vorher, 'Elemente');
+    gleich(await p.inputValue('#skizzenName'), 'Test Dachrinne', 'Bezeichnung');
+    wahr(!(await p.isVisible('#dlgOeffnen')), 'Fenster blieb offen');
+  });
+
+  await test('Öffnen: fremde Datei wird abgelehnt, Skizze bleibt', async () => {
+    const n = await ed(() => window.aufmassApp.editor.elemente.length);
+    await p.click('#btnOeffnen');
+    await p.setInputFiles('#oeffnenDatei', { name: 'falsch.aufmass', mimeType: 'application/json', buffer: Buffer.from('{"irgendwas":1}') });
+    await p.waitForTimeout(300);
+    gleich(await ed(() => window.aufmassApp.editor.elemente.length), n, 'Elemente');
+    await p.click('#oeffnenAbbrechen');
+  });
+
+  await test('Wartende Dateien: Grund sichtbar, Verwerfen nur nach Rückfrage', async () => {
+    await ed(async () => {
+      const s = await import('./js/speicher.js');
+      await s.inWarteschlange({ ordner: { id: 'x', name: 'Testordner', pfad: '04_Baustellen/Testordner' }, name: 'Aufmass Test 2026-12-09.pdf', blob: new Blob(['x']), zeit: Date.now(), versuch: Date.now(), versuche: 2, fehler: 'keine Berechtigung für diesen Ordner', dauerhaft: true });
+    });
+    await p.reload(); await p.waitForFunction(() => window.aufmassApp); await p.waitForTimeout(600);
+    wahr(await p.isVisible('#btnWarte'), 'Knopf für wartende Dateien fehlt');
+    wahr(/brauch/.test(await p.textContent('#btnWarte')), 'Knopf zeigt den Fehler nicht');
+    await p.click('#btnWarte'); await p.waitForTimeout(300);
+    wahr(/keine Berechtigung/.test(await p.textContent('#warteListe')), 'Grund fehlt');
+    await p.click('#warteListe button.warn');
+    wahr(await p.isVisible('#dlgFrage'), 'keine Rückfrage vor dem Verwerfen');
+    await p.click('#frageNein');
+    gleich(await ed(async () => (await (await import('./js/speicher.js')).warteschlange()).length), 1, 'Einträge nach Abbrechen');
+    await p.click('#warteListe button.warn'); await p.click('#frageJa'); await p.waitForTimeout(300);
+    gleich(await ed(async () => (await (await import('./js/speicher.js')).warteschlange()).length), 0, 'Einträge nach Verwerfen');
+    await p.click('#warteZu');
+  });
+
+  await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor; e.leeren();
+      const neu = [];
+      for (let i = 0; i < 400; i++) { const x = 100 + (i % 20) * 130, y = 350 + Math.floor(i / 20) * 80; neu.push({ typ: 'strich', punkte: Array.from({ length: 30 }, (_, k) => [x + k * 3, y + Math.sin(k) * 10]), farbe: '#111111', breite: 8 }); }
+      e.elemente = neu; e.zeichnen();
+      let t = performance.now(); for (let i = 0; i < 10; i++) e.zeichnen(); const zeichnen = (performance.now() - t) / 10;
+      t = performance.now(); for (let i = 0; i < 10; i++) e._stand(); const stand = (performance.now() - t) / 10;
+      e.elemente = []; e.zeichnen();
+      return { zeichnen, stand };
+    });
+    wahr(r.zeichnen < 30, `Zeichnen dauert ${r.zeichnen.toFixed(1)} ms`);
+    wahr(r.stand < 10, `Zurück-Schritt dauert ${r.stand.toFixed(1)} ms`);
+  });
+
+  await test('Start aus dem Speicher, neue Version wird gemeldet', async () => {
+    await p.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active, null, { timeout: 10000 });
+    await p.reload(); await p.waitForFunction(() => window.aufmassApp);
+    wahr(await ed(() => !!navigator.serviceWorker.controller), 'Service Worker steuert die Seite nicht');
+    cssZusatz = '\n/* neue Version */\n';
+    await p.reload(); await p.waitForFunction(() => window.aufmassApp);
+    await p.waitForFunction(() => /Neue Version/.test(document.getElementById('toast').textContent), null, { timeout: 8000 });
+    // ohne Netz startet die App weiter
+    await kontext.setOffline(true);
+    await p.reload(); await p.waitForFunction(() => window.aufmassApp, null, { timeout: 8000 });
+    await kontext.setOffline(false);
+  });
+
+  await test('Keine Fehler in der Konsole während aller Tests', async () => gleich(fehler, []));
+
+  await browser.close(); server.close();
+  const schlecht = ergebnisse.filter(e => !e[0]).length;
+  console.log(`\n${ergebnisse.length - schlecht} von ${ergebnisse.length} Tests bestanden.`);
+  process.exit(schlecht ? 1 : 0);
+})();

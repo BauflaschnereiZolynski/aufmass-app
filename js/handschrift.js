@@ -1,0 +1,181 @@
+// Handschriftliche Ziffern erkennen, direkt auf dem Gerät (ohne Netz, ohne Kosten).
+// Kleines neuronales Netz (784-256-128-10), trainiert auf dem freien MNIST-Ziffernsatz
+// (Yann LeCun, Corinna Cortes; CC BY-SA 3.0), Gewichte in ziffern.json (int8).
+// Zusätzlich trainiert mit deutscher Schreibweise von 1 (Aufstrich) und 7 (mit und ohne Querstrich).
+
+let netz = null;
+let ladeVersprechen = null;
+
+function b64ZuInt8(b64) {
+  const bin = atob(b64);
+  const a = new Int8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) a[i] = (bin.charCodeAt(i) << 24) >> 24;
+  return a;
+}
+
+export function bereit() { return !!netz; }
+
+export function laden() {
+  if (netz) return Promise.resolve(netz);
+  if (!ladeVersprechen) {
+    ladeVersprechen = fetch(new URL('./ziffern.json', import.meta.url))
+      .then(r => { if (!r.ok) throw new Error('ziffern.json fehlt'); return r.json(); })
+      .then(j => {
+        netz = {};
+        for (const [k, v] of Object.entries(j)) {
+          const q = b64ZuInt8(v.daten);
+          const f = new Float32Array(q.length);
+          for (let i = 0; i < q.length; i++) f[i] = q[i] * v.skala;
+          netz[k] = { w: f, form: v.form };
+        }
+        return netz;
+      })
+      .catch(e => { ladeVersprechen = null; throw e; });
+  }
+  return ladeVersprechen;
+}
+
+function schicht(x, { w, form }, b, relu) {
+  const [ein, aus] = form;
+  const y = new Float32Array(aus);
+  for (let j = 0; j < aus; j++) y[j] = b.w[j];
+  for (let i = 0; i < ein; i++) {
+    const xi = x[i];
+    if (!xi) continue;
+    const off = i * aus;
+    for (let j = 0; j < aus; j++) y[j] += xi * w[off + j];
+  }
+  if (relu) for (let j = 0; j < aus; j++) if (y[j] < 0) y[j] = 0;
+  return y;
+}
+
+function rahmen(striche) {
+  const r = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const s of striche) for (const q of s.punkte) {
+    r.minX = Math.min(r.minX, q[0]); r.maxX = Math.max(r.maxX, q[0]);
+    r.minY = Math.min(r.minY, q[1]); r.maxY = Math.max(r.maxY, q[1]);
+  }
+  return r;
+}
+
+// Striche einer Ziffer als 28x28-Bild wie MNIST: in 20x20 einpassen, Schwerpunkt in die Mitte
+function bildAus(striche) {
+  const r = rahmen(striche);
+  const w = Math.max(r.maxX - r.minX, 1), h = Math.max(r.maxY - r.minY, 1);
+  const G = 112, box = 80; // 4-fach gerechnet, dann verkleinert
+  const f = box / Math.max(w, h);
+  const c = document.createElement('canvas'); c.width = c.height = G;
+  const ctx = c.getContext('2d');
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#000'; ctx.lineWidth = 9;
+  const ox = (G - w * f) / 2 - r.minX * f, oy = (G - h * f) / 2 - r.minY * f;
+  for (const s of striche) {
+    ctx.beginPath();
+    s.punkte.forEach((q, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, q[0] * f + ox, q[1] * f + oy));
+    if (s.punkte.length === 1) ctx.lineTo(s.punkte[0][0] * f + ox + 0.5, s.punkte[0][1] * f + oy);
+    ctx.stroke();
+  }
+  const k = document.createElement('canvas'); k.width = k.height = 28;
+  const kc = k.getContext('2d');
+  kc.imageSmoothingEnabled = true; kc.imageSmoothingQuality = 'high';
+  kc.drawImage(c, 0, 0, 28, 28);
+  let d = kc.getImageData(0, 0, 28, 28).data;
+  // Schwerpunkt
+  let sx = 0, sy = 0, sm = 0;
+  for (let i = 0; i < 784; i++) { const a = d[i * 4 + 3] / 255; sx += (i % 28) * a; sy += Math.floor(i / 28) * a; sm += a; }
+  const dx = sm ? Math.round(13.5 - sx / sm) : 0, dy = sm ? Math.round(13.5 - sy / sm) : 0;
+  const x = new Float32Array(784);
+  for (let yy = 0; yy < 28; yy++) for (let xx = 0; xx < 28; xx++) {
+    const qx = xx - dx, qy = yy - dy;
+    if (qx >= 0 && qx < 28 && qy >= 0 && qy < 28) x[yy * 28 + xx] = d[(qy * 28 + qx) * 4 + 3] / 255;
+  }
+  return x;
+}
+
+export function zifferErkennen(striche) {
+  if (!netz) return null;
+  const x = bildAus(striche);
+  const h1 = schicht(x, netz.W1, netz.b1, true);
+  const h2 = schicht(h1, netz.W2, netz.b2, true);
+  const z = schicht(h2, netz.W3, netz.b3, false);
+  const m = Math.max(...z);
+  const e = Array.from(z, v => Math.exp(v - m));
+  const s = e.reduce((a, b) => a + b, 0);
+  let best = 0;
+  for (let i = 1; i < 10; i++) if (e[i] > e[best]) best = i;
+  // 1 und 7 nach der Form trennen (deutsche 1 mit Aufstrich, 7 mit Dach)
+  if (best === 1 || best === 7) {
+    const f = einsOderSieben(striche);
+    if (f != null && f !== best) return { ziffer: f, p: Math.max(e[f] / s, 0.6) };
+  }
+  return { ziffer: best, p: e[best] / s };
+}
+
+// Hauptstrich (größte Höhe): geht er oben ein Stück waagrecht nach rechts (Dach) und dann
+// schräg nach unten links, ist es eine 7. Geht er vom höchsten Punkt gleich nach unten, eine 1.
+export function einsOderSieben(striche) {
+  const r = rahmen(striche);
+  const H = r.maxY - r.minY;
+  if (H <= 0) return null;
+  let haupt = null, hh = -1;
+  for (const st of striche) { const q = rahmen([st]); if (q.maxY - q.minY > hh) { hh = q.maxY - q.minY; haupt = st.punkte; } }
+  if (!haupt || haupt.length < 2 || hh < 0.6 * H) return null;
+  // Strich von oben nach unten lesen
+  const p = haupt[0][1] <= haupt[haupt.length - 1][1] ? haupt : [...haupt].reverse();
+  let t = 0;
+  for (let i = 1; i < p.length; i++) if (p[i][1] < p[t][1]) t = i;
+  const top = p[t], ende = p[p.length - 1];
+  if (ende[1] - top[1] < 0.7 * H) return null;
+  let dachX = top[0];
+  for (let i = t; i < p.length; i++) { if (p[i][1] > top[1] + 0.25 * H) break; dachX = Math.max(dachX, p[i][0]); }
+  const dach = dachX - top[0];
+  if (dach > 0.3 * H && ende[0] < dachX - 0.1 * H) return 7;
+  if (dach < 0.15 * H) return 1;
+  return null;
+}
+
+// Striche einer Zahl in Ziffern aufteilen (überlappende x-Bereiche gehören zusammen)
+export function inZiffernTeilen(striche) {
+  const mit = striche.map(s => ({ s, r: rahmen([s]) })).sort((a, b) => a.r.minX - b.r.minX);
+  const gruppen = [];
+  for (const m of mit) {
+    const g = gruppen[gruppen.length - 1];
+    if (g) {
+      const ueber = Math.min(g.r.maxX, m.r.maxX) - Math.max(g.r.minX, m.r.minX);
+      const kleiner = Math.min(g.r.maxX - g.r.minX, m.r.maxX - m.r.minX);
+      if (ueber > 0.3 * kleiner || (ueber > 0 && kleiner < 0.15 * (g.r.maxY - g.r.minY + m.r.maxY - m.r.minY))) {
+        g.striche.push(m.s);
+        g.r = { minX: Math.min(g.r.minX, m.r.minX), maxX: Math.max(g.r.maxX, m.r.maxX), minY: Math.min(g.r.minY, m.r.minY), maxY: Math.max(g.r.maxY, m.r.maxY) };
+        continue;
+      }
+    }
+    gruppen.push({ striche: [m.s], r: { ...m.r } });
+  }
+  return gruppen;
+}
+
+// Ganze Zahl aus Strichen: { wert, sicherheit, rahmen }
+export function zahlErkennen(striche) {
+  if (!netz || !striche.length) return null;
+  // Komma: kleiner Strich oder Punkt im unteren Teil
+  const ganz = rahmen(striche);
+  const H = ganz.maxY - ganz.minY || 1;
+  let kommaX = null;
+  const ziffernStriche = [];
+  for (const s of striche) {
+    const r = rahmen([s]);
+    const gross = Math.max(r.maxX - r.minX, r.maxY - r.minY);
+    if (striche.length > 1 && gross < 0.28 * H && r.minY > ganz.minY + 0.55 * H && kommaX == null) kommaX = (r.minX + r.maxX) / 2;
+    else ziffernStriche.push(s);
+  }
+  const teile = inZiffernTeilen(ziffernStriche);
+  if (!teile.length || teile.length > 5) return null;
+  let text = '', p = 1, minP = 1, kommaGesetzt = false;
+  for (const t of teile) {
+    if (kommaX != null && !kommaGesetzt && (t.r.minX + t.r.maxX) / 2 > kommaX && text) { text += ','; kommaGesetzt = true; }
+    const e = zifferErkennen(t.striche);
+    text += e.ziffer; p *= e.p; minP = Math.min(minP, e.p);
+  }
+  return { wert: parseFloat(text.replace(',', '.')), text, sicherheit: p, minP, teile, rahmen: ganz };
+}
+
+export { rahmen as stricheRahmen };

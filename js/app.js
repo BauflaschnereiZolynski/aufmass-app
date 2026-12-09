@@ -1,0 +1,977 @@
+// Aufmaß-App: verbindet Zeichenfläche, Bedienleiste und SharePoint.
+
+import { Editor, STAERKEN } from './editor.js';
+import { DETAILS, DETAIL_TYPEN, detailPunkte, detailSvg } from './details.js';
+import { zahlAus } from './zuschnitt.js';
+import * as hs from './handschrift.js';
+import * as profile from './profile.js';
+import { pdfAusCanvas } from './pdf.js';
+import { CONFIG } from './config.js';
+import * as sp from './graph.js';
+import * as speicher from './speicher.js';
+
+const $ = (id) => document.getElementById(id);
+
+// ---------- Zustand ----------
+let ordner = null; // {id, name, pfad}
+let textZiel = null;
+
+const editor = new Editor($('blatt'), {
+  onAenderung: entwurfMerken,
+  onTextAnfrage: textDialog,
+  onZustand: knoepfeAktualisieren,
+  onAuswahl: auswahlLeisteZeigen,
+  onKopfAntippen: kopfDialog,
+  onMassAnfrage: massDialog,
+  onStrichFertig: handStrich,
+});
+
+// ---------- Handschriftliche Maße ----------
+// Nach einer kurzen Schreibpause: kleine Freihandstriche nahe einem Kantteil als Zahl lesen,
+// dem nächsten Schenkel zuordnen und zur Bestätigung anbieten.
+let neueStriche = [];
+let handTimer = null;
+const HAND_PAUSE = 700;
+// Liegt der Rahmen r weit weg von der wartenden Gruppe (anderer Schenkel)?
+function weitWeg(r) {
+  const g = hs.stricheRahmen(neueStriche);
+  const h = Math.max(60, g.maxY - g.minY);
+  const dx = Math.max(0, r.minX - g.maxX, g.minX - r.maxX), dy = Math.max(0, r.minY - g.maxY, g.minY - r.maxY);
+  return dx > 1.2 * h || dy > 0.8 * h;
+}
+function handStrich(strich) {
+  const r = hs.stricheRahmen([strich]);
+  // Große Striche sind Zeichnung, keine Schrift: wartende Zahl auswerten, Strich nicht dazunehmen
+  if (Math.max(r.maxX - r.minX, r.maxY - r.minY) >= 450) {
+    if (neueStriche.length) { const alt = neueStriche; neueStriche = []; clearTimeout(handTimer); handAuswerten(alt); }
+    return;
+  }
+  // Neuer Strich weit weg von der wartenden Gruppe: Gruppe sofort auswerten
+  if (neueStriche.length && weitWeg(r)) { const alt = neueStriche; neueStriche = []; handAuswerten(alt); }
+  neueStriche.push(strich);
+  clearTimeout(handTimer);
+  handTimer = setTimeout(handAuswerten, HAND_PAUSE);
+  hs.laden().catch(() => {});
+}
+$('blatt').addEventListener('pointerdown', (e) => {
+  clearTimeout(handTimer);
+  // Stift setzt an einem anderen Schenkel an: vorige Zahl schon jetzt übernehmen, also vor dem
+  // neuen Strich. Sonst läge ihr Maß im Verlauf zwischen den Strichen der neuen Zahl.
+  if (neueStriche.length && editor.werkzeug === 'stift' && e.pointerType !== 'touch') {
+    const p = editor._zuDok(e);
+    if (weitWeg({ minX: p[0], maxX: p[0], minY: p[1], maxY: p[1] })) { const alt = neueStriche; neueStriche = []; handAuswerten(alt); }
+  }
+}, true);
+$('blatt').addEventListener('pointerup', () => { if (neueStriche.length) { clearTimeout(handTimer); handTimer = setTimeout(handAuswerten, HAND_PAUSE); } }, true);
+
+// Streng: lieber nichts lesen als eine Skizze für eine Zahl halten
+function siehtNachZahlAus(striche, erg) {
+  const r = erg.rahmen, hoehe = r.maxY - r.minY;
+  if (hoehe < 30 || hoehe > 320) return false; // Schriftgröße etwa 0,3 bis 3 cm auf dem Blatt
+  if (erg.minP < 0.6) return false;
+  for (const t of erg.teile) {
+    const w = t.r.maxX - t.r.minX, h = t.r.maxY - t.r.minY;
+    if (h < 0.5 * hoehe) return false; // Ziffern sind etwa gleich hoch
+    if (w > 1.3 * h) return false;     // lange waagrechte Striche sind keine Ziffern
+  }
+  // kein Strich darf andere Zeichnung berühren
+  const andere = editor.elemente.filter(e => !striche.includes(e) && e.typ !== 'bild' && e.typ !== 'text');
+  for (const s of striche) {
+    const tol = 4 + (s.breite || 0) / 2;
+    const pt = s.punkte;
+    for (let i = 0; i < pt.length; i++) {
+      const a = pt[i], c = pt[i + 1] || a;
+      const n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / 4));
+      for (let k = 0; k < n; k++) {
+        const q = [a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n];
+        if (andere.some(e => editor._trifft(e, q, tol))) return false;
+      }
+    }
+  }
+  return true;
+}
+
+async function handAuswerten(gruppe) {
+  const quelle = Array.isArray(gruppe) ? gruppe : neueStriche;
+  if (!Array.isArray(gruppe)) neueStriche = [];
+  const striche = quelle.filter(s => editor.elemente.includes(s));
+  if (!striche.length) return;
+  // geladen: ohne await weiter, damit das Maß vor dem nächsten Strich im Verlauf steht
+  if (!hs.bereit()) { try { await hs.laden(); } catch { return; } }
+  // nur kleine Striche (Schrift), große sind Zeichnung
+  const klein = striche.filter(s => { const r = hs.stricheRahmen([s]); return r.maxY - r.minY < 450 && r.maxX - r.minX < 450; });
+  if (!klein.length || klein.length < striche.length) return;
+  const erg = hs.zahlErkennen(klein);
+  if (!erg || !Number.isFinite(erg.wert) || erg.wert <= 0) return;
+  if (!siehtNachZahlAus(klein, erg)) return;
+  const r = erg.rahmen;
+  const hoehe = r.maxY - r.minY;
+  const mitte = [(r.minX + r.maxX) / 2, (r.minY + r.maxY) / 2];
+  const ziel = editor.schenkelNahe(mitte, Math.max(350, hoehe * 3));
+  if (!ziel) return;
+  // Striche kennzeichnen: Radieren der Zahl entfernt auch das Maß
+  const sids = klein.map(s => (s.sid = s.sid || 'h' + Math.random().toString(36).slice(2, 9)));
+  editor.schenkelMassSetzen(ziel.el, ziel.i, erg.wert, sids, true); // sofort übernehmen, ohne eigenen Zurück-Schritt
+  const text = String(erg.wert).replace('.', ',');
+  toast(`${text} cm übernommen`, { text: 'Ändern', aktion: () => massDialog({ bauteil: ziel.el, index: ziel.i, wert: ziel.el.masse?.[ziel.i], hand: sids }) });
+}
+
+// ---------- Maße ----------
+let massZiel = null;
+function massDialog(ziel) {
+  massZiel = ziel;
+  const istLinie = !!ziel.element;
+  $('massTitel').textContent = istLinie ? 'Maßlinie (cm)' : 'Maß für diesen Schenkel (cm)';
+  $('massEingabe').value = istLinie ? (ziel.element.text || '') : (ziel.wert != null ? String(ziel.wert).replace('.', ',') : '');
+  $('massLoeschen').style.display = istLinie || ziel.wert != null ? '' : 'none';
+  $('dlgMass').showModal();
+  setTimeout(() => { $('massEingabe').focus(); $('massEingabe').select(); }, 50);
+}
+$('massOk').onclick = () => {
+  const t = $('massEingabe').value.trim();
+  if (massZiel.element) editor.massTextSetzen(massZiel.element, t);
+  else {
+    const z = zahlAus(t, true);
+    if (z == null && t) { toast('Keine gültige Zahl. Bitte z. B. 15 oder 2,5 eingeben.'); $('massEingabe').select(); return; }
+    editor.schenkelMassSetzen(massZiel.bauteil, massZiel.index, z, massZiel.hand);
+  }
+  $('dlgMass').close();
+};
+$('massEingabe').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('massOk').click(); } });
+$('massAbbrechen').onclick = () => $('dlgMass').close();
+$('massLoeschen').onclick = () => {
+  if (massZiel.element) { editor.auswahl = [massZiel.element]; editor.auswahlLoeschen(); }
+  else editor.schenkelMassSetzen(massZiel.bauteil, massZiel.index, null);
+  $('dlgMass').close();
+};
+
+// ---------- Bild ----------
+// Eigenes kleines Menü zuerst: schließt beim Tippen daneben. Das Android-Auswahlfenster kommt erst nach der Wahl.
+function bildMenuZeigen(an) {
+  const m = $('bildMenu');
+  if (!an) { m.hidden = true; return; }
+  const r = $('btnBild').getBoundingClientRect();
+  m.hidden = false;
+  m.style.top = Math.max(60, Math.min(r.top, innerHeight - m.offsetHeight - 8)) + 'px';
+}
+$('btnBild').onclick = () => bildMenuZeigen($('bildMenu').hidden);
+$('bildFoto').onclick = () => { bildMenuZeigen(false); $('bildKamera').click(); };
+$('bildGalerie').onclick = () => { bildMenuZeigen(false); $('bildDatei').click(); };
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#bildMenu, #btnBild')) bildMenuZeigen(false);
+});
+$('bildKamera').onchange = () => bildLaden($('bildKamera'));
+$('bildDatei').onchange = () => bildLaden($('bildDatei'));
+async function bildLaden(feld) {
+  const datei = feld.files[0];
+  feld.value = '';
+  if (!datei) return;
+  try {
+    const bmp = await createImageBitmap(datei, { imageOrientation: 'from-image' });
+    const f = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * f); c.height = Math.round(bmp.height * f);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    editor.bildEinfuegen(c.toDataURL('image/jpeg', 0.85), c.width, c.height);
+    document.querySelector('.wz[data-wz="auswahl"]').click();
+    editor.zeichnen();
+  } catch (e) {
+    toast('Bild ließ sich nicht laden: ' + e.message);
+  }
+}
+
+// ---------- Formen ----------
+const FORM_SYMBOLE = {};
+document.querySelectorAll('#formMenu [data-form]').forEach(b => { FORM_SYMBOLE[b.dataset.form] = b.querySelector('svg').innerHTML; });
+function formMenuZeigen(an) {
+  const m = $('formMenu');
+  if (!an) { m.hidden = true; return; }
+  const r = $('btnFormen').getBoundingClientRect();
+  m.hidden = false;
+  m.style.top = Math.max(60, Math.min(r.top, innerHeight - m.offsetHeight - 8)) + 'px';
+  m.querySelectorAll('[data-form]').forEach(x => x.classList.toggle('aktiv', x.dataset.form === editor.formTyp));
+}
+function formWaehlen(typ) {
+  editor.formTyp = FORM_SYMBOLE[typ] ? typ : 'rechteck';
+  $('formSymbol').innerHTML = FORM_SYMBOLE[editor.formTyp];
+  speicher.schreiben('formTyp', editor.formTyp);
+}
+document.querySelectorAll('#formMenu [data-form]').forEach(b => b.addEventListener('click', () => {
+  formWaehlen(b.dataset.form);
+  formMenuZeigen(false);
+}));
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#formMenu, #btnFormen')) formMenuZeigen(false);
+});
+
+// ---------- Standarddetails ----------
+function alleGruppen() {
+  const extra = profile.sichtbare().map(p => p.typ).filter(t => t && !DETAIL_TYPEN.includes(t));
+  return [...DETAIL_TYPEN, ...new Set(extra)];
+}
+function detailsAufbauen() {
+  const liste = $('detailListe');
+  liste.replaceChildren();
+  const eigene = profile.sichtbare().map(p => ({ ...p, eigen: true }));
+  for (const typ of alleGruppen()) {
+    const eintraege = [...DETAILS, ...eigene].filter(d => d.typ === typ);
+    if (!eintraege.length) continue;
+    const h = document.createElement('h3'); h.textContent = typ;
+    const raster = document.createElement('div'); raster.className = 'raster';
+    for (const d of eintraege) {
+      const b = document.createElement('button');
+      b.title = d.name;
+      b.innerHTML = detailSvg(d);
+      const s = document.createElement('small'); s.textContent = d.name; b.append(s);
+      b.onclick = () => { if (b.dataset.lang) { delete b.dataset.lang; return; } detailEinfuegen(d); $('dlgDetails').close(); };
+      if (d.eigen) {
+        b.classList.add('eigen');
+        // langes Drücken: Profil pflegen
+        let t = null;
+        b.addEventListener('pointerdown', () => { t = setTimeout(() => { b.dataset.lang = '1'; $('dlgDetails').close(); profilDialog(d); }, 600); });
+        for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => clearTimeout(t));
+        b.addEventListener('contextmenu', (e) => e.preventDefault());
+      }
+      raster.append(b);
+    }
+    liste.append(h, raster);
+  }
+}
+function detailEinfuegen(d) {
+  const mm = detailPunkte(d);
+  const gross = Math.max(...mm.flat());
+  const f = Math.max(2, 400 / gross); // Maßstab etwa 1:5 auf dem Blatt, kleine Teile größer
+  const ohneMass = d.kanten ? d.kanten.map((k, i) => (k[0] <= 5 ? i : -1)).filter(i => i >= 0) : (d.ohneMass || []); // Falzversatz braucht kein Maß
+  editor.einfuegen([{ typ: 'linienzug', punkte: mm.map(p => [p[0] * f, p[1] * f]), farbe: editor.farbe, breite: STAERKEN[editor.staerke], detail: d.id, ohneMass }]);
+  document.querySelector('.wz[data-wz="auswahl"]').click();
+  editor.zeichnen();
+}
+$('btnDetails').onclick = () => { detailsAufbauen(); $('dlgDetails').showModal(); };
+
+// ---------- Eigene Standardprofile ----------
+let profilZiel = null; // null = neu aus Markierung, sonst vorhandenes Profil
+function profilDialog(vorhanden = null) {
+  profilZiel = vorhanden;
+  const sel = $('profilGruppe');
+  sel.replaceChildren(...alleGruppen().map(g => new Option(g, g)), new Option('Neue Gruppe ...', '__neu'));
+  sel.value = vorhanden?.typ || DETAIL_TYPEN[0];
+  $('profilGruppeNeu').value = ''; $('profilGruppeNeu').hidden = true;
+  $('profilName').value = vorhanden?.name || '';
+  $('profilTitel').textContent = vorhanden ? 'Eigenes Profil' : 'Als Standardprofil speichern';
+  $('profilEntfernen').style.display = vorhanden ? '' : 'none';
+  $('dlgProfil').showModal();
+  setTimeout(() => $('profilName').focus(), 50);
+}
+$('profilGruppe').onchange = () => { $('profilGruppeNeu').hidden = $('profilGruppe').value !== '__neu'; };
+$('btnProfilSpeichern').onclick = () => {
+  const bauteile = editor.auswahl.filter(el => el.typ === 'linienzug' || el.typ === 'linie');
+  if (bauteile.length !== 1) { toast('Erst genau ein Kantteil markieren (gezeichnet mit dem Korrekturstift oder aus den Vorlagen).'); return; }
+  $('dlgDetails').close();
+  profilDialog(null);
+};
+$('profilAbbrechen').onclick = () => $('dlgProfil').close();
+$('profilOk').onclick = async () => {
+  const name = $('profilName').value.trim();
+  let typ = $('profilGruppe').value;
+  if (typ === '__neu') typ = $('profilGruppeNeu').value.trim();
+  if (!name || !typ) { toast('Bitte Name und Gruppe angeben.'); return; }
+  $('dlgProfil').close();
+  let online;
+  if (profilZiel) online = await profile.aendern(profilZiel.id, { name, typ });
+  else {
+    const el = editor.auswahl.find(x => x.typ === 'linienzug' || x.typ === 'linie');
+    if (!el) return;
+    online = await profile.anlegen({ name, typ, punkte: profile.punkteNormieren(el.punkte), ohneMass: el.ohneMass, von: erstellerName() });
+  }
+  toast(online ? `Profil „${name}“ gespeichert, in SharePoint abgelegt.` : `Profil „${name}“ auf diesem Gerät gespeichert. SharePoint folgt nach der Anmeldung.`);
+};
+$('profilEntfernen').onclick = async () => {
+  const z = profilZiel;
+  $('dlgProfil').close();
+  if (!z || !(await frage(`Profil „${z.name}“ aus der Liste nehmen?`, 'Entfernen'))) return;
+  await profile.entfernen(z.id);
+  toast(`Profil „${z.name}“ entfernt.`);
+};
+$('detailsAbbrechen').onclick = () => $('dlgDetails').close();
+
+// ---------- Blattkopf ----------
+function datumDE(d = new Date()) {
+  return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+}
+
+// "2026-11-26 Eisele BV Wissgoldingen" ergibt Kunde "Eisele", Baustelle "Wissgoldingen"
+export function kopfAusOrdnername(name) {
+  const n = String(name || '').trim();
+  const k = { kunde: '', baustelle: n, projektNr: '' };
+  let m = n.match(/^(?:\d{4}-\d{2}-\d{2}\s+)?(.+?)\s+BV\.?\s+(.+)$/i);
+  if (m) { k.kunde = m[1].trim(); k.baustelle = m[2].trim(); }
+  m = n.match(/Projekt[- ]?(?:Nr\.?)?\s*(\d{3,})/i) || n.match(/(?:^|\s)(\d{5,6})(?=\s|$)/);
+  if (m) k.projektNr = m[1];
+  return k;
+}
+
+function erstellerName() {
+  const k = sp.angemeldet();
+  return k ? (k.name || k.username || '') : '';
+}
+
+// Automatische Felder füllen; vorhandene Eingaben bleiben, außer bei neuem Ordner
+function kopfAutomatisch({ neu = false, ordnerNeu = false } = {}) {
+  const k = { ...editor.kopf };
+  if (neu || !k.datum) k.datum = datumDE();
+  if (!k.ersteller || neu) k.ersteller = erstellerName() || k.ersteller || '';
+  if (ordner && (ordnerNeu || neu || (!k.kunde && !k.baustelle))) Object.assign(k, kopfAusOrdnername(ordner.name));
+  if (!ordner && neu) Object.assign(k, { kunde: '', baustelle: '', projektNr: '' });
+  editor.kopfSetzen(k);
+}
+
+function kopfDialog() {
+  const k = editor.kopf;
+  $('kopfKunde').value = k.kunde || '';
+  $('kopfBaustelle').value = k.baustelle || '';
+  $('kopfProjektNr').value = k.projektNr || '';
+  const opt = [...$('kopfMaterial').options].find(o => o.value !== '__frei' && o.value.toLowerCase() === (k.material || '').toLowerCase());
+  const bekannt = !!opt;
+  $('kopfMaterial').value = bekannt ? opt.value : '__frei';
+  $('kopfMaterialFrei').value = bekannt ? '' : k.material;
+  $('kopfMaterialFrei').hidden = bekannt;
+  $('kopfDatum').textContent = k.datum || '–';
+  $('kopfErsteller').textContent = k.ersteller || '(nach Anmeldung automatisch)';
+  $('dlgKopf').showModal();
+}
+$('kopfAbbrechen').onclick = () => $('dlgKopf').close();
+$('kopfMaterial').onchange = () => {
+  const frei = $('kopfMaterial').value === '__frei';
+  $('kopfMaterialFrei').hidden = !frei;
+  if (frei) setTimeout(() => $('kopfMaterialFrei').focus(), 30);
+};
+
+// Tippen neben ein offenes Fenster schließt es (Sicherheitsfragen ausgenommen)
+for (const d of document.querySelectorAll('dialog.dlg')) {
+  // Beim Schließen Auswahlfelder zuklappen und den Fokus abgeben (sonst bleibt die Liste offen)
+  d.addEventListener('close', () => {
+    for (const s of d.querySelectorAll('select')) s.blur();
+    if (d.contains(document.activeElement)) document.activeElement.blur();
+  });
+  if (d.id === 'dlgFrage') continue;
+  d.addEventListener('click', (e) => {
+    if (e.target !== d) return;
+    const r = d.getBoundingClientRect();
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
+    const ab = d.querySelector('button[id$="Abbrechen"]');
+    if (ab) ab.click(); else d.close();
+  });
+}
+$('kopfOk').onclick = () => {
+  editor.kopfSetzen({ kunde: $('kopfKunde').value.trim(), baustelle: $('kopfBaustelle').value.trim(), projektNr: $('kopfProjektNr').value.trim(), material: $('kopfMaterial').value === '__frei' ? $('kopfMaterialFrei').value.trim() : $('kopfMaterial').value });
+  $('dlgKopf').close();
+};
+
+// Knöpfe über der Markierung
+function auswahlLeisteZeigen(r) {
+  const l = $('auswahlLeiste');
+  if (!r) { l.hidden = true; return; }
+  l.hidden = false;
+  const flaeche = $('blatt').getBoundingClientRect();
+  const lw = l.offsetWidth || 300, lh = l.offsetHeight || 52;
+  let x = r.x + r.w / 2 - lw / 2;
+  let y = r.y - lh - 66; // Platz für den Dreh-Anfasser lassen
+  if (y < 6) y = r.y + r.h + 18;
+  x = Math.max(6, Math.min(x, flaeche.width - lw - 6));
+  y = Math.max(6, Math.min(y, flaeche.height - lh - 6));
+  l.style.left = x + 'px';
+  l.style.top = y + 'px';
+}
+$('auswahlDrehen').onclick = () => editor.auswahlDrehen(90);
+$('auswahlKopieren').onclick = () => editor.auswahlKopieren();
+$('auswahlStil').onclick = () => editor.auswahlStilSetzen();
+$('auswahlLoeschen').onclick = () => editor.auswahlLoeschen();
+
+// ---------- Hilfen ----------
+function toast(text, knopf = null, dauer = 3500) {
+  const t = $('toast');
+  t.replaceChildren(document.createTextNode(text));
+  if (knopf) {
+    const b = document.createElement('button');
+    b.textContent = knopf.text;
+    b.onclick = () => { t.classList.remove('sichtbar'); knopf.aktion(); };
+    t.append(b);
+    dauer = 8000;
+  }
+  t.classList.add('sichtbar');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove('sichtbar'), dauer);
+}
+
+function frage(text, ja = 'OK') {
+  return new Promise((ok) => {
+    $('frageText').textContent = text;
+    $('frageJa').textContent = ja;
+    const d = $('dlgFrage');
+    $('frageJa').onclick = () => { d.close(); ok(true); };
+    $('frageNein').onclick = () => { d.close(); ok(false); };
+    d.showModal();
+  });
+}
+
+function status(text) { $('status').textContent = text; }
+
+function heute() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function bereinigen(t) {
+  return String(t || '').replace(/[\\/:*?"<>|#%\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+function bezeichnung() {
+  return bereinigen($('skizzenName').value) || bereinigen(ordner?.name) || 'Skizze';
+}
+
+// Dateiname nach Regel: Art, Bezeichnung, Datum am Ende
+function dateiname(endung, zusatz = '') {
+  return `${CONFIG.dateiArt} ${bezeichnung()}${zusatz} ${heute()}.${endung}`;
+}
+
+// ---------- Bedienleiste ----------
+document.querySelectorAll('.wz').forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.wz === 'form') formMenuZeigen($('formMenu').hidden || editor.werkzeug !== 'form');
+  editor.werkzeug = b.dataset.wz;
+  if (editor.werkzeug !== 'auswahl') editor.auswahlAufheben();
+  document.querySelectorAll('.wz').forEach(x => x.classList.toggle('aktiv', x === b));
+  speicher.schreiben('werkzeug', editor.werkzeug);
+}));
+document.querySelectorAll('.st').forEach(b => b.addEventListener('click', () => {
+  editor.staerke = b.dataset.st;
+  document.querySelectorAll('.st').forEach(x => x.classList.toggle('aktiv', x === b));
+}));
+document.querySelectorAll('.fa').forEach(b => b.addEventListener('click', () => {
+  editor.farbe = b.dataset.fa;
+  document.querySelectorAll('.fa').forEach(x => x.classList.toggle('aktiv', x === b));
+}));
+$('btnZurueck').onclick = () => editor.rueckgaengig();
+$('btnVor').onclick = () => editor.wiederholen();
+$('btnRaster').onclick = () => { editor.raster = !editor.raster; knoepfeAktualisieren(); editor.zeichnen(); };
+$('btnFinger').onclick = () => { editor.fingerZeichnet = !editor.fingerZeichnet; knoepfeAktualisieren(); };
+$('btnEinpassen').onclick = () => editor.einpassen();
+$('btnNeu').onclick = async () => {
+  if (!editor.istLeer() && !(await frage('Neue Skizze beginnen? Die aktuelle Zeichnung wird geleert. Mit "Zurück" lässt sie sich wiederholen.', 'Neu beginnen'))) return;
+  editor.leeren();
+  $('skizzenName').value = '';
+  kopfAutomatisch({ neu: true });
+  entwurfMerken();
+};
+$('skizzenName').addEventListener('input', entwurfMerken);
+
+function knoepfeAktualisieren() {
+  $('btnZurueck').disabled = !editor.verlauf.length;
+  $('btnVor').disabled = !editor.zukunft.length;
+  $('btnRaster').classList.toggle('aktiv', editor.raster);
+  $('btnFinger').classList.toggle('aktiv', editor.fingerZeichnet);
+}
+
+// Tastatur (Tablet mit Tastatur oder PC)
+window.addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog[open]') || e.target.tagName === 'INPUT') return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? editor.wiederholen() : editor.rueckgaengig(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); editor.wiederholen(); }
+  if (e.key === 'Delete' || e.key === 'Backspace') editor.auswahlLoeschen();
+  if (e.key === 'Escape') editor.auswahlAufheben();
+});
+
+// ---------- Text ----------
+function textDialog({ x, y, element }) {
+  if (element && element.typ === 'mass') { massDialog({ element }); return; }
+  textZiel = { x, y, element };
+  $('textEingabe').value = element ? element.text : '';
+  $('textLoeschen').style.display = element ? '' : 'none';
+  $('dlgText').showModal();
+  setTimeout(() => $('textEingabe').focus(), 50);
+}
+$('textOk').onclick = () => {
+  editor.textSetzen(textZiel.x, textZiel.y, $('textEingabe').value, textZiel.element);
+  $('dlgText').close();
+};
+$('textAbbrechen').onclick = () => $('dlgText').close();
+$('textLoeschen').onclick = () => {
+  editor.textSetzen(textZiel.x, textZiel.y, '', textZiel.element);
+  $('dlgText').close();
+};
+
+// ---------- Entwurf sichern ----------
+let entwurfTimer = null;
+function entwurfMerken() {
+  clearTimeout(entwurfTimer);
+  entwurfTimer = setTimeout(async () => {
+    try {
+      await speicher.schreiben('entwurf', { daten: editor.daten(), name: $('skizzenName').value, zeit: Date.now() });
+      status('Entwurf gesichert ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
+    } catch {
+      status('Entwurf nicht gesichert');
+    }
+  }, 600);
+}
+
+// ---------- Ordnerwahl ----------
+let ordnerStapel = []; // Pfad von der Wurzel: [{id,name}]
+let ordnerInhalt = [];
+
+function ordnerAnzeigen(o) {
+  ordner = o;
+  $('ordnerName').textContent = o ? o.name : 'Ordner wählen';
+  $('btnOrdner').title = o ? o.pfad : 'Projektordner wählen';
+  speicher.schreiben('ordner', o);
+}
+
+let ordnerAnfrage = 0; // nur die jüngste Ordner-Anfrage darf die Liste füllen
+
+async function ordnerOeffnen(stapel, nr = ++ordnerAnfrage) {
+  if (nr !== ordnerAnfrage) return; // inzwischen anderer Ordner angeklickt
+  ordnerStapel = stapel;
+  const liste = $('ordnerListe');
+  liste.innerHTML = '<li class="leer">Lade ...</li>';
+  $('ordnerFilter').value = '';
+  pfadZeichnen();
+  try {
+    const inhalt = await sp.unterordner(stapel[stapel.length - 1].id);
+    if (nr !== ordnerAnfrage) return; // inzwischen anderer Ordner geöffnet
+    ordnerInhalt = inhalt;
+    listeZeichnen();
+  } catch (e) {
+    if (nr !== ordnerAnfrage) return;
+    liste.innerHTML = '';
+    const li = document.createElement('li');
+    li.className = 'leer';
+    li.textContent = 'Fehler: ' + e.message;
+    liste.append(li);
+  }
+}
+
+function pfadZeichnen() {
+  const p = $('pfadLeiste');
+  p.replaceChildren();
+  ordnerStapel.forEach((o, i) => {
+    if (i) p.append(' › ');
+    const b = document.createElement('button');
+    b.textContent = o.name;
+    b.onclick = () => ordnerOeffnen(ordnerStapel.slice(0, i + 1));
+    p.append(b);
+  });
+}
+
+const ORDNER_SVG = '<svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+
+function listeZeichnen() {
+  const f = $('ordnerFilter').value.trim().toLowerCase();
+  const liste = $('ordnerListe');
+  liste.replaceChildren();
+  const treffer = ordnerInhalt.filter(o => !f || o.name.toLowerCase().includes(f));
+  if (!treffer.length) {
+    const li = document.createElement('li');
+    li.className = 'leer';
+    li.textContent = f ? 'Kein Ordner passt.' : 'Keine Unterordner. Mit "Diesen Ordner nehmen" hier speichern.';
+    liste.append(li);
+  }
+  for (const o of treffer) {
+    const li = document.createElement('li');
+    li.innerHTML = ORDNER_SVG;
+    li.append(document.createTextNode(o.name));
+    li.onclick = () => ordnerOeffnen([...ordnerStapel, { id: o.id, name: o.name }]);
+    liste.append(li);
+  }
+}
+$('ordnerFilter').addEventListener('input', listeZeichnen);
+
+async function ordnerDialog() {
+  if (!sp.istEingerichtet()) {
+    toast('SharePoint ist noch nicht eingerichtet. Siehe APP_REGISTRIERUNG.md.');
+    return;
+  }
+  if (!sp.angemeldet()) { toast('Bitte zuerst anmelden.', { text: 'Anmelden', aktion: sp.anmelden }); return; }
+  const sw = $('schnellwahl');
+  sw.replaceChildren();
+  const wurzelKnopf = document.createElement('button');
+  wurzelKnopf.textContent = 'Dokumente';
+  wurzelKnopf.onclick = async () => {
+    const nr = ++ordnerAnfrage;
+    const w = await sp.ordnerPerPfad('');
+    ordnerOeffnen([{ id: w.id, name: 'Dokumente' }], nr);
+  };
+  sw.append(wurzelKnopf);
+  for (const s of CONFIG.startOrdner) {
+    const b = document.createElement('button');
+    b.textContent = s.name;
+    b.onclick = async () => {
+      const nr = ++ordnerAnfrage; // spätere Klicks haben Vorrang
+      const w = await sp.ordnerPerPfad('');
+      const teile = s.pfad.split('/');
+      const stapel = [{ id: w.id, name: 'Dokumente' }];
+      for (let i = 0; i < teile.length; i++) {
+        const o = await sp.ordnerPerPfad(teile.slice(0, i + 1).join('/'));
+        stapel.push({ id: o.id, name: o.name });
+      }
+      ordnerOeffnen(stapel, nr);
+    };
+    sw.append(b);
+  }
+  $('dlgOrdner').showModal();
+  const nr = ++ordnerAnfrage;
+  const gemerkt = await speicher.lesen('ordnerStapel');
+  if (gemerkt?.length) ordnerOeffnen(gemerkt.length > 1 ? gemerkt.slice(0, -1) : gemerkt, nr);
+  else {
+    const w = await sp.ordnerPerPfad('');
+    ordnerOeffnen([{ id: w.id, name: 'Dokumente' }], nr);
+  }
+}
+$('btnOrdner').onclick = ordnerDialog;
+$('ordnerAbbrechen').onclick = () => $('dlgOrdner').close();
+$('ordnerOk').onclick = () => {
+  const o = ordnerStapel[ordnerStapel.length - 1];
+  if (!o) return;
+  ordnerAnzeigen({ id: o.id, name: o.name, pfad: ordnerStapel.map(x => x.name).join('/') });
+  speicher.schreiben('ordnerStapel', ordnerStapel);
+  kopfAutomatisch({ ordnerNeu: true });
+  $('dlgOrdner').close();
+};
+
+// ---------- Speichern ----------
+async function dateienErzeugen() {
+  kopfAutomatisch();
+  await editor.bilderBereit(); // sonst fehlen frisch eingefügte Fotos im Export
+  const mitRaster = $('spRaster').checked;
+  const fuss = `${bezeichnung()}  |  ${ordner?.pfad || ''}  |  ${new Date().toLocaleString('de-DE')}  |  Zolynski Bauflaschnerei GmbH`;
+  const seiten = editor.exportSeiten(3508, { raster: mitRaster, fusszeile: fuss });
+  const dateien = [];
+  if ($('spPdf').checked) dateien.push({ name: dateiname('pdf'), blob: pdfAusCanvas(seiten, { titel: bezeichnung(), autor: 'Zolynski Bauflaschnerei GmbH' }) });
+  if ($('spZeichnung').checked) dateien.push({ name: dateiname('aufmass'), blob: zeichnungsDatei() });
+  if (!$('spPng').checked) return Promise.resolve(dateien);
+  // ein PNG je Seite
+  return Promise.all(seiten.map((c, i) => new Promise((ok) => c.toBlob((b) => ok({
+    name: dateiname('png', seiten.length > 1 ? ` Seite ${i + 1}` : ''), blob: b,
+  }), 'image/png')))).then(pngs => dateien.concat(pngs));
+}
+
+// Die bearbeitbare Zeichnung: alles, was die App zum Weiterarbeiten braucht (Striche, Maße, Bilder, Blattkopf)
+function zeichnungsDatei() {
+  const inhalt = { art: 'aufmass-zeichnung', version: 1, name: $('skizzenName').value, gespeichert: new Date().toISOString(), daten: editor.daten() };
+  return new Blob([JSON.stringify(inhalt)], { type: 'application/json' });
+}
+
+function spDialogAktualisieren() {
+  $('spOrdner').textContent = ordner ? ordner.pfad : 'kein Ordner gewählt';
+  const formatGewaehlt = $('spPdf').checked || $('spPng').checked || $('spZeichnung').checked;
+  const bereit = sp.istEingerichtet() && sp.angemeldet() && ordner && formatGewaehlt;
+  $('spOk').disabled = !bereit;
+  $('spLokal').disabled = !formatGewaehlt;
+  $('spHinweis').textContent = !formatGewaehlt ? 'Unter "Formate" mindestens eines wählen.'
+    : !sp.istEingerichtet() ? 'Testversion: SharePoint ist noch nicht eingerichtet. "Auf Tablet speichern" legt die Dateien in "Downloads" ab.'
+    : !sp.angemeldet() ? 'Nicht angemeldet. Oben rechts anmelden.'
+      : !ordner ? 'Bitte zuerst oben links einen Projektordner wählen.' : '';
+}
+
+$('btnSpeichern').onclick = () => {
+  if (editor.istLeer()) { toast('Die Skizze ist noch leer.'); return; }
+  $('spBezeichnung').value = $('skizzenName').value || ordner?.name || '';
+  spDialogAktualisieren();
+  $('dlgSpeichern').showModal();
+};
+$('spBezeichnung').addEventListener('input', () => { $('skizzenName').value = $('spBezeichnung').value; spDialogAktualisieren(); entwurfMerken(); });
+['spPdf', 'spPng', 'spZeichnung'].forEach(id => $(id).addEventListener('change', spDialogAktualisieren));
+$('spAbbrechen').onclick = () => $('dlgSpeichern').close();
+
+$('spLokal').onclick = async () => {
+  const dateien = await dateienErzeugen();
+  if (!dateien.length) return;
+  for (const d of dateien) herunterladen(d.name, d.blob);
+  $('dlgSpeichern').close();
+  toast(`${dateien.length} Datei(en) auf dem Tablet gespeichert.`);
+};
+
+$('spOk').onclick = async () => {
+  const dateien = await dateienErzeugen();
+  if (!dateien.length) return;
+  $('dlgSpeichern').close();
+  status('Speichere ...');
+  let ok = 0, wartet = 0, braucht = 0, grund = '';
+  for (const d of dateien) {
+    const versuch = Date.now();
+    try {
+      await sp.hochladen(ordner.id, d.name, d.blob);
+      ok++;
+    } catch (e) {
+      const art = fehlerArt(e);
+      await speicher.inWarteschlange({ ordner, name: d.name, blob: d.blob, zeit: Date.now(), versuch, versuche: 1, fehler: art.text, dauerhaft: art.dauerhaft, roh: e.message });
+      wartet++;
+      if (art.dauerhaft) braucht++;
+      grund = art.text;
+    }
+  }
+  await warteschlangeAnzeigen();
+  if (braucht) {
+    toast(`${ok} gespeichert, ${wartet} nicht: ${grund}.`, { text: 'Ansehen', aktion: warteDialog });
+  } else if (wartet) {
+    toast(`${ok} gespeichert, ${wartet} warten (${grund}). Die App lädt sie von selbst nach.`, { text: 'Ansehen', aktion: warteDialog });
+  } else {
+    toast(`Gespeichert in ${ordner.name}.`, { text: 'Neue Skizze', aktion: () => { editor.leeren(); $('skizzenName').value = ''; entwurfMerken(); } });
+  }
+};
+
+// ---------- Warteschlange (noch nicht in SharePoint) ----------
+// Fehler einordnen: vorübergehend (App versucht es von selbst wieder) oder dauerhaft (braucht eine Entscheidung)
+function fehlerArt(e) {
+  const s = e?.status;
+  if (!s) {
+    if (e?.errorCode || /angemeldet|interaction|login/i.test(e?.message || '')) return { dauerhaft: true, text: 'Anmeldung abgelaufen, bitte neu anmelden' };
+    return { dauerhaft: false, text: navigator.onLine ? 'keine Verbindung zu SharePoint' : 'kein Netz' };
+  }
+  if (s === 401) return { dauerhaft: true, text: 'Anmeldung abgelaufen, bitte neu anmelden' };
+  if (s === 403) return { dauerhaft: true, text: 'keine Berechtigung für diesen Ordner' };
+  if (s === 404) return { dauerhaft: true, text: 'den Ordner gibt es in SharePoint nicht mehr' };
+  if (s === 413 || s === 507) return { dauerhaft: true, text: 'SharePoint-Speicher voll oder Datei zu groß' };
+  if (s === 423) return { dauerhaft: false, text: 'Ordner ist gerade gesperrt' };
+  if (s === 408 || s === 429 || s >= 500) return { dauerhaft: false, text: 'SharePoint antwortet gerade nicht' };
+  return { dauerhaft: true, text: `SharePoint lehnt die Datei ab (Fehler ${s})` };
+}
+
+let laedtNach = false;
+// alle = true: auch Dateien mit dauerhaftem Fehler noch einmal versuchen (App-Start, Knopf "Nochmal")
+async function warteschlangeAbarbeiten(alle = false, nurId = null) {
+  if (laedtNach || !sp.angemeldet() || !navigator.onLine) return;
+  laedtNach = true;
+  try {
+    for (const e of await speicher.warteschlange()) {
+      if (nurId !== null && e.id !== nurId) continue;
+      if (e.dauerhaft && !alle) continue; // nicht endlos still wiederholen
+      try {
+        // kam ein früherer Versuch doch an (Antwort verloren), nicht noch einmal hochladen.
+        // Unsere Datei = seit diesem Versuch angelegt, gleicher Name oder von SharePoint umbenannt, gleicher Inhalt.
+        if (!(e.versuch && await sp.dateiVorhanden(e.ordner.id, e.name, e.blob, e.versuch))) {
+          e.versuch = Date.now();
+          await speicher.warteschlangeAktualisieren(e);
+          await sp.hochladen(e.ordner.id, e.name, e.blob);
+        }
+        await speicher.ausWarteschlange(e.id);
+        toast(`Nachgeladen: ${e.name}`);
+      } catch (f) {
+        const art = fehlerArt(f);
+        e.fehler = art.text; e.dauerhaft = art.dauerhaft; e.roh = f.message; e.versuche = (e.versuche || 1) + 1;
+        try { await speicher.warteschlangeAktualisieren(e); } catch { /* Eintrag bleibt wie er war */ }
+        if (!navigator.onLine) break; // ohne Netz scheitern alle, später weiter
+        // sonst nächste Datei versuchen; diese bleibt in der Warteschlange
+      }
+    }
+  } finally {
+    laedtNach = false;
+    await warteschlangeAnzeigen();
+  }
+}
+
+async function warteschlangeAnzeigen() {
+  const liste = await speicher.warteschlange();
+  const n = liste.length, braucht = liste.filter(e => e.dauerhaft).length;
+  const k = $('btnWarte');
+  k.hidden = !n;
+  k.classList.toggle('fehler', braucht > 0);
+  k.textContent = braucht ? `${braucht} Datei(en) brauchen dich` : `${n} Datei(en) warten`;
+  if (!n) status(sp.angemeldet() ? 'SharePoint verbunden' : '');
+  else status('');
+  if ($('dlgWarte').open) warteListeZeichnen(liste);
+}
+
+function warteListeZeichnen(liste) {
+  const ul = $('warteListe');
+  ul.replaceChildren();
+  if (!liste.length) {
+    const li = document.createElement('li');
+    li.className = 'leer';
+    li.textContent = 'Alles liegt in SharePoint.';
+    ul.append(li);
+  }
+  const div = (klasse, text) => { const d = document.createElement('div'); d.className = klasse; d.textContent = text; return d; };
+  const knopf = (text, aktion, klasse = '') => { const b = document.createElement('button'); b.textContent = text; b.className = klasse; b.onclick = aktion; return b; };
+  for (const e of liste) {
+    const li = document.createElement('li');
+    li.append(div('wName', e.name));
+    li.append(div('wOrt', `${e.ordner?.pfad || e.ordner?.name || ''}, seit ${new Date(e.zeit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`));
+    li.append(div('wGrund' + (e.dauerhaft ? ' fehler' : ''), e.dauerhaft ? `Grund: ${e.fehler}.` : `Wartet: ${e.fehler || 'kein Netz'}. Die App versucht es von selbst wieder (bisher ${e.versuche || 1} Versuche).`));
+    const k = div('wKnoepfe', '');
+    k.append(knopf('Nochmal versuchen', async () => {
+      if (!sp.angemeldet()) { toast('Bitte zuerst anmelden.'); return; }
+      if (!navigator.onLine) { toast('Kein Netz.'); return; }
+      await warteschlangeAbarbeiten(true, e.id);
+    }));
+    if (ordner && ordner.id !== e.ordner?.id) {
+      k.append(knopf(`In Ordner "${ordner.name}" speichern`, async () => {
+        e.ordner = ordner; e.versuch = 0; e.dauerhaft = false; e.fehler = 'neuer Ordner gewählt';
+        await speicher.warteschlangeAktualisieren(e);
+        await warteschlangeAnzeigen();
+        await warteschlangeAbarbeiten(true, e.id);
+      }));
+    }
+    k.append(knopf('Auf Tablet speichern', () => {
+      herunterladen(e.name, e.blob);
+      toast('In "Downloads" gespeichert. Der Eintrag bleibt, bis er in SharePoint liegt oder du ihn verwirfst.');
+    }));
+    k.append(knopf('Verwerfen', async () => {
+      if (!await frage(`"${e.name}" verwerfen? Die Datei ist dann weg, wenn sie nicht woanders gespeichert ist.`, 'Verwerfen')) return;
+      await speicher.ausWarteschlange(e.id);
+      await warteschlangeAnzeigen();
+    }, 'warn'));
+    li.append(k);
+    ul.append(li);
+  }
+}
+
+async function warteDialog() {
+  warteListeZeichnen(await speicher.warteschlange());
+  if (!$('dlgWarte').open) $('dlgWarte').showModal();
+}
+$('btnWarte').onclick = warteDialog;
+$('warteZu').onclick = () => $('dlgWarte').close();
+$('warteAlle').onclick = async () => {
+  if (!sp.angemeldet()) { toast('Bitte zuerst anmelden.'); return; }
+  if (!navigator.onLine) { toast('Kein Netz.'); return; }
+  await warteschlangeAbarbeiten(true);
+};
+
+function herunterladen(name, blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+window.addEventListener('online', () => warteschlangeAbarbeiten());
+// auch ohne Wechsel offline/online regelmäßig nachladen (z. B. nach kurzem SharePoint-Fehler)
+setInterval(() => warteschlangeAbarbeiten(), 60000);
+
+// ---------- Zeichnung öffnen ----------
+async function zeichnungUebernehmen(text, dateiName) {
+  let inhalt;
+  try { inhalt = JSON.parse(text); } catch { toast('Die Datei ist keine Aufmaß-Zeichnung.'); return false; }
+  const daten = inhalt?.art === 'aufmass-zeichnung' ? inhalt.daten : inhalt;
+  if (!daten || !Array.isArray(daten.elemente)) { toast('Die Datei ist keine Aufmaß-Zeichnung.'); return false; }
+  if (!editor.istLeer() && !await frage('Die aktuelle Skizze wird durch die geöffnete Zeichnung ersetzt. Nicht Gespeichertes geht verloren.', 'Öffnen')) return false;
+  editor.laden(daten);
+  $('skizzenName').value = inhalt?.name || '';
+  editor.einpassen?.();
+  knoepfeAktualisieren();
+  await entwurfSofort();
+  toast(`Geöffnet: ${dateiName}`);
+  return true;
+}
+
+let oeffnenAnfrage = 0;
+async function oeffnenDialog() {
+  const ul = $('oeffnenListe');
+  const zeile = (text) => { const li = document.createElement('li'); li.className = 'leer'; li.textContent = text; ul.replaceChildren(li); };
+  $('dlgOeffnen').showModal();
+  const nr = ++oeffnenAnfrage;
+  if (!sp.istEingerichtet() || !sp.angemeldet() || !ordner) {
+    $('oeffnenOrdner').textContent = !sp.istEingerichtet() ? 'Testversion ohne SharePoint: Zeichnungen (.aufmass) vom Tablet öffnen.'
+      : !sp.angemeldet() ? 'Nicht angemeldet. Vom Tablet öffnen oder oben rechts anmelden.' : 'Kein Projektordner gewählt. Oben links den Ordner wählen oder vom Tablet öffnen.';
+    ul.replaceChildren();
+    return;
+  }
+  $('oeffnenOrdner').textContent = `Zeichnungen in ${ordner.pfad}`;
+  zeile('Lade ...');
+  try {
+    const dateien = await sp.dateienImOrdner(ordner.id, '.aufmass');
+    if (nr !== oeffnenAnfrage) return;
+    if (!dateien.length) { zeile('In diesem Ordner liegt noch keine Zeichnung zum Weiterbearbeiten.'); return; }
+    ul.replaceChildren();
+    for (const d of dateien) {
+      const li = document.createElement('li');
+      li.append(document.createTextNode(d.name.replace(/\.aufmass$/i, '')));
+      const z = document.createElement('span');
+      z.className = 'zeit';
+      z.textContent = new Date(d.geaendert).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      li.append(z);
+      li.onclick = async () => {
+        try {
+          status('Öffne ...');
+          const text = await sp.dateiText(d.id);
+          if (await zeichnungUebernehmen(text, d.name)) $('dlgOeffnen').close();
+        } catch (e) {
+          toast('Öffnen fehlgeschlagen: ' + fehlerArt(e).text + '.');
+        } finally { warteschlangeAnzeigen(); }
+      };
+      ul.append(li);
+    }
+  } catch (e) {
+    if (nr === oeffnenAnfrage) zeile('Die Liste lässt sich nicht laden: ' + fehlerArt(e).text + '.');
+  }
+}
+$('btnOeffnen').onclick = oeffnenDialog;
+$('oeffnenAbbrechen').onclick = () => $('dlgOeffnen').close();
+$('oeffnenTablet').onclick = () => $('oeffnenDatei').click();
+$('oeffnenDatei').onchange = async () => {
+  const f = $('oeffnenDatei').files[0];
+  $('oeffnenDatei').value = '';
+  if (!f) return;
+  if (await zeichnungUebernehmen(await f.text(), f.name)) $('dlgOeffnen').close();
+};
+
+// ---------- Konto ----------
+async function kontoAnzeigen() {
+  const k = sp.angemeldet();
+  $('btnKonto').textContent = k ? (k.name || k.username).split(' ')[0] : 'Anmelden';
+  $('btnKonto').title = k ? `Angemeldet als ${k.username}. Tippen zum Abmelden.` : 'Bei SharePoint anmelden';
+}
+$('btnKonto').onclick = async () => {
+  if (!sp.istEingerichtet()) { toast('SharePoint ist noch nicht eingerichtet. Siehe APP_REGISTRIERUNG.md.'); return; }
+  if (sp.angemeldet()) {
+    if (await frage('Von SharePoint abmelden?', 'Abmelden')) sp.abmelden();
+  } else {
+    await entwurfSofort();
+    sp.anmelden();
+  }
+};
+
+async function entwurfSofort() {
+  clearTimeout(entwurfTimer);
+  await speicher.schreiben('entwurf', { daten: editor.daten(), name: $('skizzenName').value, zeit: Date.now() });
+}
+
+// ---------- Start ----------
+(async function start() {
+  try {
+    const e = await speicher.lesen('entwurf');
+    if (e?.daten) { editor.laden(e.daten); $('skizzenName').value = e.name || ''; }
+    const o = await speicher.lesen('ordner');
+    if (o) ordnerAnzeigen(o);
+    formWaehlen(await speicher.lesen('formTyp'));
+    await profile.laden();
+  } catch { /* erster Start */ }
+  knoepfeAktualisieren();
+  try {
+    await sp.anmeldungStarten();
+  } catch (e) {
+    toast('Anmeldung fehlgeschlagen: ' + e.message);
+  }
+  kontoAnzeigen();
+  kopfAutomatisch();
+  profile.abgleichen().catch(() => {});
+  await warteschlangeAnzeigen();
+  warteschlangeAbarbeiten(true); // beim Start bekommt jede wartende Datei einen Versuch
+  if (!sp.istEingerichtet()) status('Testversion (ohne SharePoint)');
+})();
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').then(r => r.update().catch(() => {})).catch(() => {});
+  // Der Service Worker hat im Hintergrund neuere Dateien geholt: Hinweis mit Knopf
+  let versionGemeldet = false;
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data?.typ !== 'neueVersion' || versionGemeldet) return;
+    versionGemeldet = true;
+    toast('Neue Version der App geladen.', { text: 'Neu laden', aktion: async () => { await entwurfSofort(); location.reload(); } });
+  });
+  navigator.serviceWorker.ready.then(r => r.active?.postMessage({ typ: 'neuFrage', geladen: performance.timeOrigin })).catch(() => {});
+}
+
+// Schnittstelle für das spätere Dashboard
+window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen };

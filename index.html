@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1f3a5f">
+<title>Aufmaß Zolynski</title>
+<meta name="claude:search" content="Zeichen-App für Baustellenaufmaße auf dem Tablet. Man skizziert mit Stift oder Finger auf einem karierten A4-Blatt, ein Korrekturstift begradigt Linien und rundet Kreise, Texte lassen sich eintippen oder diktieren. Fertige Skizzen werden als PDF und PNG gespeichert. Ähnlich einem Skizzenblock oder Whiteboard mit Werkzeugleiste links.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="kopf">
+  <button id="btnOrdner" class="ordner" title="Projektordner wählen">
+    <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+    <span id="ordnerName">Ordner wählen</span>
+  </button>
+  <input id="skizzenName" class="name" placeholder="Bezeichnung, z. B. Dachrinne Nordseite" autocomplete="off">
+  <span class="luecke"></span>
+  <span id="status" class="status"></span>
+  <button id="btnWarte" class="warteKnopf" title="Dateien, die noch nicht in SharePoint liegen" hidden></button>
+  <button id="btnKonto" class="konto" title="Anmeldung SharePoint">Anmelden</button>
+  <button id="btnZurueck" class="undo" title="Rückgängig"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span>Zurück</span></button>
+  <button id="btnVor" class="undo" title="Wiederholen"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg><span>Vor</span></button>
+  <button id="btnSpeichern" class="primaer">Speichern</button>
+</header>
+
+<nav class="leiste" id="leiste">
+  <div class="gruppe" role="radiogroup" aria-label="Werkzeug">
+    <button class="wz aktiv" data-wz="stift" title="Freihand">
+      <svg viewBox="0 0 24 24"><path d="M3 21l3.5-1 11-11-2.5-2.5-11 11L3 21z"/><path d="M14 6.5l2.5 2.5" /></svg><small>Freihand</small></button>
+    <button class="wz" data-wz="korrektur" title="Korrekturstift: begradigt Linien, rundet Kreise">
+      <svg viewBox="0 0 24 24"><path d="M4 18L20 6"/><circle cx="17" cy="16" r="3.5"/><path d="M4 8h6v-4"/></svg><small>Korrigiert</small></button>
+    <button class="wz" data-wz="form" id="btnFormen" title="Standardformen: Rechteck, Kreis, Halbbogen, Pfeil">
+      <svg viewBox="0 0 24 24" id="formSymbol"><rect x="4" y="6" width="16" height="12"/></svg><small>Formen</small></button>
+    <button id="btnDetails" title="Vorlagen (Standarddetails, Kantteile) einfügen">
+      <svg viewBox="0 0 24 24"><path d="M3.8 8.6L3.0 9.8L3.0 5.3L7.5 5.3L7.5 18.7L21.0 18.7L19.5 17.7"/></svg><small>Vorlagen</small></button>
+    <button id="btnBild" title="Foto aufnehmen oder Bild einfügen">
+      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg><small>Bild</small></button>
+    <input type="file" id="bildDatei" accept="image/*" hidden>
+    <input type="file" id="bildKamera" accept="image/*" capture="environment" hidden>
+    <button class="wz" data-wz="text" title="Text">
+      <svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg><small>Text</small></button>
+    <button class="wz" data-wz="radierer" title="Radierer">
+      <svg viewBox="0 0 24 24"><path d="M15 4l5 5-9 9H6l-3-3z"/><path d="M9 10l5 5M11 18h9"/></svg><small>Radierer</small></button>
+    <button class="wz" data-wz="auswahl" title="Markieren und verschieben">
+      <svg viewBox="0 0 24 24"><path d="M4 4h4M12 4h4M20 4v4M20 12v4M4 8v4M4 16v4h4M12 20h2"/><path d="M13 11l7 3-3 1-1 3z"/></svg><small>Auswahl</small></button>
+    <button class="wz" data-wz="hand" title="Verschieben">
+      <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg><small>Schieben</small></button>
+  </div>
+  <div class="gruppe staerken" aria-label="Strichstärke">
+    <button class="st" data-st="duenn" title="dünn"><i style="width:4px;height:4px"></i></button>
+    <button class="st aktiv" data-st="mittel" title="mittel"><i style="width:8px;height:8px"></i></button>
+    <button class="st" data-st="dick" title="dick"><i style="width:12px;height:12px"></i></button>
+    <button class="st" data-st="sehrdick" title="sehr dick"><i style="width:17px;height:17px"></i></button>
+  </div>
+  <div class="gruppe farben" aria-label="Farbe">
+    <button class="fa aktiv" data-fa="#111111" title="Schwarz" style="--f:#111111"></button>
+    <button class="fa" data-fa="#d32f2f" title="Rot" style="--f:#d32f2f"></button>
+    <button class="fa" data-fa="#1565c0" title="Blau" style="--f:#1565c0"></button>
+    <button class="fa" data-fa="#2e7d32" title="Grün" style="--f:#2e7d32"></button>
+    <button class="fa" data-fa="#ef6c00" title="Orange" style="--f:#ef6c00"></button>
+    <button class="fa" data-fa="#757575" title="Grau" style="--f:#757575"></button>
+  </div>
+  <div class="gruppe">
+    <button id="btnRaster" class="schalter aktiv" title="Kästchen ein/aus"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16"/></svg><small>Raster</small></button>
+    <button id="btnFinger" class="schalter aktiv" title="Mit dem Finger zeichnen ein/aus"><svg viewBox="0 0 24 24"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5M12 10V4a1.5 1.5 0 0 1 3 0v6M15 10V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-3l-2.5-4a1.5 1.5 0 0 1 2.5-1.5L9 14"/></svg><small>Finger</small></button>
+    <button id="btnEinpassen" title="Ganzes Blatt zeigen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><small>Blatt</small></button>
+    <button id="btnOeffnen" title="Gespeicherte Zeichnung öffnen und weiterbearbeiten"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 9H5z"/></svg><small>Öffnen</small></button>
+    <input type="file" id="oeffnenDatei" hidden>
+    <button id="btnNeu" title="Neue Skizze"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M12 10v6M9 13h6"/></svg><small>Neu</small></button>
+  </div>
+</nav>
+
+<main class="flaeche"><canvas id="blatt"></canvas>
+  <div id="auswahlLeiste" class="auswahlLeiste" hidden>
+    <button id="auswahlDrehen" title="Um 90° im Uhrzeigersinn drehen">90°</button>
+    <button id="auswahlKopieren" title="Kopieren">Kopieren</button>
+    <button id="auswahlStil" title="Aktuelle Farbe und Stärke übernehmen">Farbe/Stärke</button>
+    <button id="auswahlLoeschen" class="warn" title="Markiertes löschen">Löschen</button>
+  </div>
+</main>
+
+<!-- Dialog: Text -->
+<dialog id="dlgText" class="dlg">
+  <h2>Text</h2>
+  <p class="hinweis">Tippen oder mit Wispr Flow diktieren.</p>
+  <textarea id="textEingabe" rows="4"></textarea>
+  <div class="knoepfe">
+    <button id="textLoeschen" class="warn">Text entfernen</button>
+    <span class="luecke"></span>
+    <button id="textAbbrechen">Abbrechen</button>
+    <button id="textOk" class="primaer">Übernehmen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Ordner -->
+<dialog id="dlgOrdner" class="dlg gross">
+  <h2>Projektordner wählen</h2>
+  <div id="schnellwahl" class="schnellwahl"></div>
+  <div id="pfadLeiste" class="pfad"></div>
+  <input id="ordnerFilter" class="filter" placeholder="Ordner suchen ..." autocomplete="off">
+  <ul id="ordnerListe" class="liste"></ul>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="ordnerAbbrechen">Abbrechen</button>
+    <button id="ordnerOk" class="primaer">Diesen Ordner nehmen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Speichern -->
+<dialog id="dlgSpeichern" class="dlg">
+  <h2>Speichern</h2>
+  <label>Ordner <output id="spOrdner"></output></label>
+  <label>Bezeichnung <input id="spBezeichnung" class="filter" autocomplete="off"></label>
+  <label class="haken"><input type="checkbox" id="spRaster"> Raster mitdrucken</label>
+  <details class="mehr">
+    <summary>Formate</summary>
+    <label class="haken"><input type="checkbox" id="spPdf" checked> PDF</label>
+    <label class="haken"><input type="checkbox" id="spPng" checked> Bild (PNG)</label>
+    <label class="haken"><input type="checkbox" id="spZeichnung" checked> Zeichnung zum Weiterbearbeiten (.aufmass)</label>
+  </details>
+  <p id="spHinweis" class="hinweis"></p>
+  <div class="knoepfe">
+    <button id="spLokal">Auf Tablet speichern</button>
+    <span class="luecke"></span>
+    <button id="spAbbrechen">Abbrechen</button>
+    <button id="spOk" class="primaer">In SharePoint speichern</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Zeichnung öffnen -->
+<dialog id="dlgOeffnen" class="dlg gross">
+  <h2>Zeichnung öffnen</h2>
+  <p id="oeffnenOrdner" class="hinweis"></p>
+  <ul id="oeffnenListe" class="liste"></ul>
+  <div class="knoepfe">
+    <button id="oeffnenTablet">Vom Tablet öffnen</button>
+    <span class="luecke"></span>
+    <button id="oeffnenAbbrechen">Schließen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Wartende Dateien -->
+<dialog id="dlgWarte" class="dlg gross">
+  <h2>Noch nicht in SharePoint</h2>
+  <p class="hinweis">Diese Dateien liegen sicher auf dem Tablet. Bei fehlendem Netz lädt die App sie von selbst nach. Steht ein Grund in Rot dabei, braucht die Datei deine Entscheidung.</p>
+  <ul id="warteListe" class="liste warte"></ul>
+  <div class="knoepfe">
+    <button id="warteAlle">Alle nochmal versuchen</button>
+    <span class="luecke"></span>
+    <button id="warteZu">Schließen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Frage -->
+<dialog id="dlgFrage" class="dlg">
+  <p id="frageText"></p>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="frageNein">Abbrechen</button>
+    <button id="frageJa" class="primaer">OK</button>
+  </div>
+</dialog>
+
+<!-- Menü: Formen -->
+<div id="bildMenu" class="formMenu bildMenu" hidden>
+  <button id="bildFoto"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><small>Foto aufnehmen</small></button>
+  <button id="bildGalerie"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg><small>Bild aus Galerie</small></button>
+</div>
+<div id="formMenu" class="formMenu" hidden>
+  <button data-form="rechteck" title="Rechteck"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12"/></svg><small>Rechteck</small></button>
+  <button data-form="kreis" title="Kreis: Mitte antippen, nach außen ziehen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg><small>Kreis</small></button>
+  <button data-form="bogen" title="Halbbogen: über die Breite ziehen"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 0 1 16 0"/></svg><small>Halbbogen</small></button>
+  <button data-form="mass" title="Maßlinie ziehen, oder einen Schenkel antippen und das Maß eingeben"><svg viewBox="0 0 24 24"><path d="M3 12h18M3 8v8M21 8v8M5 14l-2-4M23 14l-2-4"/></svg><small>Maß</small></button>
+  <button data-form="pfeil" title="Pfeil: vom Anfang zur Spitze ziehen"><svg viewBox="0 0 24 24"><path d="M4 18L19 5"/><path d="M11 5h8v8"/></svg><small>Pfeil</small></button>
+</div>
+
+<!-- Dialog: Standarddetails -->
+<dialog id="dlgDetails" class="dlg gross">
+  <h2>Vorlagen</h2>
+  <div id="detailListe" class="detailListe"></div>
+  <div class="knoepfe">
+    <button id="btnProfilSpeichern" class="klein">Markiertes Profil als Standard speichern</button>
+    <span class="luecke"></span>
+    <button id="detailsAbbrechen">Schließen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Maß -->
+<dialog id="dlgMass" class="dlg">
+  <h2 id="massTitel">Maß</h2>
+  <input id="massEingabe" class="filter gross" inputmode="decimal" autocomplete="off" placeholder="z. B. 150">
+  <p class="hinweis">Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.</p>
+  <div class="knoepfe">
+    <button id="massLoeschen" class="warn">Entfernen</button>
+    <span class="luecke"></span>
+    <button id="massAbbrechen">Abbrechen</button>
+    <button id="massOk" class="primaer">Übernehmen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Eigenes Profil -->
+<dialog id="dlgProfil" class="dlg">
+  <h2 id="profilTitel">Als Standardprofil speichern</h2>
+  <label>Name <input id="profilName" class="filter" autocomplete="off" placeholder="z. B. Ortgangblech Sonder"></label>
+  <label>Gruppe <select id="profilGruppe" class="filter"></select></label>
+  <input id="profilGruppeNeu" class="filter" autocomplete="off" placeholder="Name der neuen Gruppe" hidden>
+  <p class="hinweis">Liegt in SharePoint unter 10_Vorlagen\Aufmass_App\Eigene_Profile.json und steht so auf jedem Gerät bereit. Langes Drücken auf ein eigenes Profil: ändern oder entfernen.</p>
+  <div class="knoepfe">
+    <button id="profilEntfernen" class="warn">Entfernen</button>
+    <span class="luecke"></span>
+    <button id="profilAbbrechen">Abbrechen</button>
+    <button id="profilOk" class="primaer">Speichern</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Blattkopf -->
+<dialog id="dlgKopf" class="dlg">
+  <h2>Blattkopf</h2>
+  <label>Kunde <input id="kopfKunde" class="filter" autocomplete="off"></label>
+  <label>Baustelle <input id="kopfBaustelle" class="filter" autocomplete="off"></label>
+  <label>Projekt-Nr. <input id="kopfProjektNr" class="filter" autocomplete="off"></label>
+  <label>Material <select id="kopfMaterial" class="filter">
+    <option value="">(nicht angegeben)</option>
+    <optgroup label="Aluminium">
+      <option>Alu Hellgrau</option><option>Alu Dunkelgrau</option><option>Alu Bronze</option><option>Alu Braun</option><option>Alu Anthrazit</option>
+    </optgroup>
+    <option>Zink</option><option>Kupfer</option><option>Ugitop</option>
+    <option value="__frei">Anderes …</option>
+  </select></label>
+  <input id="kopfMaterialFrei" class="filter" autocomplete="off" placeholder="Material eingeben" hidden>
+  <label>Datum <output id="kopfDatum"></output></label>
+  <label>Erstellt von <output id="kopfErsteller"></output></label>
+  <p class="hinweis">Datum und Ersteller füllt die App selbst. Kunde und Baustelle kommen aus dem Projektordner.</p>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="kopfAbbrechen">Abbrechen</button>
+    <button id="kopfOk" class="primaer">Übernehmen</button>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status"></div>
+
+<script src="lib/msal-browser.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

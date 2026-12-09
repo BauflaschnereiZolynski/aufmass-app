@@ -1,0 +1,101 @@
+# Aufmaß-App (Stufe 1: Zeichen-App)
+
+Stand: 08.12.2026. Auftrag: Plaud-Diktat vom 08.12.2026, 17:57 ("Anforderungsgespräch: Baustellenaufmaß-App für Handskizzen").
+
+## Wofür
+Handskizzen und Aufmaße auf dem Android-Tablet mit Stift zeichnen und direkt als PDF und PNG in den Projektordner auf SharePoint speichern. Ersetzt das Skizzieren in MemoMeister.
+
+## Bedienung
+| Knopf | Wirkung |
+|---|---|
+| Freihand | Zeichnet frei, mit Stiftdruck |
+| Korrigiert | Begradigt beim Absetzen: Gerade, Linienzug (Kantteil-Profil), Rechteck, Vieleck, Kreis, Ellipse. Winkel rasten bei 0/45/90 Grad ein, Enden docken an vorhandene Linien an |
+| Formen | Menü: Rechteck, Kreis, Halbbogen, Pfeil. Form durch Ziehen aufziehen. Kreis: Mitte antippen, nach außen ziehen. Halbbogen: über die Breite ziehen, Wölbung links der Zugrichtung (von links nach rechts = nach oben). Pfeil: vom Anfang zur Spitze. Maß: Maßlinie ziehen und Maß eingeben, oder einen Schenkel eines Kantteils antippen und sein Maß eingeben. Halbbogen und Pfeil rasten bei 0/45/90 Grad ein. Stärke und Farbe aus der Leiste |
+| Details | Standarddetails aus "Sammlung Standarddetails": Traufe (Traufstreifen), Wandanschluss (Kappleiste), Ortgang (Ortgangbekleidung, Ortgangblech), Seitenbleche (Seitenblech, Seitenblech mit Umschlag, Seitenblech vertieft), Mauerabdeckung, Kehle (Kehlblech). Antippen setzt den Schnitt markiert in die Blattmitte, dann verschieben oder Größe ziehen. Neue Profile in js/details.js ergänzen |
+| Bild | Foto aufnehmen oder aus der Galerie holen. Liegt im Hintergrund, darauf zeichnen. Verschieben, Größe, Drehen wie alles andere. Radierer lässt Bilder in Ruhe, Löschen über Auswahl |
+| Text | Aufs Blatt tippen, Text tippen oder mit Wispr Flow diktieren. Vorhandenen Text antippen = ändern oder entfernen |
+| Radierer | Löscht ganze Striche, die er berührt |
+| Auswahl | Antippen markiert ein Element, Rahmen ziehen oder Lasso markiert mehrere. In die Markierung tippen und ziehen = verschieben. Runder Anfasser über der Markierung = drehen (stufenlos), Knopf 90° = Vierteldrehung. Ecken und Seitenmitten der Markierung ziehen = Größe ändern (Ecke: im gleichen Verhältnis, Seite: nur in eine Richtung; Strichstärke bleibt, Text wächst mit). Knöpfe darüber: Kopieren, Farbe/Stärke (aktuelle übernehmen), Löschen |
+| Schieben | Blatt verschieben (mit dem Finger geht das auch so, siehe unten) |
+| 4 Punkte | Strichstärke dünn, mittel, dick, sehr dick (gilt auch für Textgröße) |
+| Farben | Schwarz, Rot, Blau, Grün, Orange, Grau |
+| Zurück / Vor | Oben in der Kopfleiste neben Speichern: Rückgängig, Wiederholen (auch für Verschieben, Drehen, Größe, Löschen, Neu) |
+| Raster | Kästchen (5 mm) ein/aus |
+| Finger | Ein: Finger zeichnet. Aus: Finger verschiebt nur. Sobald der Stift einmal das Blatt berührt, schaltet die App auf "Aus", damit der Handballen nicht zeichnet |
+| Blatt | Ganzes Blatt zeigen |
+| Neu | Leeres Blatt (Zurück holt die alte Skizze wieder) |
+
+Zwei Finger: zoomen und verschieben. Blatt: A4 quer.
+
+Blattkopf wie beim MemoMeister-Schmierzettel: Logo links, rechts Kunde, Baustelle, Projekt-Nr., Datum, Erstellt von. Die App füllt ihn selbst: Datum beim Anlegen der Skizze (und bei "Neu"), Erstellt von aus der Microsoft-Anmeldung, Kunde und Baustelle aus dem Ordnernamen beim Wählen des Projektordners ("2026-11-26 Eisele BV Wissgoldingen" ergibt Kunde Eisele, Baustelle Wissgoldingen; ohne "BV" kommt der ganze Ordnername in Baustelle). Projekt-Nr. nur, wenn der Ordnername eine enthält. Kopf antippen = Kunde, Baustelle und Projekt-Nr. ändern. Der Kopf steht im PDF und PNG.
+
+Oben: Ordner wählen (Schnellwahl Baustellen, Anfragen und Angebote, Skizzen), Bezeichnung eintragen, Speichern.
+Dateiname: `Aufmass <Bezeichnung> <JJJJ-MM-TT>.pdf` und `.png`. Gleicher Name schon da: SharePoint hängt eine Nummer an, nichts wird überschrieben.
+
+Die Skizze wird laufend auf dem Tablet gesichert (Entwurf). App zu, Akku leer: Beim nächsten Öffnen ist sie wieder da.
+Kein Netz auf der Baustelle: Die Dateien warten auf dem Tablet und werden automatisch hochgeladen, sobald wieder Netz da ist (Anzeige oben rechts).
+
+## Aufbau (für das spätere Dashboard)
+| Datei | Zweck |
+|---|---|
+| index.html, css/app.css | Oberfläche |
+| js/app.js | Verbindet alles; stellt `window.aufmassApp` bereit |
+| js/editor.js | Zeichenfläche, eigenständig. Das Dashboard bindet sie genauso ein |
+| js/formen.js | Formerkennung des Korrekturstifts |
+| js/zuschnitt.js | Zuschnitt Z aus Schenkelmaßen und Maßlinien |
+| js/handschrift.js, js/ziffern.json | Ziffernerkennung auf dem Gerät (kleines Netz, trainiert auf MNIST, CC BY-SA 3.0) |
+| js/details.js | Standarddetails (Kantteile) als Kantenfolge, Vorschau-SVG |
+| js/graph.js | SharePoint: Anmeldung, Ordner lesen, Hochladen. Gemeinsam mit dem Dashboard |
+| js/speicher.js | Entwurf und Warteschlange auf dem Tablet (IndexedDB) |
+| js/pdf.js | PDF ohne fremde Bibliothek |
+| js/config.js | Einstellungen: Client-ID, Mandant, SharePoint-Bibliothek, Schnellwahl |
+| lib/msal-browser.min.js | Microsoft-Anmeldebaustein (MSAL 4.30.0) |
+| sw.js, manifest.webmanifest, icons/ | Installierbar als App, läuft offline |
+
+## Einrichten
+1. App im Internet bereitstellen (HTTPS nötig): siehe APP_REGISTRIERUNG.md, Schritt 1.
+2. App-Registrierung in Microsoft Entra anlegen: APP_REGISTRIERUNG.md, Schritt 2.
+3. Client-ID in `js/config.js` eintragen, in `sw.js` VERSION hochzählen, neu bereitstellen.
+4. Auf dem Tablet in Chrome öffnen, Menü > "Zum Startbildschirm hinzufügen". Anmelden mit sz@.
+
+## Testen am PC
+Im Ordner `aufmass_app`: `python -m http.server 8765`, dann http://localhost:8765 öffnen. Ohne Client-ID läuft die Testversion: Zeichnen und "Auf Tablet speichern" gehen, SharePoint nicht.
+
+## Zuschnitt
+Alle Maße in cm ("15" = 15 cm, "2,5" = 2,5 cm). Neben jedem Kantteil (Korrekturstift oder Standarddetail) steht Z in cm = Summe aller Schenkelmaße, Umschläge und Falze voll, kein Abzug, keine Rundung. Maße kommen aus dem Antippen eines Schenkels (Formen, Maß) oder aus einer Maßlinie parallel neben dem Schenkel. Handschriftlich: Maß mit Freihand neben den Schenkel schreiben (Komma als kleiner Strich unten). Nach 0,7 s Pause liest die App die Zahl, beim Ansetzen an einem anderen Schenkel sofort (Ziffernerkennung auf dem Tablet, ohne Netz) und übernimmt sie sofort. Klein in Blau daneben steht, was sie gelesen hat (nur auf dem Bildschirm). Bei einem Lesefehler den blauen Wert antippen und korrigieren. Zahl wegradieren = Maß weg.
+Fehlt ein Maß, steht dort "Z = ? (n Maße fehlen)". Material steht einmal im Blattkopf. Gelesen wird nur, was wie eine Zahl aussieht: Schrifthöhe etwa 0,3 bis 3 cm auf dem Blatt, ziffernförmig, sicher erkannt und ohne Berührung anderer Linien. Freihand-Skizzen bleiben Zeichnung.
+Leere Kopffelder sind am Bildschirm hellblau mit "antippen" markiert (nicht im PDF). Die Ziffernerkennung kennt die deutsche 1 mit Aufstrich und die 7 mit und ohne Querstrich.
+Material im Blattkopf (Kopf antippen, ✎ oben rechts): Alu Hellgrau, Alu Dunkelgrau, Alu Bronze, Alu Braun, Alu Anthrazit, Zink, Kupfer, Ugitop oder "Anderes …" mit freier Eingabe.
+
+## Umschlag (180°)
+Mit dem Korrekturstift am Ende eines Schenkels umkehren, als kleiner Bogen oder spitzer Winkel unter etwa 25°. Die App legt den Rückschenkel genau parallel mit kleinem Abstand und zeichnet die Biegung rund. Die Biegung braucht kein Maß. Winkel ab 25° (z. B. Wasserfalz 35°) bleiben, wie gezeichnet.
+
+## Bild
+Knopf Bild öffnet ein kleines Menü: "Foto aufnehmen" (Kamera) oder "Bild aus Galerie". Tippen daneben schließt es. Das Android-Auswahlfenster danach schließt die Zurück-Geste.
+
+## Fenster
+Tippen neben ein offenes Fenster schließt es wie Abbrechen. Sicherheitsfragen schließen nur über ihre Knöpfe.
+
+## Seiten
+Das Blatt geht nach unten weiter: Unter der letzten benutzten Seite liegt immer eine leere. Jede Seite hat den Blattkopf. Beim Speichern: ein PDF mit allen Seiten, ein PNG je Seite.
+
+## Eigene Standardprofile
+Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren, Details öffnen, unten klein "Markiertes Profil als Standard speichern". Name und Gruppe (auch neue Gruppe) angeben. Ablage: SharePoint 10_Vorlagen/Aufmass_App/Eigene_Profile.json (für alle Geräte), Kopie auf dem Gerät. Ohne Anmeldung nur auf dem Gerät, Abgleich nach der Anmeldung. Langes Drücken auf ein eigenes Profil (gestrichelter Rahmen): umbenennen, Gruppe ändern, entfernen. Entfernte Profile bleiben in der Datei als "geloescht" markiert.
+
+## Ergänzungen 09.12.2026
+- Blaue Kontrollwerte: Ist Z vollständig, blenden sie sich nach 5 s aus. Antippen von Z oder der Stelle neben der Zahl zeigt sie wieder für 5 s; ein Tipp auf einen sichtbaren Wert öffnet die Korrektur. Ändert sich ein Maß, erscheinen sie erneut.
+- Freihandteile bemaßen: Ein Freihandstrich ab etwa 4,5 cm Größe auf dem Blatt gilt als Teil. Die App sucht darin Ecken und Rundungen, die Zeichnung bleibt unverändert. Maß tippen oder Zahl daneben schreiben wie beim Korrekturstift.
+- Zurück bei Handmaßen: Ein geschriebenes Maß hat keinen eigenen Zurück-Schritt. Es gehört zum letzten Strich seiner Zahl. Setzt der Stift an einem anderen Schenkel an, übernimmt die App die vorige Zahl schon beim Aufsetzen.
+- Rundungen (Korrekturstift): Gleichmäßig gekrümmte Stücke ab etwa 30° werden ein glatter Bogen und zählen als ein Schenkel. Große Kreise werden großzügiger erkannt.
+- Fingertipp: Ein kurzer Tipp mit dem Finger (unter 0,3 s, ohne Bewegung, Stift nicht auf dem Blatt) öffnet Blattkopf, blaue Werte und Z. Wischen verschiebt weiter, zeichnen nur mit dem Stift.
+- Fenster mit Auswahlfeldern schließen beim Zumachen auch die offene Auswahlliste.
+- Knopf Details: Symbol um 270° gedreht.
+
+## Ergänzungen 09.12.2026, zweiter Durchgang
+- **Zeichnung weiterbearbeiten:** Beim Speichern legt die App neben PDF und PNG die Zeichnung selbst ab (Haken "Zeichnung zum Weiterbearbeiten", Datei `Aufmass <Bezeichnung> <Datum>.aufmass`). Knopf **Öffnen** in der linken Leiste zeigt die Zeichnungen des gewählten Projektordners, neueste zuerst. Antippen lädt die Zeichnung mit allen Strichen, Maßen, Bildern und dem Blattkopf. "Vom Tablet öffnen" nimmt eine Datei aus dem Gerät. Vor dem Ersetzen einer nicht leeren Skizze fragt die App nach.
+- **Wartende Dateien:** Klappt ein Upload nicht, steht oben ein gelber Knopf "x Datei(en) warten". Bei fehlendem Netz oder kurzer Störung lädt die App von selbst nach. Braucht eine Datei eine Entscheidung (keine Berechtigung, Ordner gelöscht, Speicher voll, Anmeldung abgelaufen), wird der Knopf rot. Antippen zeigt jede Datei mit Grund und den Knöpfen: Nochmal versuchen, In den gerade gewählten Ordner speichern, Auf Tablet speichern, Verwerfen (mit Rückfrage). Dateien mit dauerhaftem Fehler versucht die App nur noch beim Start und auf Knopfdruck.
+- **Tempo:** Bei vollen Blättern zeichnet die App während eines Strichs nur noch den neuen Strich, der Rest kommt aus einem Zwischenbild. Zurück-Schritte kosten kaum noch Zeit.
+- **Start:** Die App startet sofort aus dem Speicher des Tablets, auch bei schlechtem Netz. Im Hintergrund holt sie neue Dateien. Gibt es eine neue Version, erscheint der Hinweis "Neue Version der App geladen" mit Knopf "Neu laden".
+- **Tests:** `tests/alle.js`, siehe `tests/ANLEITUNG.md`.
+- Knopf "Details" heißt seit 09.12.2026 "Vorlagen". Das Symbol zeigt das Ortgangblech, wie es in den Standarddetails liegt.
+- Speichern-Fenster (09.12.2026): Die Zeile "Dateiname" entfällt. PDF, Bild und Zeichnung stehen unter dem ausklappbaren Punkt "Formate" (alle drei gesetzt). "Raster mitdrucken" bleibt sichtbar.
