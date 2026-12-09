@@ -39,7 +39,8 @@
     <div id="listeBereiche" class="liste"></div>
   </nav>
   <section class="spalte baustellen" aria-label="Baustellen">
-    <div class="spaltenkopf"><h2 id="bereichName"></h2><span id="bereichAnzahl" class="grau"></span></div>
+    <div class="spaltenkopf"><h2 id="bereichName"></h2><span id="bereichAnzahl" class="grau"></span>
+      <button id="btnNaehe" class="knopf" type="button" aria-pressed="false" title="Nach Entfernung zu deinem Standort sortieren">In der Nähe</button></div>
     <div id="listeBaustellen" class="liste"></div>
   </section>
   <main class="spalte inhalt">
@@ -48,6 +49,7 @@
       <span id="pfadBereich" class="grau"></span>
       <h1 id="baustelleName"></h1>
       <span id="baustelleInfo" class="grau"></span>
+      <div id="baustelleKnoepfe" class="aktionen"></div>
       <div id="kacheln" class="kacheln"></div>
       <section id="ordnerFeld" class="feld" hidden>
         <div class="feldkopf"><h2 id="ordnerName"></h2><span id="ordnerPfad" class="grau"></span></div>
@@ -68,6 +70,29 @@
     <div class="aktionen rechts">
       <button type="submit" value="abbrechen">Abbrechen</button>
       <button type="submit" value="ok" class="haupt">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgDaten">
+  <form method="dialog">
+    <h2>Daten der Baustelle</h2>
+    <span class="grau" id="datZiel"></span>
+    <div class="felder">
+      <label>Projekt-Nr.<input id="datNr" inputmode="numeric" autocomplete="off"></label>
+      <label>Kunde<input id="datKunde" autocomplete="off"></label>
+      <label class="breit">Straße<input id="datStrasse" autocomplete="off"></label>
+      <label>Hausnr.<input id="datHausnr" autocomplete="off"></label>
+      <label>PLZ<input id="datPlz" inputmode="numeric" autocomplete="off"></label>
+      <label class="breit">Ort<input id="datOrt" autocomplete="off"></label>
+      <label class="breit">Koordinaten (Breite, Länge)<input id="datOrtung" autocomplete="off" placeholder="48.7996, 9.7977"></label>
+      <button id="datHier" type="button">Mein Standort</button>
+    </div>
+    <p class="grau">Adresse der Baustelle, nicht des Kunden. Keine Preise, keine Telefonnummern.</p>
+    <p id="datFehler" class="fehler" hidden></p>
+    <div class="aktionen rechts">
+      <button id="datAbbrechen" type="button">Abbrechen</button>
+      <button id="datSpeichern" type="button" class="haupt">Speichern</button>
     </div>
   </form>
 </dialog>

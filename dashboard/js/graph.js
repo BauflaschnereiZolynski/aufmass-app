@@ -195,3 +195,24 @@ export async function schonDa(ordnerPfad, dateiname, blob, seit = 0) {
   }
   return false;
 }
+
+/** JSON-Datei aus der Bibliothek lesen; null, wenn es sie nicht gibt oder kein Zugriff besteht. */
+export async function jsonLesen(pfad) {
+  let el;
+  try {
+    el = await graph(`${wurzel(pfad)}?$select=id,@microsoft.graph.downloadUrl`);
+  } catch (e) {
+    if (e instanceof SpFehler) return null;
+    throw e;
+  }
+  const r = await fetch(el['@microsoft.graph.downloadUrl'], { cache: 'no-store' });
+  if (!r.ok) return null;
+  try { return await r.json(); } catch { return null; }
+}
+
+/** JSON-Datei in die Bibliothek schreiben (ersetzt die vorhandene). Fehlende Ordner legt SharePoint an. */
+export async function jsonSchreiben(pfad, daten) {
+  return graph(`${wurzel(pfad)}:/content?@microsoft.graph.conflictBehavior=replace`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(daten, null, 1),
+  });
+}

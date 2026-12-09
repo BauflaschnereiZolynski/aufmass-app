@@ -39,8 +39,8 @@ export function projektNr(name) {
 }
 
 /** Suchbegriff für die Ansichten: Projekt-Nr., sonst die tragenden Wörter des Namens */
-export function suchbegriff(name) {
-  const nr = projektNr(name);
+export function suchbegriff(name, nummer = '') {
+  const nr = nummer || projektNr(name);
   if (nr) return { begriff: nr, sicher: true };
   const fuell = new Set(['bv', 'gmbh', 'und', 'der', 'die', 'das']);
   const worte = String(name).split(/[^A-Za-zÄÖÜäöüß]+/).filter(w => w.length >= 3 && !fuell.has(w.toLowerCase()));
@@ -59,7 +59,7 @@ function melden(text, dauer = 4000) {
 // ---------- Zustand ----------
 let bereiche = [];      // [{name, baustellen: [{name, seit}]}]
 let buero = false;      // darf Belege sehen
-const zustand = { bereich: null, baustelle: null, ordner: null, filter: '' };
+const zustand = { bereich: null, baustelle: null, ordner: null, filter: '', naehe: null };
 
 const merkeZustand = () => localStorage.setItem('dashboard-zustand', JSON.stringify({ bereich: zustand.bereich, baustelle: zustand.baustelle }));
 const sicht = (s) => { document.body.dataset.sicht = s; };
@@ -67,13 +67,58 @@ const sicht = (s) => { document.body.dataset.sicht = s; };
 const aktBereich = () => bereiche.find(b => b.name === zustand.bereich) || null;
 const ordnerPfad = (ordnerName) => `${CONFIG.wurzel}/${sauber(zustand.bereich)}/${sauber(zustand.baustelle)}/${ordnerName}`;
 
+// ---------- Datendatei je Baustelle (baustelle.json im Ordner der Baustelle) ----------
+const DATEI = 'baustelle.json';
+const datenPfad = (bereich, name) => `${CONFIG.wurzel}/${sauber(bereich)}/${sauber(name)}/${DATEI}`;
+let daten = {}; // Pfad -> Inhalt der Datei oder null (gibt es nicht)
+try { daten = JSON.parse(localStorage.getItem('dashboard-daten') || '{}') || {}; } catch { daten = {}; }
+const datenMerken = () => { try { localStorage.setItem('dashboard-daten', JSON.stringify(daten)); } catch { /* Speicher voll */ } };
+const frisch = new Set(); // in dieser Sitzung schon vom Server gelesen
+
+/** Daten einer Baustelle: einmal je Sitzung vom Server, sonst (auch ohne Netz) der Stand vom Gerät. */
+async function datenVon(bereich, name) {
+  const pfad = datenPfad(bereich, name);
+  if (frisch.has(pfad)) return daten[pfad] || null;
+  try {
+    daten[pfad] = await sp.jsonLesen(pfad);
+    frisch.add(pfad);
+    datenMerken();
+  } catch { /* ohne Netz: alter Stand */ }
+  return daten[pfad] || null;
+}
+const aktDaten = () => (zustand.baustelle ? daten[datenPfad(zustand.bereich, zustand.baustelle)] || null : null);
+const aktNr = () => aktDaten()?.projektNr || projektNr(zustand.baustelle || '');
+
+export function adresseText(d) {
+  const a = d?.adresse || {};
+  const strasse = [a.strasse, a.hausnr].filter(Boolean).join(' ');
+  const ort = [a.plz, a.ort].filter(Boolean).join(' ');
+  return [strasse, ort].filter(Boolean).join(', ');
+}
+
+/** Luftlinie in km */
+export function abstandKm(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180, dLat = (lat2 - lat1) * r, dLon = (lon2 - lon1) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+
+const standort = () => new Promise((ok, fehler) => {
+  if (!navigator.geolocation) { fehler(new Error('Dieses Gerät liefert keinen Standort.')); return; }
+  navigator.geolocation.getCurrentPosition(
+    (p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude }),
+    (e) => fehler(new Error(e.code === 1 ? 'Standort ist für diese Seite nicht erlaubt.' : 'Standort nicht ermittelbar.')),
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+});
+
 // ---------- Daten laden ----------
 async function datenLaden() {
-  const karte = new Map(); // Bereich -> Map(Baustelle -> {name, seit})
+  const karte = new Map(); // Bereich -> Map(Ordnername -> {name, seit})
   const dazu = (bereich, name, seit) => {
     if (!karte.has(bereich)) karte.set(bereich, new Map());
     const m = karte.get(bereich);
-    if (!m.has(name)) m.set(name, { name, seit: seit || '' });
+    // Schlüssel ist der Ordnername: "Krähmer: Dach" (Liste) und "Krähmer_ Dach" (Ordner) sind dieselbe Baustelle
+    if (!m.has(sauber(name))) m.set(sauber(name), { name, seit: seit || '' });
   };
 
   const liste = await sp.eigeneJson(CONFIG.listeDatei);
@@ -106,7 +151,7 @@ function bereicheZeichnen() {
   for (const b of bereiche) {
     liste.append(el('button', {
       type: 'button', 'aria-current': b.name === zustand.bereich ? 'true' : null,
-      onclick: () => { zustand.bereich = b.name; zustand.baustelle = null; zustand.ordner = null; merkeZustand(); allesZeichnen(); sicht('baustellen'); },
+      onclick: () => { zustand.bereich = b.name; zustand.baustelle = null; zustand.ordner = null; zustand.naehe = null; merkeZustand(); allesZeichnen(); sicht('baustellen'); },
     }, el('span', { class: 'name' }, b.name), el('span', { class: 'grau' }, String(b.baustellen.length))));
   }
   if (!bereiche.length) liste.append(el('p', { class: 'hinweis' }, 'Keine Baustellen gefunden.'));
@@ -127,8 +172,17 @@ function baustellenZeichnen() {
     $('bereichName').textContent = b?.name || '';
   }
   $('bereichAnzahl').textContent = `${treffer.length} ${treffer.length === 1 ? 'Mappe' : 'Mappen'}`;
+  $('btnNaehe').setAttribute('aria-pressed', zustand.naehe ? 'true' : 'false');
+  if (zustand.naehe) {
+    for (const p of treffer) {
+      const d = daten[datenPfad(p.bereich, p.name)];
+      p.km = d?.lat && d?.lon ? abstandKm(zustand.naehe.lat, zustand.naehe.lon, d.lat, d.lon) : null;
+    }
+    treffer.sort((x, y) => (x.km ?? 1e9) - (y.km ?? 1e9));
+  }
   for (const p of treffer) {
-    const unter = f ? p.bereich : (p.seit ? 'seit ' + datumDe(p.seit) : '');
+    const km = zustand.naehe ? (p.km === null ? 'ohne Standort' : `${p.km < 10 ? p.km.toFixed(1).replace('.', ',') : Math.round(p.km)} km`) : '';
+    const unter = [km, f ? p.bereich : (!km && p.seit ? 'seit ' + datumDe(p.seit) : '')].filter(Boolean).join(', ');
     liste.append(el('button', {
       type: 'button', 'aria-current': p.name === zustand.baustelle && p.bereich === zustand.bereich ? 'true' : null,
       onclick: () => { zustand.bereich = p.bereich; zustand.baustelle = p.name; zustand.ordner = null; merkeZustand(); allesZeichnen(); sicht('ordner'); },
@@ -155,8 +209,7 @@ function baustelleZeichnen() {
   if (!da) return;
   $('pfadBereich').textContent = zustand.bereich;
   $('baustelleName').textContent = zustand.baustelle;
-  const nr = projektNr(zustand.baustelle);
-  $('baustelleInfo').textContent = nr ? `Projekt-Nr. ${nr}` : 'Projekt-Nr. steht nicht im Namen';
+  infoZeichnen();
   const kacheln = $('kacheln');
   kacheln.replaceChildren();
   for (const o of CONFIG.ordner) {
@@ -168,6 +221,33 @@ function baustelleZeichnen() {
     }, ordnerSymbol(), el('span', {}, o.name), ansicht ? el('span', { class: 'marke' }, o.nurBuero ? 'NUR BÜRO' : 'ANSICHT') : null));
   }
   $('ordnerFeld').hidden = !zustand.ordner;
+}
+
+/** Kopf der Baustelle: Projekt-Nr., Kunde, Adresse, Knöpfe Navigation und Bearbeiten */
+function infoZeichnen() {
+  const d = aktDaten();
+  const nr = aktNr();
+  const adr = adresseText(d);
+  $('baustelleInfo').textContent = [nr ? `Projekt-Nr. ${nr}` : 'ohne Projekt-Nr.', d?.kunde, adr].filter(Boolean).join(' · ');
+  const feld = $('baustelleKnoepfe');
+  feld.replaceChildren();
+  const ziel = d?.lat && d?.lon ? `${d.lat},${d.lon}` : adr;
+  if (ziel) {
+    feld.append(el('a', { class: 'knopf', target: '_blank', rel: 'noopener', href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(ziel)}` }, 'Navigation'));
+  }
+  if (buero) feld.append(el('button', { type: 'button', class: 'knopf', onclick: datenDialog }, d ? 'Daten bearbeiten' : 'Daten eintragen'));
+}
+
+/** Liest die Datendatei der gewählten Baustelle nach und zeichnet Kopf und Ansicht neu, wenn sie etwas ändert. */
+async function aktDatenLaden() {
+  if (!zustand.baustelle) return;
+  const b = zustand.bereich, n = zustand.baustelle, vorher = JSON.stringify(aktDaten());
+  const d = await datenVon(b, n);
+  if (b !== zustand.bereich || n !== zustand.baustelle || JSON.stringify(d) === vorher) return;
+  const nrAlt = JSON.parse(vorher)?.projektNr || '';
+  infoZeichnen();
+  const o = CONFIG.ordner.find(x => x.name === zustand.ordner);
+  if (o && o.art !== 'ordner' && (d?.projektNr || '') !== nrAlt) ordnerZeichnen();
 }
 
 let ordnerLauf = 0; // nur die jüngste Anfrage darf die Dateiliste füllen
@@ -192,7 +272,7 @@ async function ordnerZeichnen() {
       liste = (await sp.inhalt(ordnerPfad(o.name))).filter(d => !d.ordner);
       if (!liste.length) { hinweis.textContent = 'Noch leer. Der Ordner entsteht in SharePoint, sobald du hier etwas speicherst.'; hinweis.hidden = false; }
     } else {
-      const { begriff, sicher } = suchbegriff(zustand.baustelle);
+      const { begriff, sicher } = suchbegriff(zustand.baustelle, aktNr());
       const quellen = o.art === 'auftrag' ? [CONFIG.auftragOrdner] : CONFIG.belegOrdner;
       $('ordnerPfad').textContent = quellen.join(', ');
       if (!begriff) {
@@ -205,7 +285,7 @@ async function ordnerZeichnen() {
         liste = gut.flatMap(a => a.value);
         hinweis.textContent = sicher
           ? `Treffer zur Projekt-Nr. ${begriff}.`
-          : `Suchtreffer zu "${begriff}", nicht sicher zugeordnet. Die feste Zuordnung über die Projekt-Nr. folgt mit der Datendatei je Baustelle.`;
+          : `Suchtreffer zu "${begriff}", nicht sicher zugeordnet. Trage die Projekt-Nr. in den Daten der Baustelle ein, dann stimmt die Zuordnung.`;
       }
       hinweis.hidden = false;
     }
@@ -245,7 +325,76 @@ function allesZeichnen() {
   baustellenZeichnen();
   baustelleZeichnen();
   ordnerZeichnen();
+  aktDatenLaden();
 }
+
+// ---------- In der Nähe ----------
+async function naeheUmschalten() {
+  if (zustand.naehe) { zustand.naehe = null; baustellenZeichnen(); return; }
+  const b = aktBereich();
+  if (!b) return;
+  melden('Standort wird ermittelt …', 15000);
+  let ort;
+  try { ort = await standort(); } catch (e) { melden(e.message, 7000); return; }
+  // Datendateien des Bereichs nachladen, sechs gleichzeitig
+  const offen = b.baustellen.slice();
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let p = offen.pop(); p; p = offen.pop()) await datenVon(b.name, p.name);
+  }));
+  zustand.naehe = ort;
+  $('meldung').hidden = true;
+  baustellenZeichnen();
+}
+
+// ---------- Daten der Baustelle bearbeiten (Büro) ----------
+const FELDER = { datNr: 'projektNr', datKunde: 'kunde' };
+const ADRESSE = { datStrasse: 'strasse', datHausnr: 'hausnr', datPlz: 'plz', datOrt: 'ort' };
+
+function datenDialog() {
+  const d = aktDaten() || {};
+  $('datZiel').textContent = zustand.baustelle;
+  for (const [id, k] of Object.entries(FELDER)) $(id).value = d[k] || '';
+  for (const [id, k] of Object.entries(ADRESSE)) $(id).value = d.adresse?.[k] || '';
+  $('datOrtung').value = d.lat && d.lon ? `${d.lat}, ${d.lon}` : '';
+  $('datFehler').hidden = true;
+  $('dlgDaten').showModal();
+}
+$('datHier').onclick = async () => {
+  try { const o = await standort(); $('datOrtung').value = `${o.lat.toFixed(6)}, ${o.lon.toFixed(6)}`; }
+  catch (e) { $('datFehler').textContent = e.message; $('datFehler').hidden = false; }
+};
+$('datSpeichern').onclick = async () => {
+  const fehler = (t) => { $('datFehler').textContent = t; $('datFehler').hidden = false; };
+  const roh = $('datOrtung').value.trim();
+  let lat = null, lon = null;
+  if (roh) {
+    const m = roh.match(/^(-?\d{1,2}(?:[.,]\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:[.,]\d+)?)$/);
+    if (!m) { fehler('Koordinaten bitte als "48,7996 9,7977" oder "48.7996, 9.7977".'); return; }
+    lat = Number(m[1].replace(',', '.')); lon = Number(m[2].replace(',', '.'));
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) { fehler('Koordinaten liegen außerhalb der Erde.'); return; }
+  }
+  const b = zustand.bereich, n = zustand.baustelle, pfad = datenPfad(b, n);
+  const jetzt = new Date().toISOString().slice(0, 19);
+  $('datSpeichern').disabled = true;
+  try {
+    // frisch lesen, damit Felder aus dem Abgleich (MemoMeister-ID) nicht verloren gehen
+    const alt = (DEMO ? aktDaten() : await sp.jsonLesen(pfad)) || { version: 1, name: n, quelle: 'Dashboard', angelegt: jetzt };
+    const neu = { ...alt, adresse: { ...(alt.adresse || {}) }, lat, lon, geaendert: jetzt };
+    for (const [id, k] of Object.entries(FELDER)) neu[k] = $(id).value.trim();
+    for (const [id, k] of Object.entries(ADRESSE)) neu.adresse[k] = $(id).value.trim();
+    await sp.jsonSchreiben(pfad, neu);
+    daten[pfad] = neu; frisch.add(pfad); datenMerken();
+    $('dlgDaten').close();
+    melden('Daten gespeichert.');
+    if (b === zustand.bereich && n === zustand.baustelle) { infoZeichnen(); ordnerZeichnen(); }
+    baustellenZeichnen();
+  } catch (e) {
+    fehler(sp.gesperrt(e) ? 'Kein Schreibrecht in diesem Ordner.' : (navigator.onLine ? `Speichern fehlgeschlagen: ${e.message}` : 'Kein Netz. Bitte später noch einmal speichern.'));
+  } finally {
+    $('datSpeichern').disabled = false;
+  }
+};
+$('datAbbrechen').onclick = () => $('dlgDaten').close();
 
 // ---------- Speichern ----------
 const ohneNetz = (e) => !navigator.onLine || e instanceof TypeError;
@@ -322,7 +471,7 @@ async function aufmassOeffnen() {
   }
   ziel.searchParams.set('ordner', ordnerPfad(zustand.ordner));
   ziel.searchParams.set('baustelle', zustand.baustelle);
-  const nr = projektNr(zustand.baustelle);
+  const nr = aktNr();
   if (nr) ziel.searchParams.set('projektNr', nr);
   location.href = ziel.href;
 }
@@ -372,6 +521,7 @@ $('suche').addEventListener('input', (e) => {
   baustellenZeichnen();
   if (zustand.filter) sicht('baustellen');
 });
+$('btnNaehe').onclick = naeheUmschalten;
 $('btnZurueck').onclick = () => sicht(document.body.dataset.sicht === 'ordner' ? 'baustellen' : 'bereiche');
 $('btnKonto').onclick = () => { if (!DEMO && confirm('Abmelden?')) graph.abmelden(); };
 $('btnAnmelden').onclick = () => graph.anmelden().catch(e => { $('anmeldeFehler').textContent = e.message; $('anmeldeFehler').hidden = false; });
