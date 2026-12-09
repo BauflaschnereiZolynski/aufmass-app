@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2933">
+<title>Zolynski Baustellen</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-sicht="bereiche">
+
+<header class="kopf">
+  <button id="btnZurueck" class="zurueck" type="button" aria-label="Zurück">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+  </button>
+  <div class="marke"><strong>Zolynski Baustellen</strong><span id="untertitel">Ablage: SharePoint 04_Baustellen</span></div>
+  <label class="unsichtbar" for="suche">Baustelle suchen</label>
+  <input id="suche" type="search" placeholder="Baustelle, Kunde oder Projekt-Nr. suchen" autocomplete="off">
+  <span class="luecke"></span>
+  <button id="btnWarten" class="chip" type="button" hidden></button>
+  <button id="btnKonto" class="konto" type="button" title="Abmelden"></button>
+</header>
+
+<div id="anmeldung" class="anmeldung" hidden>
+  <img src="icons/logo.png" alt="Zolynski Bauflaschnerei GmbH">
+  <h1>Zolynski Baustellen</h1>
+  <p>Bitte mit dem Microsoft-Konto der Firma anmelden. Du siehst nur, was SharePoint dir erlaubt.</p>
+  <button id="btnAnmelden" class="haupt" type="button">Mit Microsoft anmelden</button>
+  <a href="?demo=1">Vorschau mit Beispieldaten, ohne Anmeldung</a>
+  <p id="anmeldeFehler" class="fehler" hidden></p>
+</div>
+
+<div id="app" class="app" hidden>
+  <nav class="spalte bereiche" aria-label="Bereiche">
+    <h2 class="klein">Bereiche</h2>
+    <div id="listeBereiche" class="liste"></div>
+  </nav>
+  <section class="spalte baustellen" aria-label="Baustellen">
+    <div class="spaltenkopf"><h2 id="bereichName"></h2><span id="bereichAnzahl" class="grau"></span></div>
+    <div id="listeBaustellen" class="liste"></div>
+  </section>
+  <main class="spalte inhalt">
+    <div id="leer" class="hinweis">Links eine Baustelle wählen.</div>
+    <div id="baustelle" hidden>
+      <span id="pfadBereich" class="grau"></span>
+      <h1 id="baustelleName"></h1>
+      <span id="baustelleInfo" class="grau"></span>
+      <div id="kacheln" class="kacheln"></div>
+      <section id="ordnerFeld" class="feld" hidden>
+        <div class="feldkopf"><h2 id="ordnerName"></h2><span id="ordnerPfad" class="grau"></span></div>
+        <p id="ordnerText"></p>
+        <div id="aktionen" class="aktionen"></div>
+        <p id="ordnerHinweis" class="grau" hidden></p>
+        <div id="dateien" class="dateien"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<dialog id="dlgNotiz">
+  <form method="dialog">
+    <h2>Neue Notiz</h2>
+    <label for="notizText" class="grau" id="notizZiel"></label>
+    <textarea id="notizText" rows="10" placeholder="Notiz tippen oder diktieren"></textarea>
+    <div class="aktionen rechts">
+      <button type="submit" value="abbrechen">Abbrechen</button>
+      <button type="submit" value="ok" class="haupt">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<input id="wahlFoto" type="file" accept="image/*" capture="environment" hidden>
+<input id="wahlGalerie" type="file" accept="image/*" multiple hidden>
+<input id="wahlDatei" type="file" multiple hidden>
+<div id="meldung" class="meldung" role="status" hidden></div>
+
+<script src="lib/msal-browser.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

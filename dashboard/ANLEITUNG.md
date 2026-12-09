@@ -1,0 +1,41 @@
+# Baustellen-Dashboard (Teststufe)
+Stand: 09.12.2026. Auftrag Stefan 09.12.2026, Freigabe "Nur die App bauen".
+
+## Was es ist
+Web-App mit der Ordnerstruktur von MemoMeister: links Bereiche, in der Mitte Baustellen, rechts die Ordner der Baustelle. Läuft im Browser auf PC, Tablet und Handy. Anmeldung mit dem Microsoft-Konto der Firma (dieselbe App-Registrierung wie die Aufmaß-App). Jeder sieht nur, was SharePoint ihm erlaubt.
+
+## Was die Teststufe macht
+- Liste der Baustellen: aus `Second Brain/memomeister_projekte.json` (OneDrive des angemeldeten Benutzers) plus vorhandene Ordner unter `04_Baustellen/<Bereich>` in SharePoint.
+- Echte Ordner (02, 03, 04, 05, 06, 08): Ablage `04_Baustellen/<Bereich>/<Baustelle>/<Ordner>`. Die App legt von sich aus nichts an. Ein Ordner entsteht erst, wenn jemand dort ein Foto, eine Datei oder eine Notiz speichert.
+- Ansichten (01 Arbeitsauftrag, 07 Angebot & Rechnung): zeigen Treffer aus `14_Streit_Belege`, nichts wird kopiert. Mit Projekt-Nr. im Namen der Baustelle wird nach der Nummer gesucht, sonst nach dem Namen (als "nicht sicher zugeordnet" gekennzeichnet).
+- 07 erscheint nur, wenn der Benutzer `14_Streit_Belege/Rechnungen` lesen darf.
+- Ohne Netz: Fotos, Dateien und Notizen bleiben auf dem Gerät gemerkt und werden hochgeladen, sobald wieder Netz da ist (Knopf "Uploads warten" in der Kopfzeile).
+- Dateinamen: `Foto <Baustelle> <Uhrzeit> <Datum>.jpg`, `Notiz <Baustelle> <Uhrzeit> <Datum>.txt` (Datum am Ende).
+
+## Was noch fehlt (folgt nach dem Test, jeweils mit Freigabe)
+- Ordner und Rechte in SharePoint (Gruppen Büro und Monteure).
+- Datendatei je Baustelle (Standort, Projekt-Nr.), damit die Zuordnung der Belege fest ist.
+- Automatik (Arbeitsauftrag, Handyfotos, Plaud-Notizen, Pläne kopieren, Verschieben zwischen Bereichen).
+- Knöpfe "In der Nähe", "Navigation", "Neue Baustelle", "Verschieben".
+- Übergabe an die Aufmaß-App: Das Dashboard öffnet die Aufmaß-App eine Ebene darüber (`../`, Einstellung `aufmassUrl`) mit `?ordner=<Pfad>&baustelle=<Name>&projektNr=<Nr>`. Die Aufmaß-App muss dafür neben dem Dashboard liegen und diese Angaben lesen.
+- Veröffentlichung (Plan freigegeben 09.12.2026): als Unterordner `dashboard` im Repo aufmass-app (GitHub Pages), gleiche Adresse wie die Aufmaß-App, damit eine Anmeldung für beide gilt. In Entra kommt die Adresse des Dashboards als zweite Umleitungs-Adresse (SPA) dazu.
+
+## Testen am PC (nur in C:\Script\baustellen_dashboard, dort liegt die Startdatei)
+1. `dashboard_test_starten.bat` doppelklicken. Der Browser öffnet `http://localhost:8765/`.
+2. "Mit Microsoft anmelden". Die Adresse `http://localhost:8765/` ist in der App-Registrierung schon als Umleitung eingetragen.
+3. Schließen: das schwarze Fenster zumachen.
+Läuft die Aufmaß-App gerade auf demselben Port 8765, vorher deren Fenster schließen.
+
+## Vorschau ohne Anmeldung
+`http://localhost:8765/?demo=1` zeigt Beispieldaten. Nichts wird gespeichert.
+
+## Dateien
+| Datei | Zweck |
+|---|---|
+| index.html, css/app.css | Seite und Aussehen |
+| js/config.js | Einstellungen: Ablage, Bereiche, Ordner, Quellen der Ansichten |
+| js/graph.js | Anmeldung und SharePoint-Zugriff |
+| js/app.js | Bedienung |
+| js/warteschlange.js | Uploads ohne Netz |
+| js/demo.js | Beispieldaten für die Vorschau |
+| sw.js, manifest.webmanifest | App startet auch ohne Netz, lässt sich auf dem Startbildschirm ablegen. Bei Änderungen VERSION in sw.js hochzählen |
