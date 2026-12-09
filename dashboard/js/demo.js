@@ -31,3 +31,10 @@ export async function hochladen(pfad, name, blob) {
   });
   lager.set(pfad, liste);
 }
+
+const DATEN = new Map([
+  ['04_Baustellen/Laufende Projekte/Beispiel Bv. Muster/baustelle.json', { name: 'Beispiel Bv. Muster', projektNr: '204998', kunde: 'Beispiel', adresse: { strasse: 'Marktplatz', hausnr: '1', plz: '73525', ort: 'Schwäbisch Gmünd' }, lat: 48.7996, lon: 9.7977 }],
+  ['04_Baustellen/Laufende Projekte/Beispiel Halle/baustelle.json', { name: 'Beispiel Halle', projektNr: '', kunde: '', adresse: { strasse: 'Bahnhofstraße', hausnr: '', plz: '73430', ort: 'Aalen' }, lat: 48.8413, lon: 10.0963 }],
+]);
+export const jsonLesen = async (pfad) => DATEN.get(pfad) || null;
+export const jsonSchreiben = async (pfad, daten) => { DATEN.set(pfad, daten); };

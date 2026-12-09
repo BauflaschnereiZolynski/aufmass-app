@@ -20,7 +20,7 @@ Web-App mit der Ordnerstruktur von MemoMeister: links Bereiche, in der Mitte Bau
 - Übergabe an die Aufmaß-App: Das Dashboard öffnet die Aufmaß-App eine Ebene darüber (`../`, Einstellung `aufmassUrl`) mit `?ordner=<Pfad>&baustelle=<Name>&projektNr=<Nr>`. Die Aufmaß-App muss dafür neben dem Dashboard liegen und diese Angaben lesen.
 - Veröffentlichung (Plan freigegeben 09.12.2026): als Unterordner `dashboard` im Repo aufmass-app (GitHub Pages), gleiche Adresse wie die Aufmaß-App, damit eine Anmeldung für beide gilt. In Entra kommt die Adresse des Dashboards als zweite Umleitungs-Adresse (SPA) dazu.
 
-## Testen am PC (nur in C:\Script\baustellen_dashboard, dort liegt die Startdatei)
+## Testen am PC
 1. `dashboard_test_starten.bat` doppelklicken. Der Browser öffnet `http://localhost:8765/`.
 2. "Mit Microsoft anmelden". Die Adresse `http://localhost:8765/` ist in der App-Registrierung schon als Umleitung eingetragen.
 3. Schließen: das schwarze Fenster zumachen.
@@ -39,3 +39,9 @@ Läuft die Aufmaß-App gerade auf demselben Port 8765, vorher deren Fenster schl
 | js/warteschlange.js | Uploads ohne Netz |
 | js/demo.js | Beispieldaten für die Vorschau |
 | sw.js, manifest.webmanifest | App startet auch ohne Netz, lässt sich auf dem Startbildschirm ablegen. Bei Änderungen VERSION in sw.js hochzählen |
+
+## Datendatei je Baustelle (seit 09.12.2026)
+- In jedem Baustellenordner liegt `baustelle.json` (Name, Projekt-Nr., Kunde, Adresse der Baustelle, Koordinaten). Sie wandert mit dem Ordner.
+- Angelegt und nachgefüllt wird sie vom PC-Skript im Unterordner `abgleich` (siehe dort ANLEITUNG.md). Der Unterordner `abgleich` gehört nie ins öffentliche Repo aufmass-app.
+- Das Dashboard liest die Datei: Projekt-Nr. für die Ansichten 01 und 07, Knopf Navigation, Knopf In der Nähe (sortiert nach Luftlinie zum Gerät). Das Büro kann die Daten über "Daten bearbeiten" ändern.
+- Übergang: Bis der Abgleich läuft, kommt die Liste zusätzlich aus Second Brain/memomeister_projekte.json.
