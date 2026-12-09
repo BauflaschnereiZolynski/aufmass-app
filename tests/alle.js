@@ -213,16 +213,20 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(await ed(() => window.aufmassApp.editor.elemente.length), 2, 'nach Vor');
   });
 
-  await test('Speichern auf Tablet: PDF, PNG und Zeichnung, Datum am Ende des Namens', async () => {
+  await test('Speichern: nur PDF und Zeichnung, Zeichnung in den Unterordner, Datum am Ende des Namens', async () => {
     await p.fill('#skizzenName', 'Test Dachrinne');
     await p.click('#btnSpeichern');
     wahr(await ed(() => document.activeElement?.tagName !== 'INPUT'), 'Eingabefeld hat den Fokus, die Tastatur würde aufgehen');
-    const namen = [];
-    const fertig = new Promise(ok => { kontext.on('page', () => {}); p.on('download', async d => { namen.push(d.suggestedFilename()); if (d.suggestedFilename().endsWith('.aufmass')) await d.saveAs(path.join(require('os').tmpdir(), 'aufmass_test.aufmass')); if (namen.length === 3) ok(); }); });
-    await p.click('#spLokal');
-    await Promise.race([fertig, p.waitForTimeout(8000)]);
-    gleich(namen.length, 3, 'Anzahl Dateien');
-    for (const n of namen) wahr(/^Aufma\S* Test Dachrinne \d{4}-\d{2}-\d{2}\.(pdf|png|aufmass)$/.test(n), 'Name falsch: ' + n);
+    wahr(!(await p.$('#spLokal')), 'Knopf "Auf Tablet speichern" ist noch da');
+    wahr(!(await p.isChecked('#spPng')), 'PNG ist vorgewählt');
+    const dateien = await ed(async () => Promise.all((await window.aufmassApp.dateienErzeugen()).map(async d => ({ name: d.name, unter: d.unter || '', text: d.name.endsWith('.aufmass') ? await d.blob.text() : '' }))));
+    gleich(dateien.length, 2, 'Anzahl Dateien');
+    for (const d of dateien) wahr(/^Aufma\S* Test Dachrinne \d{4}-\d{2}-\d{2}\.(pdf|aufmass)$/.test(d.name), 'Name falsch: ' + d.name);
+    const z = dateien.find(d => d.name.endsWith('.aufmass'));
+    gleich(z.unter, 'Zeichnungen', 'Unterordner der Zeichnung');
+    gleich(dateien.find(d => d.name.endsWith('.pdf')).unter, '', 'PDF liegt im Projektordner');
+    fs.writeFileSync(path.join(require('os').tmpdir(), 'aufmass_test.aufmass'), z.text);
+    await p.click('#spAbbrechen');
   });
 
   await test('Öffnen: gespeicherte Zeichnung kommt vollständig zurück', async () => {

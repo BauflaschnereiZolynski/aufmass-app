@@ -103,6 +103,30 @@ export async function ordnerSicherstellen(pfad) {
 }
 
 /** Unterordner eines Ordners, alphabetisch */
+/** Unterordner eines Ordners per Name; null, wenn es ihn nicht gibt */
+export async function unterordnerHolen(elternId, name) {
+  try {
+    const el = await graph(`/drives/${CONFIG.driveId}/items/${elternId}:/${encodeURIComponent(name)}`);
+    return el.folder ? { id: el.id, name: el.name } : null;
+  } catch (e) { if (e.status === 404) return null; throw e; }
+}
+
+/** Unterordner holen oder anlegen */
+export async function unterordnerSicherstellen(elternId, name) {
+  const da = await unterordnerHolen(elternId, name);
+  if (da) return da;
+  try {
+    const neu = await graph(`/drives/${CONFIG.driveId}/items/${elternId}/children`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }),
+    });
+    return { id: neu.id, name: neu.name };
+  } catch (e) {
+    if (e.status !== 409) throw e; // inzwischen von jemand anderem angelegt
+    return unterordnerHolen(elternId, name);
+  }
+}
+
 export async function unterordner(ordnerId) {
   const d = CONFIG.driveId;
   let url = `/drives/${d}/items/${ordnerId}/children?$select=id,name,folder,lastModifiedDateTime&$top=999`;

@@ -738,13 +738,17 @@ async function dateienErzeugen() {
     }
     dateien.push({ name: dateiname('pdf'), blob: pdf });
   }
-  if ($('spZeichnung').checked) dateien.push({ name: dateiname('aufmass'), blob: zeichnungsDatei() });
+  if ($('spZeichnung').checked) dateien.push({ name: dateiname('aufmass'), blob: zeichnungsDatei(), unter: ZEICHNUNGEN });
   if (!$('spPng').checked) return Promise.resolve(dateien);
   // ein PNG je Seite
   return Promise.all(seiten.map((c, i) => new Promise((ok) => c.toBlob((b) => ok({
     name: dateiname('png', seiten.length > 1 ? ` Seite ${i + 1}` : ''), blob: b,
   }), 'image/png')))).then(pngs => dateien.concat(pngs));
 }
+
+// Die bearbeitbare Zeichnung liegt im Unterordner, damit im Projektordner nur das PDF steht
+const ZEICHNUNGEN = 'Zeichnungen';
+const zielOrdner = (d) => (d.unter && ordner ? { id: null, name: d.unter, pfad: `${ordner.pfad || ordner.name}/${d.unter}`, eltern: ordner } : ordner);
 
 // Die bearbeitbare Zeichnung: alles, was die App zum Weiterarbeiten braucht (Striche, Maße, Bilder, Blattkopf)
 function zeichnungsDatei() {
@@ -758,9 +762,8 @@ function spDialogAktualisieren() {
   const formatGewaehlt = $('spPdf').checked || $('spPng').checked || $('spZeichnung').checked;
   const bereit = sp.istEingerichtet() && sp.angemeldet() && ordner && formatGewaehlt;
   $('spOk').disabled = !bereit;
-  $('spLokal').disabled = !formatGewaehlt;
   $('spHinweis').textContent = !formatGewaehlt ? 'Unter "Formate" mindestens eines wählen.'
-    : !sp.istEingerichtet() ? 'Testversion: SharePoint ist noch nicht eingerichtet. "Auf Tablet speichern" legt die Dateien in "Downloads" ab.'
+    : !sp.istEingerichtet() ? 'Testversion: SharePoint ist noch nicht eingerichtet.'
     : !sp.angemeldet() ? 'Nicht angemeldet. Oben rechts anmelden.'
       : !ordner ? 'Bitte zuerst oben links einen Projektordner wählen.' : '';
 }
@@ -778,14 +781,6 @@ $('spAbbrechen').onclick = () => $('dlgSpeichern').close();
 $('spKantliste').addEventListener('change', () => speicher.schreiben('kantlisteAnhaengen', $('spKantliste').checked));
 speicher.lesen('kantlisteAnhaengen').then(v => { $('spKantliste').checked = !!v; }).catch(() => {});
 
-$('spLokal').onclick = async () => {
-  const dateien = await dateienErzeugen();
-  if (!dateien.length) return;
-  for (const d of dateien) herunterladen(d.name, d.blob);
-  $('dlgSpeichern').close();
-  toast(`${dateien.length} Datei(en) auf dem Tablet gespeichert.`);
-};
-
 $('spOk').onclick = async () => {
   const dateien = await dateienErzeugen();
   if (!dateien.length) return;
@@ -794,13 +789,14 @@ $('spOk').onclick = async () => {
   let ok = 0, wartet = 0, braucht = 0, grund = '';
   for (const d of dateien) {
     const versuch = Date.now();
+    const ziel = zielOrdner(d);
     try {
-      await ordnerIdSichern(ordner);
-      await sp.hochladen(ordner.id, d.name, d.blob);
+      await ordnerIdSichern(ziel);
+      await sp.hochladen(ziel.id, d.name, d.blob);
       ok++;
     } catch (e) {
       const art = fehlerArt(e);
-      await speicher.inWarteschlange({ ordner, name: d.name, blob: d.blob, zeit: Date.now(), versuch, versuche: 1, fehler: art.text, dauerhaft: art.dauerhaft, roh: e.message });
+      await speicher.inWarteschlange({ ordner: ziel, name: d.name, blob: d.blob, zeit: Date.now(), versuch, versuche: 1, fehler: art.text, dauerhaft: art.dauerhaft, roh: e.message });
       wartet++;
       if (art.dauerhaft) braucht++;
       grund = art.text;
@@ -819,6 +815,11 @@ $('spOk').onclick = async () => {
 // Ordner, der nur als Pfad bekannt ist (Übergabe vom Dashboard): beim ersten Speichern suchen oder anlegen
 async function ordnerIdSichern(o) {
   if (o.id) return;
+  if (o.eltern) { // Unterordner "Zeichnungen": erst den Projektordner, dann darin suchen oder anlegen
+    await ordnerIdSichern(o.eltern);
+    o.id = (await sp.unterordnerSicherstellen(o.eltern.id, o.name)).id;
+    return;
+  }
   o.id = (await sp.ordnerSicherstellen(o.pfad)).id;
   if (o === ordner) speicher.schreiben('ordner', o);
 }
@@ -1020,7 +1021,13 @@ async function oeffnenDialog() {
       try { ordner.id = (await sp.ordnerPerPfad(ordner.pfad)).id; speicher.schreiben('ordner', ordner); }
       catch (e) { if (e.status === 404) { if (nr === oeffnenAnfrage) zeile('In diesem Ordner liegt noch keine Zeichnung zum Weiterbearbeiten.'); return; } throw e; }
     }
-    const dateien = await sp.dateienImOrdner(ordner.id, '.aufmass');
+    let dateien = await sp.dateienImOrdner(ordner.id, '.aufmass');
+    // neue Zeichnungen liegen im Unterordner, ältere noch direkt im Projektordner
+    const unter = await sp.unterordnerHolen(ordner.id, ZEICHNUNGEN);
+    if (unter) {
+      dateien = (await sp.dateienImOrdner(unter.id, '.aufmass')).concat(dateien);
+      dateien.sort((a, b) => String(b.geaendert).localeCompare(String(a.geaendert)));
+    }
     if (nr !== oeffnenAnfrage) return;
     if (!dateien.length) { zeile('In diesem Ordner liegt noch keine Zeichnung zum Weiterbearbeiten.'); return; }
     ul.replaceChildren();
@@ -1115,4 +1122,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen };
+window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen };
