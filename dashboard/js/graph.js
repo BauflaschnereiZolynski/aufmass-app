@@ -200,7 +200,7 @@ export async function schonDa(ordnerPfad, dateiname, blob, seit = 0) {
 export async function jsonLesen(pfad) {
   let el;
   try {
-    el = await graph(`${wurzel(pfad)}?$select=id,@microsoft.graph.downloadUrl`);
+    el = await graph(wurzel(pfad)); // ohne $select: sonst fehlt die Download-Adresse und die Datei gilt als nicht vorhanden
   } catch (e) {
     if (e instanceof SpFehler) return null;
     throw e;
