@@ -66,7 +66,7 @@ h1, h2, p { margin: 0; }
 .dateien a:hover { border-color: var(--blau); }
 .dateien .bild { width: 100%; aspect-ratio: 4 / 3; border-radius: 6px; background: var(--grund); object-fit: cover; display: flex; align-items: center; justify-content: center; color: var(--grau); font-weight: 700; font-size: 13px; }
 
-dialog { border: 0; border-radius: 12px; padding: 20px; width: min(560px, 92vw); }
+dialog { border: 0; border-radius: 12px; padding: 20px; width: min(560px, 92vw); max-height: 92vh; overflow: auto; }
 dialog::backdrop { background: rgba(31, 41, 51, .5); }
 dialog form { display: flex; flex-direction: column; gap: 12px; }
 dialog h2 { font-size: 18px; }
@@ -88,6 +88,11 @@ textarea { width: 100%; border: 1px solid #cbd2d9; border-radius: 8px; padding: 
 
 /* Datendatei je Baustelle: Knöpfe und Formular */
 .knopf { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #cbd2d9; background: #fff; color: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
+.knopf svg { width: 20px; height: 20px; margin-right: 8px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.kontakt { display: flex; flex-direction: column; gap: 10px; }
+.kontakt strong { font-size: 16px; }
+.kontakt a { display: flex; align-items: center; min-height: 48px; padding: 0 14px; border-radius: 8px; border: 1px solid #cbd2d9; color: var(--blau); text-decoration: none; font-size: 16px; }
+.kontakt a span { color: var(--grau); font-size: 13px; width: 70px; flex: none; }
 .knopf[aria-pressed="true"] { background: var(--blau); border-color: var(--blau); color: #fff; }
 .spaltenkopf { flex-wrap: wrap; align-items: center; }
 .spaltenkopf .knopf { min-height: 36px; margin-left: auto; }

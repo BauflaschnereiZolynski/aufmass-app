@@ -88,12 +88,28 @@
       <label class="breit">Ort<input id="datOrt" autocomplete="off"></label>
       <label class="breit">Koordinaten (Breite, Länge)<input id="datOrtung" autocomplete="off" placeholder="48.7996, 9.7977"></label>
       <button id="datHier" type="button">Mein Standort</button>
+      <label class="breit">Kontaktperson<input id="datKName" autocomplete="off"></label>
+      <label>Telefon<input id="datKTelefon" type="tel" autocomplete="off"></label>
+      <label>Mobil<input id="datKMobil" type="tel" autocomplete="off"></label>
+      <label class="breit">E-Mail<input id="datKEmail" type="email" autocomplete="off"></label>
+      <label class="breit">Hinweis zum Kontakt<input id="datKHinweis" autocomplete="off" placeholder="z. B. Bauleiter, erreichbar ab 7 Uhr"></label>
     </div>
-    <p class="grau">Adresse der Baustelle, nicht des Kunden. Keine Preise, keine Telefonnummern.</p>
+    <p class="grau">Adresse der Baustelle, nicht des Kunden. Keine Preise.</p>
     <p id="datFehler" class="fehler" hidden></p>
     <div class="aktionen rechts">
       <button id="datAbbrechen" type="button">Abbrechen</button>
       <button id="datSpeichern" type="button" class="haupt">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgKontakt">
+  <form method="dialog">
+    <h2>Kontakt</h2>
+    <span class="grau" id="kontaktZiel"></span>
+    <div id="kontaktInhalt" class="kontakt"></div>
+    <div class="aktionen rechts">
+      <button id="kontaktZu" type="button" class="haupt">Schließen</button>
     </div>
   </form>
 </dialog>
