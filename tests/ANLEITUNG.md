@@ -11,7 +11,7 @@ Im Ordner `aufmass_app`:
 node tests/alle.js
 ```
 
-Am Ende steht "15 von 15 Tests bestanden". Bei einem Fehler steht der Name des Tests und der Grund in der Zeile darunter.
+Am Ende steht "16 von 16 Tests bestanden". Bei einem Fehler steht der Name des Tests und der Grund in der Zeile darunter.
 
 ## Voraussetzung
 Node und Playwright (`npm i playwright`, einmalig `npx playwright install chromium`).

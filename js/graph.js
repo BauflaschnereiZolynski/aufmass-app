@@ -79,6 +79,29 @@ export async function ordnerPerPfad(pfad) {
   return { id: el.id, name: el.name || 'Dokumente', pfad };
 }
 
+/** Ordner per Pfad holen; fehlende Ordner der Reihe nach anlegen (z. B. "04 Aufmaß" einer neuen Baustelle) */
+export async function ordnerSicherstellen(pfad) {
+  try { return await ordnerPerPfad(pfad); } catch (e) { if (e.status !== 404) throw e; }
+  const d = CONFIG.driveId;
+  const teile = pfad.split('/').filter(Boolean);
+  let eltern = await ordnerPerPfad('');
+  for (let i = 0; i < teile.length; i++) {
+    const bis = teile.slice(0, i + 1).join('/');
+    try { eltern = await ordnerPerPfad(bis); continue; } catch (e) { if (e.status !== 404) throw e; }
+    try {
+      const neu = await graph(`/drives/${d}/items/${eltern.id}/children`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: teile[i], folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }),
+      });
+      eltern = { id: neu.id, name: neu.name, pfad: bis };
+    } catch (e) {
+      if (e.status !== 409) throw e; // inzwischen von jemand anderem angelegt
+      eltern = await ordnerPerPfad(bis);
+    }
+  }
+  return eltern;
+}
+
 /** Unterordner eines Ordners, alphabetisch */
 export async function unterordner(ordnerId) {
   const d = CONFIG.driveId;

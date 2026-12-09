@@ -221,6 +221,22 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.click('#warteZu');
   });
 
+  await test('Übergabe vom Dashboard: Ordner und Blattkopf gesetzt, Adresse bereinigt', async () => {
+    await leeren();
+    await ed(() => window.aufmassApp.editor.daten()); await p.waitForTimeout(700);
+    await p.goto(basis + '?ordner=' + encodeURIComponent('04_Baustellen/Laufende Projekte/Schoch Bv. Holder/04 Aufmaß') + '&baustelle=' + encodeURIComponent('Schoch Bv. Holder') + '&projektNr=900706');
+    await p.waitForFunction(() => window.aufmassApp); await p.waitForTimeout(600);
+    gleich(await p.textContent('#ordnerName'), 'Schoch Bv. Holder', 'Ordnername');
+    const k = await ed(() => window.aufmassApp.editor.kopf);
+    gleich([k.kunde, k.baustelle, k.projektNr], ['Schoch', 'Holder', '900706'], 'Blattkopf');
+    gleich(await ed(() => location.search), '', 'Adresse');
+    const o = await ed(async () => (await import('./js/speicher.js')).lesen('ordner'));
+    gleich([o.id, o.pfad], [null, '04_Baustellen/Laufende Projekte/Schoch Bv. Holder/04 Aufmaß'], 'gemerkter Ordner');
+    await p.goto(basis + '?ordner=' + encodeURIComponent('../geheim'));
+    await p.waitForFunction(() => window.aufmassApp); await p.waitForTimeout(400);
+    gleich(await p.textContent('#ordnerName'), 'Schoch Bv. Holder', 'Ordner nach ungültiger Übergabe');
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();

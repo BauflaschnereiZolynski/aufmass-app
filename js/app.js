@@ -697,6 +697,7 @@ $('spOk').onclick = async () => {
   for (const d of dateien) {
     const versuch = Date.now();
     try {
+      await ordnerIdSichern(ordner);
       await sp.hochladen(ordner.id, d.name, d.blob);
       ok++;
     } catch (e) {
@@ -716,6 +717,42 @@ $('spOk').onclick = async () => {
     toast(`Gespeichert in ${ordner.name}.`, { text: 'Neue Skizze', aktion: () => { editor.leeren(); $('skizzenName').value = ''; entwurfMerken(); } });
   }
 };
+
+// Ordner, der nur als Pfad bekannt ist (Übergabe vom Dashboard): beim ersten Speichern suchen oder anlegen
+async function ordnerIdSichern(o) {
+  if (o.id) return;
+  o.id = (await sp.ordnerSicherstellen(o.pfad)).id;
+  if (o === ordner) speicher.schreiben('ordner', o);
+}
+
+// ---------- Übergabe vom Dashboard ----------
+// Aufruf: ?ordner=<Pfad ab Bibliothek>&baustelle=<Name>&projektNr=<Nr.>
+// Setzt Zielordner und Blattkopf. Der Ordner entsteht erst beim Speichern.
+async function uebergabeAnnehmen() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('ordner')) return;
+  const pfad = (q.get('ordner') || '').split('/').map(t => t.trim()).filter(Boolean);
+  const baustelle = bereinigen(q.get('baustelle')) || pfad[pfad.length - 1] || '';
+  const projektNr = (q.get('projektNr') || '').replace(/[^\w\-\/ .]/g, '').slice(0, 30);
+  // Angaben aus der Adresse nehmen, damit ein Neuladen nicht noch einmal fragt
+  for (const k of ['ordner', 'baustelle', 'projektNr']) q.delete(k);
+  history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+  if (!pfad.length || pfad.length > 12 || pfad.some(t => t === '.' || t === '..' || /[\\:*?"<>|]/.test(t))) { toast('Die Übergabe vom Dashboard enthält keinen gültigen Ordner.'); return; }
+  const ziel = pfad.join('/');
+  const gleicherOrdner = ordner?.pfad === ziel;
+  if (!editor.istLeer() && !gleicherOrdner && !(await frage(`Neues Aufmaß für "${baustelle}" beginnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.`, 'Neu beginnen'))) return;
+  if (!gleicherOrdner) {
+    editor.leeren();
+    $('skizzenName').value = '';
+    ordnerAnzeigen({ id: null, name: baustelle, pfad: ziel });
+  }
+  const k = { ...editor.kopf, ...kopfAusOrdnername(baustelle) };
+  if (projektNr) k.projektNr = projektNr;
+  editor.kopfSetzen(k);
+  kopfAutomatisch();
+  await entwurfSofort();
+  toast(`Aufmaß für ${baustelle}.`);
+}
 
 // ---------- Warteschlange (noch nicht in SharePoint) ----------
 // Fehler einordnen: vorübergehend (App versucht es von selbst wieder) oder dauerhaft (braucht eine Entscheidung)
@@ -746,6 +783,7 @@ async function warteschlangeAbarbeiten(alle = false, nurId = null) {
       try {
         // kam ein früherer Versuch doch an (Antwort verloren), nicht noch einmal hochladen.
         // Unsere Datei = seit diesem Versuch angelegt, gleicher Name oder von SharePoint umbenannt, gleicher Inhalt.
+        await ordnerIdSichern(e.ordner);
         if (!(e.versuch && await sp.dateiVorhanden(e.ordner.id, e.name, e.blob, e.versuch))) {
           e.versuch = Date.now();
           await speicher.warteschlangeAktualisieren(e);
@@ -801,7 +839,7 @@ function warteListeZeichnen(liste) {
       if (!navigator.onLine) { toast('Kein Netz.'); return; }
       await warteschlangeAbarbeiten(true, e.id);
     }));
-    if (ordner && ordner.id !== e.ordner?.id) {
+    if (ordner && (ordner.id ? ordner.id !== e.ordner?.id : ordner.pfad !== e.ordner?.pfad)) {
       k.append(knopf(`In Ordner "${ordner.name}" speichern`, async () => {
         e.ordner = ordner; e.versuch = 0; e.dauerhaft = false; e.fehler = 'neuer Ordner gewählt';
         await speicher.warteschlangeAktualisieren(e);
@@ -880,6 +918,10 @@ async function oeffnenDialog() {
   $('oeffnenOrdner').textContent = `Zeichnungen in ${ordner.pfad}`;
   zeile('Lade ...');
   try {
+    if (!ordner.id) { // Ordner kam vom Dashboard und existiert vielleicht noch nicht
+      try { ordner.id = (await sp.ordnerPerPfad(ordner.pfad)).id; speicher.schreiben('ordner', ordner); }
+      catch (e) { if (e.status === 404) { if (nr === oeffnenAnfrage) zeile('In diesem Ordner liegt noch keine Zeichnung zum Weiterbearbeiten.'); return; } throw e; }
+    }
     const dateien = await sp.dateienImOrdner(ordner.id, '.aufmass');
     if (nr !== oeffnenAnfrage) return;
     if (!dateien.length) { zeile('In diesem Ordner liegt noch keine Zeichnung zum Weiterbearbeiten.'); return; }
@@ -947,6 +989,7 @@ async function entwurfSofort() {
     formWaehlen(await speicher.lesen('formTyp'));
     await profile.laden();
   } catch { /* erster Start */ }
+  try { await uebergabeAnnehmen(); } catch { /* Übergabe ist Zusatz, der Start geht weiter */ }
   knoepfeAktualisieren();
   try {
     await sp.anmeldungStarten();
