@@ -198,7 +198,11 @@ async function ordnerZeichnen() {
       if (!begriff) {
         hinweis.textContent = 'Aus dem Namen lässt sich kein Suchbegriff bilden.';
       } else {
-        liste = (await Promise.all(quellen.map(q => sp.suchen(q, begriff)))).flat();
+        // Jede Quelle für sich: Ein gesperrter Ordner darf die Treffer der lesbaren nicht verdecken
+        const antworten = await Promise.allSettled(quellen.map(q => sp.suchen(q, begriff)));
+        const gut = antworten.filter(a => a.status === 'fulfilled');
+        if (!gut.length) throw antworten[0].reason;
+        liste = gut.flatMap(a => a.value);
         hinweis.textContent = sicher
           ? `Treffer zur Projekt-Nr. ${begriff}.`
           : `Suchtreffer zu "${begriff}", nicht sicher zugeordnet. Die feste Zuordnung über die Projekt-Nr. folgt mit der Datendatei je Baustelle.`;
@@ -245,6 +249,9 @@ function allesZeichnen() {
 
 // ---------- Speichern ----------
 const ohneNetz = (e) => !navigator.onLine || e instanceof TypeError;
+// Wem gehört ein gemerkter Upload? Auf einem geteilten Tablet lädt nur das Konto hoch, das ihn angelegt hat.
+const kontoId = () => (DEMO ? 'demo' : graph.angemeldet()?.homeAccountId || graph.angemeldet()?.username || '');
+const meine = (liste) => liste.filter(a => a.konto === kontoId());
 
 /** Lädt hoch; ohne Netz kommt die Datei in die Warteschlange auf dem Gerät. */
 async function speichern(pfad, name, blob) {
@@ -253,7 +260,7 @@ async function speichern(pfad, name, blob) {
     return 'gespeichert';
   } catch (e) {
     if (!ohneNetz(e)) throw e;
-    await warten.merken({ pfad, name, blob });
+    await warten.merken({ pfad, name, blob, konto: kontoId() });
     return 'gemerkt';
   }
 }
@@ -323,9 +330,11 @@ async function aufmassOeffnen() {
 // ---------- Warteschlange ----------
 let laeuft = false;
 async function wartenZeigen() {
-  const n = (await warten.alle()).length;
-  $('btnWarten').hidden = !n;
-  $('btnWarten').textContent = `${n} ${n === 1 ? 'Upload wartet' : 'Uploads warten'}`;
+  const alle = await warten.alle();
+  const n = meine(alle).length, fremd = alle.length - n;
+  $('btnWarten').hidden = !alle.length;
+  $('btnWarten').textContent = n ? `${n} ${n === 1 ? 'Upload wartet' : 'Uploads warten'}` : `${fremd} von anderem Konto`;
+  $('btnWarten').title = fremd ? `${fremd} gemerkte ${fremd === 1 ? 'Datei gehört' : 'Dateien gehören'} zu einem anderen Konto und ${fremd === 1 ? 'wird' : 'werden'} erst hochgeladen, wenn es sich wieder anmeldet.` : '';
 }
 
 async function wartendeHochladen() {
@@ -333,7 +342,7 @@ async function wartendeHochladen() {
   laeuft = true;
   let fertig = 0;
   try {
-    for (const a of await warten.alle()) {
+    for (const a of meine(await warten.alle())) {
       try {
         // Kam die Datei beim ersten Versuch doch an (nur die Antwort ging verloren), nicht doppelt hochladen
         if (!(await sp.schonDa(a.pfad, a.name, a.blob, a.seit))) await sp.hochladen(a.pfad, a.name, a.blob);
@@ -351,7 +360,11 @@ async function wartendeHochladen() {
   if (fertig) { melden(`${fertig} gemerkte ${fertig === 1 ? 'Datei' : 'Dateien'} hochgeladen.`); ordnerZeichnen(); }
 }
 window.addEventListener('online', wartendeHochladen);
-$('btnWarten').onclick = () => (navigator.onLine ? wartendeHochladen() : melden('Noch kein Netz. Die Dateien bleiben auf dem Gerät gemerkt.'));
+$('btnWarten').onclick = () => {
+  if ($('btnWarten').title) melden($('btnWarten').title, 7000);
+  if (!navigator.onLine) melden('Noch kein Netz. Die Dateien bleiben auf dem Gerät gemerkt.');
+  else wartendeHochladen();
+};
 
 // ---------- Bedienung ----------
 $('suche').addEventListener('input', (e) => {
