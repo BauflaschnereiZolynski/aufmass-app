@@ -22,6 +22,10 @@ export const CONFIG = {
   bereiche: ['Laufende Projekte', 'Angebote Erstellen', 'Abrechnen', 'Abgeschlossene Projekte',
     'Fertigung', 'Bestellungen', 'Wartungsverträge', 'Schwarzes Brett', 'Arbeitsschutz & Gebrauchsanweisungen'],
 
+  // Bereiche ohne feste Ordner 01 bis 08: Hier zeigt das Dashboard die Ordner so, wie sie in SharePoint
+  // liegen (Struktur aus MemoMeister, Stefan 09.12.2026).
+  freieBereiche: ['Fertigung', 'Bestellungen', 'Wartungsverträge', 'Schwarzes Brett', 'Arbeitsschutz & Gebrauchsanweisungen'],
+
   // Ordner je Baustelle.
   // art "ordner": echter Ordner in SharePoint (entsteht beim ersten Speichern).
   // art "auftrag" und "belege": nur Ansicht auf 14_Streit_Belege, nichts wird kopiert.
