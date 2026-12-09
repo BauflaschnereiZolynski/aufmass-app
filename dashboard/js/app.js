@@ -121,20 +121,30 @@ async function datenLaden() {
     if (!m.has(sauber(name))) m.set(sauber(name), { name, seit: seit || '' });
   };
 
-  const liste = await sp.eigeneJson(CONFIG.listeDatei);
-  for (const p of liste?.projekte || []) dazu(p.bereich, p.projekt, p.seit);
-  for (const n of liste?.abgeschlossen || []) dazu('Abgeschlossene Projekte', n, '');
-
-  // Ordner, die es in SharePoint schon gibt (für Benutzer ohne Zugriff auf die Liste, z. B. Monteure)
+  // Die Ordner in SharePoint führen (der Abgleich am PC legt sie an und benennt sie um).
+  const ordnerDa = new Map(); // lesbarer Bereich -> Set der Ordnernamen
   if (!DEMO) {
     await Promise.all(CONFIG.bereiche.map(async (b) => {
       try {
-        for (const o of await sp.inhalt(`${CONFIG.wurzel}/${sauber(b)}`)) if (o.ordner) dazu(b, o.name, '');
+        const namen = (await sp.inhalt(`${CONFIG.wurzel}/${sauber(b)}`)).filter(o => o.ordner).map(o => o.name);
+        ordnerDa.set(b, new Set(namen.map(sauber)));
+        for (const n of namen) dazu(b, n, '');
       } catch (e) {
         if (!sp.gesperrt(e)) console.warn('Bereich nicht lesbar', b, e);
       }
     }));
   }
+
+  // Die Liste aus dem MemoMeister-Export liefert nur noch das Datum "seit" und die abgeschlossenen Projekte.
+  // Eine Baustelle, die es nur dort gibt (z. B. unter altem Namen), erscheint nicht mehr.
+  const liste = await sp.eigeneJson(CONFIG.listeDatei);
+  for (const p of liste?.projekte || []) {
+    const da = ordnerDa.get(p.bereich);
+    if (!da || p.bereich === 'Abgeschlossene Projekte') { dazu(p.bereich, p.projekt, p.seit); continue; }
+    const e = da.has(sauber(p.projekt)) && karte.get(p.bereich)?.get(sauber(p.projekt));
+    if (e && !e.seit) e.seit = p.seit || '';
+  }
+  for (const n of liste?.abgeschlossen || []) dazu('Abgeschlossene Projekte', n, '');
 
   const reihenfolge = [...CONFIG.bereiche, ...[...karte.keys()].filter(b => !CONFIG.bereiche.includes(b))];
   bereiche = reihenfolge.filter(b => karte.has(b)).map(b => ({
