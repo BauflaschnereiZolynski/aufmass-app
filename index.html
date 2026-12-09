@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#1f3a5f">
 <title>Aufmaß Zolynski</title>
-<meta name="claude:search" content="Zeichen-App für Baustellenaufmaße auf dem Tablet. Man skizziert mit Stift oder Finger auf einem karierten A4-Blatt, ein Korrekturstift begradigt Linien und rundet Kreise, Texte lassen sich eintippen oder diktieren. Fertige Skizzen werden als PDF und PNG gespeichert. Ähnlich einem Skizzenblock oder Whiteboard mit Werkzeugleiste links.">
+<meta name="claude:search" content="Zeichen-App für Baustellenaufmaße auf dem Tablet. Man skizziert mit Stift oder Finger auf einem karierten A4-Blatt, ein Korrekturstift begradigt Linien und rundet Kreise, Texte lassen sich eintippen oder diktieren. Fertige Skizzen werden als PDF in SharePoint gespeichert. Ähnlich einem Skizzenblock oder Whiteboard mit Werkzeugleiste links.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -121,12 +121,11 @@
   <details class="mehr">
     <summary>Formate</summary>
     <label class="haken"><input type="checkbox" id="spPdf" checked> PDF</label>
-    <label class="haken"><input type="checkbox" id="spPng" checked> Bild (PNG)</label>
+    <label class="haken"><input type="checkbox" id="spPng"> Bild (PNG)</label>
     <label class="haken"><input type="checkbox" id="spZeichnung" checked> Zeichnung zum Weiterbearbeiten (.aufmass)</label>
   </details>
   <p id="spHinweis" class="hinweis"></p>
   <div class="knoepfe">
-    <button id="spLokal">Auf Tablet speichern</button>
     <span class="luecke"></span>
     <button id="spAbbrechen">Abbrechen</button>
     <button id="spOk" class="primaer">In SharePoint speichern</button>
