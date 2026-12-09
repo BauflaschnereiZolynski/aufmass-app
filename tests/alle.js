@@ -116,6 +116,49 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich([0, 1, 2].map(i => masse[i]), [15, 33.5, 2], 'Maße');
   });
 
+  await test('Handschrift gedreht: "15" von unten nach oben neben senkrechtem Schenkel', async () => {
+    await leeren();
+    await ed(() => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 900], [1200, 900]], farbe: '#111111', breite: 8 }]));
+    await p.keyboard.press('Escape'); await p.click('[data-wz=stift]');
+    const el = await ed(() => window.aufmassApp.editor.elemente[0].punkte);
+    const h = 110, x0 = el[0][0] - 260, y0 = (el[0][1] + el[1][1]) / 2 + 90;
+    let lx = 0;
+    for (const ch of '15') {
+      for (const st of Z[ch]) await strich(st.map(([u, w]) => [x0 + w * h, y0 - (lx + u * h)]));
+      lx += h * 0.8;
+    }
+    await p.waitForTimeout(1500);
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].masse?.[0]), 15, 'Maß am senkrechten Schenkel');
+  });
+
+  await test('Radierer: Reiben trennt einen Freihandstrich, Tippen löscht ihn ganz', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await strich(Array.from({ length: 16 }, (_, i) => [600 + i * 20, 800]), 1);
+    await p.waitForTimeout(900);
+    gleich(await ed(() => window.aufmassApp.editor.elemente.length), 1, 'Striche vorher');
+    await p.click('[data-wz=radierer]');
+    await strich([[750, 740], [750, 770], [750, 800], [750, 830], [750, 860]], 2);
+    const teile = await ed(() => window.aufmassApp.editor.elemente.map(e => [e.punkte[0][0], e.punkte.at(-1)[0]]));
+    gleich(teile.length, 2, 'Stücke nach dem Reiben');
+    wahr(teile[0][1] < 750 && teile[1][0] > 750, 'Lücke liegt nicht an der Radierstelle: ' + JSON.stringify(teile));
+    await p.mouse.click(...await S(640, 800));
+    gleich(await ed(() => window.aufmassApp.editor.elemente.length), 1, 'Stücke nach dem Tippen');
+    await p.click('#btnZurueck'); await p.click('#btnZurueck');
+    gleich(await ed(() => window.aufmassApp.editor.elemente.length), 1, 'ganzer Strich nach zweimal Zurück');
+    await p.click('[data-wz=stift]');
+  });
+
+  await test('Unterordner "04 Aufmaß": Name der Baustelle gilt für Anzeige und Bezeichnung', async () => {
+    await ed(() => window.aufmassApp.ordnerSetzen({ id: 'x', name: '04 Aufmaß', pfad: '04_Baustellen/Laufende Projekte/Schoch Bv. Holder/04 Aufmaß' }));
+    gleich(await p.textContent('#ordnerName'), 'Schoch Bv. Holder / 04 Aufmaß', 'Anzeige');
+    await p.fill('#skizzenName', '');
+    await p.click('#btnSpeichern');
+    gleich(await p.inputValue('#spBezeichnung'), 'Schoch Bv. Holder', 'Bezeichnung');
+    await p.click('#spAbbrechen');
+    await ed(() => window.aufmassApp.ordnerSetzen(null));
+  });
+
   await test('Zurück nimmt bei einer Zahl aus zwei Strichen erst den letzten Strich', async () => {
     await leeren();
     await ed(() => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 900], [1200, 900]], farbe: '#111111', breite: 8 }]));
@@ -236,6 +279,50 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.goto(basis + '?ordner=' + encodeURIComponent('../geheim'));
     await p.waitForFunction(() => window.aufmassApp); await p.waitForTimeout(400);
     gleich(await p.textContent('#ordnerName'), 'Schoch Bv. Holder', 'Ordner nach ungültiger Übergabe');
+  });
+
+  await test('Kantliste: Zuschnitt, Stück, Länge und Fläche; Positionsnummer bei mehreren Teilen', async () => {
+    await leeren();
+    await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 600], [800, 600]], farbe: '#111111', breite: 8, name: 'Traufstreifen' }]);
+      e.schenkelMassSetzen(e.elemente[0], 0, 15); e.schenkelMassSetzen(e.elemente[0], 1, 35);
+      e.elemente.push({ typ: 'linienzug', punkte: [[1700, 900], [1700, 1400], [2200, 1400]], farbe: '#111111', breite: 8 });
+      e.schenkelMassSetzen(e.elemente[1], 0, 10);
+    });
+    await p.keyboard.press('Escape');
+    await p.click('#btnKantliste');
+    await p.locator('#kantTabelle tr').nth(1).locator('input').nth(1).fill('3');
+    await p.locator('#kantTabelle tr').nth(1).locator('input').nth(1).blur();
+    await p.locator('#kantTabelle tr').nth(1).locator('input').nth(2).fill('2,5');
+    await p.locator('#kantTabelle tr').nth(1).locator('input').nth(2).blur();
+    const k = await ed(() => window.aufmassApp.editor.kantliste().map(x => [x.pos, x.name, x.z, x.stueck, x.laenge, x.flaeche, x.fehlend]));
+    gleich(k, [[1, 'Traufstreifen', 50, 3, 2.5, 3.75, 0], [2, '', null, 1, null, null, 1]], 'Kantliste');
+    wahr(/3,75 m²/.test(await p.textContent('#kantSumme')), 'Summe fehlt: ' + await p.textContent('#kantSumme'));
+    await p.click('#kantZu');
+    gleich(await ed(() => window.aufmassApp.editor.exportAnzahl({ kantliste: true })), 2, 'Seiten mit Kantliste');
+  });
+
+  await test('PDF als Vektor: echte Schrift, Bild eingebettet, Kantliste als zweite Seite', async () => {
+    const r = await ed(async () => {
+      const e = window.aufmassApp.editor;
+      const c = document.createElement('canvas'); c.width = 40; c.height = 30;
+      c.getContext('2d').fillRect(5, 5, 20, 20);
+      e.bildEinfuegen(c.toDataURL('image/png'), 40, 30);
+      await e.bilderBereit();
+      const { pdfVektor } = await import('./js/pdfvektor.js');
+      const opt = { kantliste: true, fusszeile: 'Test äöü' };
+      const n = e.exportAnzahl(opt);
+      const blob = await pdfVektor(n, (ctx, i) => e.seiteZeichnen(ctx, opt, i, n), { titel: 'Test', autor: 'Zolynski Bauflaschnerei GmbH' });
+      const t = new TextDecoder('latin1').decode(await blob.arrayBuffer());
+      const xref = +/startxref\n(\d+)/.exec(t)[1];
+      return { n, kopf: t.startsWith('%PDF-1.4'), seiten: (t.match(/\/Type \/Page /g) || []).length, schrift: t.includes('/BaseFont /Helvetica'), bilder: (t.match(/\/DCTDecode/g) || []).length, xrefOk: t.slice(xref, xref + 4) === 'xref', kb: Math.round(blob.size / 1024) };
+    });
+    wahr(r.kopf && r.xrefOk, 'PDF-Aufbau stimmt nicht');
+    gleich(r.seiten, 2, 'Seiten im PDF');
+    wahr(r.schrift, 'keine echte Schrift im PDF');
+    gleich(r.bilder, 2, 'eingebettete Bilder (Logo und Foto)');
+    wahr(r.kb < 400, `PDF ist ${r.kb} KB groß`);
   });
 
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {

@@ -2,10 +2,11 @@
 
 import { Editor, STAERKEN } from './editor.js';
 import { DETAILS, DETAIL_TYPEN, detailPunkte, detailSvg } from './details.js';
-import { zahlAus } from './zuschnitt.js';
+import { zahlAus, schenkelStrecke } from './zuschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
 import { pdfAusCanvas } from './pdf.js';
+import { pdfVektor } from './pdfvektor.js';
 import { CONFIG } from './config.js';
 import * as sp from './graph.js';
 import * as speicher from './speicher.js';
@@ -35,9 +36,13 @@ const HAND_PAUSE = 700;
 // Liegt der Rahmen r weit weg von der wartenden Gruppe (anderer Schenkel)?
 function weitWeg(r) {
   const g = hs.stricheRahmen(neueStriche);
-  const h = Math.max(60, g.maxY - g.minY);
+  // Zifferngröße schätzen, egal ob aufrecht oder gedreht geschrieben: bei mehreren Strichen
+  // nebeneinander die kurze Seite der Gruppe, sonst die lange
+  const w = g.maxX - g.minX, hh = g.maxY - g.minY;
+  const lang = Math.max(w, hh), kurz = Math.min(w, hh);
+  const h = Math.max(60, neueStriche.length >= 2 && lang >= 1.3 * kurz ? kurz : lang);
   const dx = Math.max(0, r.minX - g.maxX, g.minX - r.maxX), dy = Math.max(0, r.minY - g.maxY, g.minY - r.maxY);
-  return dx > 1.2 * h || dy > 0.8 * h;
+  return dx > 1.2 * h || dy > 1.2 * h;
 }
 function handStrich(strich) {
   const r = hs.stricheRahmen([strich]);
@@ -101,12 +106,32 @@ async function handAuswerten(gruppe) {
   // nur kleine Striche (Schrift), große sind Zeichnung
   const klein = striche.filter(s => { const r = hs.stricheRahmen([s]); return r.maxY - r.minY < 450 && r.maxX - r.minX < 450; });
   if (!klein.length || klein.length < striche.length) return;
-  const erg = hs.zahlErkennen(klein);
-  if (!erg || !Number.isFinite(erg.wert) || erg.wert <= 0) return;
-  if (!siehtNachZahlAus(klein, erg)) return;
-  const r = erg.rahmen;
-  const hoehe = r.maxY - r.minY;
-  const mitte = [(r.minX + r.maxX) / 2, (r.minY + r.maxY) / 2];
+  const g = hs.stricheRahmen(klein);
+  const mitte = [(g.minX + g.maxX) / 2, (g.minY + g.maxY) / 2];
+  // Lesen in drei Lagen: aufrecht, von unten nach oben geschrieben (wie in Bauzeichnungen), von oben nach unten
+  const lesen = (dreh) => {
+    const kopie = dreh ? klein.map(st => ({ ...st, punkte: st.punkte.map(q => dreh > 0
+      ? [mitte[0] - (q[1] - mitte[1]), mitte[1] + (q[0] - mitte[0]), q[2]]
+      : [mitte[0] + (q[1] - mitte[1]), mitte[1] - (q[0] - mitte[0]), q[2]]) })) : klein;
+    const e = hs.zahlErkennen(kopie);
+    if (!e || !Number.isFinite(e.wert) || e.wert <= 0) return null;
+    return siehtNachZahlAus(klein, e) ? e : null;
+  };
+  let erg = lesen(0);
+  // gedreht nur neben einem steilen Schenkel und nur, wenn es deutlich besser passt als aufrecht
+  const nah = editor.schenkelNahe(mitte, Math.max(350, Math.max(g.maxX - g.minX, g.maxY - g.minY) * 3));
+  if (nah) {
+    const st = schenkelStrecke(nah.el, nah.i);
+    const steil = st?.a && st?.b && Math.abs(st.b[1] - st.a[1]) > Math.abs(st.b[0] - st.a[0]);
+    if (steil) {
+      const hoch = lesen(1), runter = lesen(-1);
+      let gedreht = hoch;
+      if (runter && (!hoch || runter.sicherheit > 1.5 * hoch.sicherheit)) gedreht = runter;
+      if (gedreht && (!erg || gedreht.sicherheit > 1.25 * erg.sicherheit)) erg = gedreht;
+    }
+  }
+  if (!erg) return;
+  const hoehe = Math.max(g.maxX - g.minX, g.maxY - g.minY);
   const ziel = editor.schenkelNahe(mitte, Math.max(350, hoehe * 3));
   if (!ziel) return;
   // Striche kennzeichnen: Radieren der Zahl entfernt auch das Maß
@@ -242,11 +267,59 @@ function detailEinfuegen(d) {
   const gross = Math.max(...mm.flat());
   const f = Math.max(2, 400 / gross); // Maßstab etwa 1:5 auf dem Blatt, kleine Teile größer
   const ohneMass = d.kanten ? d.kanten.map((k, i) => (k[0] <= 5 ? i : -1)).filter(i => i >= 0) : (d.ohneMass || []); // Falzversatz braucht kein Maß
-  editor.einfuegen([{ typ: 'linienzug', punkte: mm.map(p => [p[0] * f, p[1] * f]), farbe: editor.farbe, breite: STAERKEN[editor.staerke], detail: d.id, ohneMass }]);
+  editor.einfuegen([{ typ: 'linienzug', punkte: mm.map(p => [p[0] * f, p[1] * f]), farbe: editor.farbe, breite: STAERKEN[editor.staerke], detail: d.id, name: d.name, ohneMass }]);
   document.querySelector('.wz[data-wz="auswahl"]').click();
   editor.zeichnen();
 }
 $('btnDetails').onclick = () => { detailsAufbauen(); $('dlgDetails').showModal(); };
+
+// ---------- Kantliste ----------
+// Alle bemaßten Kantteile mit Zuschnitt. Bezeichnung, Stück und Länge lassen sich hier eintragen.
+function kantlisteZeigen() {
+  const liste = editor.kantliste();
+  const t = $('kantTabelle');
+  t.replaceChildren();
+  $('kantHinweis').textContent = liste.length
+    ? 'Die Positionsnummern stehen in der Zeichnung neben Z. Mit Länge rechnet die App die Blechfläche (Zuschnitt x Länge x Stück).'
+    : 'Noch kein bemaßtes Kantteil. Sobald ein Teil ein Maß hat, erscheint es hier.';
+  if (liste.length) {
+    const kopf = t.insertRow();
+    for (const [text, kl] of [['Pos.', ''], ['Bezeichnung', ''], ['Schenkel cm', ''], ['Zuschnitt cm', 'z'], ['Stück', ''], ['Länge m', ''], ['Fläche m²', 'z']]) {
+      const th = document.createElement('th'); th.textContent = text; th.className = kl; kopf.append(th);
+    }
+  }
+  const feld = (wert, platz, kurz, speichern) => {
+    const i = document.createElement('input');
+    i.value = wert; i.placeholder = platz; i.autocomplete = 'off';
+    if (kurz) { i.className = 'kurz'; i.inputMode = 'decimal'; }
+    i.onchange = () => { if (speichern(i.value.trim()) === false) { toast('Keine gültige Zahl.'); i.value = wert; return; } kantlisteZeigen(); };
+    return i;
+  };
+  for (const k of liste) {
+    const z = t.insertRow();
+    z.insertCell().textContent = k.pos;
+    z.insertCell().append(feld(k.name, 'Kantteil', false, (v) => editor.bauteilAngabeSetzen(k.el, { name: v.slice(0, 60) })));
+    z.insertCell().textContent = k.schenkel.map(w => (w == null ? '?' : String(w).replace('.', ','))).join(' / ');
+    const zz = z.insertCell(); zz.className = 'z'; zz.textContent = k.z == null ? `? (${k.fehlend} fehlt)` : String(k.z).replace('.', ',');
+    z.insertCell().append(feld(String(k.stueck), '1', true, (v) => {
+      if (!v) return editor.bauteilAngabeSetzen(k.el, { stueck: null });
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 1 || n > 9999) return false;
+      editor.bauteilAngabeSetzen(k.el, { stueck: n });
+    }));
+    z.insertCell().append(feld(k.laenge == null ? '' : String(k.laenge).replace('.', ','), 'm', true, (v) => {
+      if (!v) return editor.bauteilAngabeSetzen(k.el, { laenge: null });
+      const n = zahlAus(v.replace(/\s*m$/i, ''), true);
+      if (n == null || n <= 0 || n > 999) return false;
+      editor.bauteilAngabeSetzen(k.el, { laenge: n });
+    }));
+    const f = z.insertCell(); f.className = 'z'; f.textContent = k.flaeche == null ? '' : k.flaeche.toFixed(2).replace('.', ',');
+  }
+  const mit = liste.filter(k => k.flaeche != null);
+  $('kantSumme').textContent = mit.length ? `Blech gesamt: ${mit.reduce((a, k) => a + k.flaeche, 0).toFixed(2).replace('.', ',')} m²${mit.length < liste.length ? ` (ohne ${liste.length - mit.length} Position(en), bei denen Maß oder Länge fehlt)` : ''}` : '';
+}
+$('btnKantliste').onclick = () => { kantlisteZeigen(); $('dlgKantliste').showModal(); };
+$('kantZu').onclick = () => $('dlgKantliste').close();
 
 // ---------- Eigene Standardprofile ----------
 let profilZiel = null; // null = neu aus Markierung, sonst vorhandenes Profil
@@ -320,7 +393,7 @@ function kopfAutomatisch({ neu = false, ordnerNeu = false } = {}) {
   const k = { ...editor.kopf };
   if (neu || !k.datum) k.datum = datumDE();
   if (!k.ersteller || neu) k.ersteller = erstellerName() || k.ersteller || '';
-  if (ordner && (ordnerNeu || neu || (!k.kunde && !k.baustelle))) Object.assign(k, kopfAusOrdnername(ordner.name));
+  if (ordner && (ordnerNeu || neu || (!k.kunde && !k.baustelle))) Object.assign(k, kopfAusOrdnername(ordnerTitel()));
   if (!ordner && neu) Object.assign(k, { kunde: '', baustelle: '', projektNr: '' });
   editor.kopfSetzen(k);
 }
@@ -425,8 +498,17 @@ function bereinigen(t) {
   return String(t || '').replace(/[\\/:*?"<>|#%\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
+// Name, aus dem Blattkopf und Dateiname entstehen. Ist der gewählte Ordner ein nummerierter
+// Unterordner einer Baustelle ("04 Aufmaß"), gilt der Name der Baustelle darüber.
+function ordnerTitel(o = ordner) {
+  if (!o) return '';
+  const teile = (o.pfad || '').split('/').filter(Boolean);
+  if (/^\d{2}\s+\S/.test(o.name || '') && teile.length >= 2 && teile[teile.length - 1] === o.name) return teile[teile.length - 2];
+  return o.name || '';
+}
+
 function bezeichnung() {
-  return bereinigen($('skizzenName').value) || bereinigen(ordner?.name) || 'Skizze';
+  return bereinigen($('skizzenName').value) || bereinigen(ordnerTitel()) || 'Skizze';
 }
 
 // Dateiname nach Regel: Art, Bezeichnung, Datum am Ende
@@ -519,7 +601,7 @@ let ordnerInhalt = [];
 
 function ordnerAnzeigen(o) {
   ordner = o;
-  $('ordnerName').textContent = o ? o.name : 'Ordner wählen';
+  $('ordnerName').textContent = o ? (ordnerTitel(o) !== o.name ? `${ordnerTitel(o)} / ${o.name}` : o.name) : 'Ordner wählen';
   $('btnOrdner').title = o ? o.pfad : 'Projektordner wählen';
   speicher.schreiben('ordner', o);
 }
@@ -641,9 +723,21 @@ async function dateienErzeugen() {
   await editor.bilderBereit(); // sonst fehlen frisch eingefügte Fotos im Export
   const mitRaster = $('spRaster').checked;
   const fuss = `${bezeichnung()}  |  ${ordner?.pfad || ''}  |  ${new Date().toLocaleString('de-DE')}  |  Zolynski Bauflaschnerei GmbH`;
-  const seiten = editor.exportSeiten(3508, { raster: mitRaster, fusszeile: fuss });
+  const opt = { raster: mitRaster, fusszeile: fuss, kantliste: $('spKantliste').checked && editor.kantliste().length > 0 };
+  const seiten = editor.exportSeiten(3508, opt);
   const dateien = [];
-  if ($('spPdf').checked) dateien.push({ name: dateiname('pdf'), blob: pdfAusCanvas(seiten, { titel: bezeichnung(), autor: 'Zolynski Bauflaschnerei GmbH' }) });
+  if ($('spPdf').checked) {
+    const info = { titel: bezeichnung(), autor: 'Zolynski Bauflaschnerei GmbH' };
+    let pdf;
+    try {
+      // Linien und Schrift als Vektor: scharf in jeder Vergrößerung, Text suchbar
+      const n = editor.exportAnzahl(opt);
+      pdf = await pdfVektor(n, (ctx, nr) => editor.seiteZeichnen(ctx, opt, nr, n), info);
+    } catch {
+      pdf = pdfAusCanvas(seiten, info); // Ersatz: ein Bild je Seite
+    }
+    dateien.push({ name: dateiname('pdf'), blob: pdf });
+  }
   if ($('spZeichnung').checked) dateien.push({ name: dateiname('aufmass'), blob: zeichnungsDatei() });
   if (!$('spPng').checked) return Promise.resolve(dateien);
   // ein PNG je Seite
@@ -659,6 +753,7 @@ function zeichnungsDatei() {
 }
 
 function spDialogAktualisieren() {
+  $('spKantlisteZeile').hidden = editor.kantliste().length === 0;
   $('spOrdner').textContent = ordner ? ordner.pfad : 'kein Ordner gewählt';
   const formatGewaehlt = $('spPdf').checked || $('spPng').checked || $('spZeichnung').checked;
   const bereit = sp.istEingerichtet() && sp.angemeldet() && ordner && formatGewaehlt;
@@ -672,13 +767,16 @@ function spDialogAktualisieren() {
 
 $('btnSpeichern').onclick = () => {
   if (editor.istLeer()) { toast('Die Skizze ist noch leer.'); return; }
-  $('spBezeichnung').value = $('skizzenName').value || ordner?.name || '';
+  $('spBezeichnung').value = $('skizzenName').value || ordnerTitel() || '';
   spDialogAktualisieren();
   $('dlgSpeichern').showModal();
 };
 $('spBezeichnung').addEventListener('input', () => { $('skizzenName').value = $('spBezeichnung').value; spDialogAktualisieren(); entwurfMerken(); });
 ['spPdf', 'spPng', 'spZeichnung'].forEach(id => $(id).addEventListener('change', spDialogAktualisieren));
 $('spAbbrechen').onclick = () => $('dlgSpeichern').close();
+// Haken "Kantliste anhängen" merken
+$('spKantliste').addEventListener('change', () => speicher.schreiben('kantlisteAnhaengen', $('spKantliste').checked));
+speicher.lesen('kantlisteAnhaengen').then(v => { $('spKantliste').checked = !!v; }).catch(() => {});
 
 $('spLokal').onclick = async () => {
   const dateien = await dateienErzeugen();

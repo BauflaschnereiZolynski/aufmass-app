@@ -3,7 +3,9 @@
 // Das spätere Dashboard bindet ihn genauso ein wie die App selbst.
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
-import { istBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm } from './zuschnitt.js';
+import { istBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste } from './zuschnitt.js';
+
+const KANTLISTE_ZEILEN = 18; // Zeilen je Seite
 
 const HAND_AUSBLENDEN_MS = 5000; // blaue Kontrollwerte so lange nach vollständigem Z sichtbar
 const FINGER_TIPP_MS = 300, FINGER_TIPP_PX = 10;
@@ -264,8 +266,8 @@ export class Editor {
     } else if (this.werkzeug === 'stift' || this.werkzeug === 'korrektur') {
       this.aktuell = { id: e.pointerId, punkte: [[p[0], p[1], druck]], typFinger: e.pointerType === 'touch', stift: e.pointerType === 'pen' };
     } else if (this.werkzeug === 'radierer') {
-      this.aktuell = { id: e.pointerId, radieren: true, geloescht: false };
-      this._radieren(p);
+      // Tippen löscht das ganze Element, Reiben radiert bei Freihandstrichen nur die berührte Stelle
+      this.aktuell = { id: e.pointerId, radieren: true, geloescht: false, start: p, bewegt: false };
     } else if (this.werkzeug === 'text') {
       this.aktuell = { id: e.pointerId, textTipp: p };
     } else if (this.werkzeug === 'auswahl') {
@@ -304,7 +306,9 @@ export class Editor {
       }
       this._planen();
     } else if (a.radieren) {
-      this._radieren(this._zuDok(e));
+      const p = this._zuDok(e);
+      if (!a.bewegt && Math.hypot(p[0] - a.start[0], p[1] - a.start[1]) > 10 / this.view.s) { a.bewegt = true; this._radieren(a.start, true); }
+      if (a.bewegt) this._radieren(p, true);
     } else if (a.lasso) {
       a.lasso.push(this._zuDok(e));
       this._planen();
@@ -375,6 +379,7 @@ export class Editor {
         this.hooks.onStrichFertig?.(strich);
       }
     } else if (a.radieren) {
+      if (!a.bewegt) this._radieren(a.start, false, a);
       if (a.geloescht) this._geaendert();
     } else if (a.textTipp) {
       const treffer = this._trefferText(a.textTipp);
@@ -800,6 +805,71 @@ export class Editor {
     return best;
   }
 
+  /** Angaben eines Kantteils für die Kantliste: {name, stueck, laenge (m)} */
+  bauteilAngabeSetzen(el, angabe) {
+    this._sichern();
+    for (const [k, v] of Object.entries(angabe)) {
+      if (v == null || v === '') delete el[k]; else el[k] = v;
+    }
+    this._geaendert();
+  }
+
+  kantliste() { return kantliste(this.elemente); }
+  kantlisteSeiten() { return Math.ceil(this.kantliste().length / KANTLISTE_ZEILEN); }
+
+  // Eine Seite der Kantliste (Tabelle) zeichnen; nr ab 0
+  _kantlisteZeichnen(ctx, nr) {
+    const liste = this.kantliste();
+    const zeilen = liste.slice(nr * KANTLISTE_ZEILEN, (nr + 1) * KANTLISTE_ZEILEN);
+    const X = { pos: 90, name: 230, schenkel: 800, z: 1960, stueck: 2190, laenge: 2470, flaeche: 2880 };
+    let y = KOPF_HOEHE + 60;
+    ctx.save();
+    ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#1f3a5f'; ctx.font = 'bold 64px sans-serif';
+    ctx.fillText('Kantliste', X.pos, y);
+    if (this.kopf.material) { ctx.fillStyle = '#111111'; ctx.font = '44px sans-serif'; ctx.fillText('Material: ' + this.kopf.material, 520, y + 16); }
+    y += 120;
+    const kopfzeile = (t, x, rechts) => { ctx.textAlign = rechts ? 'right' : 'left'; ctx.fillText(t, x, y); };
+    ctx.fillStyle = '#6b7380'; ctx.font = 'bold 36px sans-serif';
+    kopfzeile('Pos.', X.pos); kopfzeile('Bezeichnung', X.name); kopfzeile('Schenkel in cm', X.schenkel);
+    kopfzeile('Zuschnitt cm', X.z, true); kopfzeile('Stück', X.stueck, true); kopfzeile('Länge m', X.laenge, true); kopfzeile('Fläche m²', X.flaeche, true);
+    y += 56;
+    const linie = (staerke, farbe) => { ctx.strokeStyle = farbe; ctx.lineWidth = staerke; ctx.beginPath(); ctx.moveTo(70, y); ctx.lineTo(BLATT_BREITE - 70, y); ctx.stroke(); };
+    linie(4, '#1f3a5f');
+    const kuerzen = (t, breite) => { while (t && ctx.measureText(t).width > breite) t = t.slice(0, -2) + '…'; return t; };
+    ctx.font = '44px sans-serif';
+    for (const k of zeilen) {
+      y += 18;
+      ctx.fillStyle = '#111111'; ctx.textAlign = 'left';
+      ctx.fillText(String(k.pos), X.pos, y);
+      ctx.fillText(kuerzen(k.name || 'Kantteil', X.schenkel - X.name - 30), X.name, y);
+      ctx.fillText(kuerzen(k.schenkel.map(w => (w == null ? '?' : zahlText(w))).join(' / '), X.z - 330 - X.schenkel), X.schenkel, y);
+      ctx.textAlign = 'right';
+      ctx.fillText(k.z == null ? '?' : zahlText(k.z), X.z, y);
+      ctx.fillText(String(k.stueck), X.stueck, y);
+      ctx.fillText(k.laenge == null ? '' : zahlText(k.laenge), X.laenge, y);
+      ctx.fillText(k.flaeche == null ? '' : zahlText(k.flaeche.toFixed(2)), X.flaeche, y);
+      y += 62;
+      linie(2, '#c9d1db');
+    }
+    if ((nr + 1) * KANTLISTE_ZEILEN >= liste.length) {
+      // Summe auf der letzten Seite: nur Zeilen mit Länge zählen
+      const mit = liste.filter(k => k.flaeche != null);
+      if (mit.length) {
+        y += 24;
+        ctx.font = 'bold 44px sans-serif'; ctx.fillStyle = '#111111'; ctx.textAlign = 'right';
+        const summe = mit.reduce((a, k) => a + k.flaeche, 0);
+        ctx.fillText('Blech gesamt', X.laenge, y);
+        ctx.fillText(zahlText(summe.toFixed(2)), X.flaeche, y);
+        if (mit.length < liste.length) {
+          ctx.font = '32px sans-serif'; ctx.fillStyle = '#6b7380';
+          ctx.fillText(`ohne ${liste.length - mit.length} Position(en), bei denen Maß oder Länge fehlt`, X.flaeche, y + 60);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   // ohneVerlauf: handschriftliches Maß gehört zum letzten Strich seiner Zahl (kein eigener Zurück-Schritt)
   schenkelMassSetzen(el, i, wert, hand = false, ohneVerlauf = false) {
     if (!ohneVerlauf) this._sichern();
@@ -845,6 +915,9 @@ export class Editor {
   // Eingetippte Maße an den Schenkeln und Z neben dem Bauteil
   _zuschnittZeichnen(ctx) {
     this._zLabels = [];
+    // Positionsnummern wie in der Kantliste, sobald es mehr als ein bemaßtes Teil gibt
+    const liste = kantliste(this.elemente);
+    const pos = new Map(liste.length > 1 ? liste.map(k => [k.el, k.pos]) : []);
     for (const el of this.elemente) {
       if (!istBauteil(el)) continue;
       const z = zuschnitt(el, this.elemente);
@@ -872,7 +945,7 @@ export class Editor {
       const r = rahmenVon(el, this);
       ctx.font = `bold ${gr + 6}px sans-serif`;
       ctx.textBaseline = 'top';
-      const text = z.fehlend ? `Z = ? (${z.fehlend} ${z.fehlend === 1 ? 'Maß fehlt' : 'Maße fehlen'})` : `Z = ${zahlText(z.summe)} cm`;
+      const text = (pos.has(el) ? `Pos. ${pos.get(el)}   ` : '') + (z.fehlend ? `Z = ? (${z.fehlend} ${z.fehlend === 1 ? 'Maß fehlt' : 'Maße fehlen'})` : `Z = ${zahlText(z.summe)} cm`);
       if (z.fehlend) ctx.fillStyle = '#8a8f98';
       ctx.fillText(text, r.maxX + 50, r.minY);
       const tw = ctx.measureText(text).width;
@@ -964,16 +1037,47 @@ export class Editor {
 
   istLeer() { return this.elemente.length === 0; }
 
-  _radieren(p) {
+  // teil = true (Reiben): Freihandstriche nur an der berührten Stelle auftrennen
+  _radieren(p, teil = false, akt = this.aktuell) {
     const tol = Math.max(12 / this.view.s, 8);
     for (let i = this.elemente.length - 1; i >= 0; i--) {
       if (this.elemente[i].typ !== 'bild' && this._trifft(this.elemente[i], p, tol)) {
-        if (!this.aktuell.geloescht) { this._sichern(); this.aktuell.geloescht = true; }
-        this.elemente.splice(i, 1);
+        if (!akt.geloescht) { this._sichern(); akt.geloescht = true; }
+        const el = this.elemente[i];
+        const reste = teil ? this._strichTeilen(el, p, tol * 1.3) : null;
+        if (reste) this.elemente.splice(i, 1, ...reste);
+        else this.elemente.splice(i, 1);
         this.zeichnen();
         return;
       }
     }
+  }
+
+  // Freihandstrich um p herum auftrennen. Ergebnis: die Reststücke, oder null = ganzes Element löschen.
+  // Geschriebene Zahlen (sid) und bemaßte Teile bleiben ganz, sonst hinge das Maß an einem Rest.
+  _strichTeilen(el, p, r) {
+    if (el.typ !== 'strich' || el.sid || Object.keys(el.masse || {}).length) return null;
+    // Punkte so dicht setzen, dass der Schnitt sauber wird
+    const dicht = [el.punkte[0]];
+    for (let k = 1; k < el.punkte.length; k++) {
+      const a = el.punkte[k - 1], b = el.punkte[k];
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (r / 3)));
+      for (let j = 1; j <= n; j++) dicht.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n, (a[2] ?? 0.5) + ((b[2] ?? 0.5) - (a[2] ?? 0.5)) * j / n]);
+    }
+    const stuecke = [];
+    let lauf = [];
+    for (const q of dicht) {
+      if (Math.hypot(q[0] - p[0], q[1] - p[1]) <= r) { if (lauf.length) stuecke.push(lauf); lauf = []; }
+      else lauf.push(q);
+    }
+    if (lauf.length) stuecke.push(lauf);
+    const lang = (pts) => { let l = 0; for (let k = 1; k < pts.length; k++) l += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); return l; };
+    const rund = (q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10, Math.round((q[2] ?? 0.5) * 100) / 100];
+    // Krümel unter einer Strichbreite fallen weg
+    return stuecke.filter(st => st.length >= 2 && lang(st) > Math.max(el.breite, 6)).map(st => {
+      const { masse, masseHand, ...rest } = el;
+      return { ...rest, punkte: st.map(rund) };
+    });
   }
 
   _trefferText(p) {
@@ -1358,13 +1462,42 @@ export class Editor {
    * @param {number} breitePx Pixelbreite des Ergebnisses
    * @param {object} opt {raster:boolean, fusszeile:string}
    */
-  // Alle benutzten Seiten als Bilder
+  // Alle benutzten Seiten als Bilder; opt.kantliste hängt die Kantliste als eigene Seite(n) an
   exportSeiten(breitePx = 3508, opt = {}) {
-    const n = this.benutzteSeiten();
-    return Array.from({ length: n }, (_, i) => this.exportCanvas(breitePx, { ...opt, fusszeile: opt.fusszeile && n > 1 ? `${opt.fusszeile}  |  Seite ${i + 1}/${n}` : opt.fusszeile }, i, n));
+    const n = this.exportAnzahl(opt);
+    return Array.from({ length: n }, (_, i) => this.exportCanvas(breitePx, opt, i, n));
   }
 
-  exportCanvas(breitePx = 3508, opt = {}, seite = 0, gesamt = 1) {
+  exportAnzahl(opt = {}) { return this.benutzteSeiten() + (opt.kantliste ? this.kantlisteSeiten() : 0); }
+
+  /**
+   * Inhalt einer Exportseite zeichnen (Blatt oder Kantliste), in Blatteinheiten ab (0, 0).
+   * ctx: Canvas-Kontext oder der PDF-Kontext aus pdfvektor.js (gleiche Befehle).
+   */
+  seiteZeichnen(ctx, opt = {}, seite = 0, gesamt = this.exportAnzahl(opt)) {
+    const blaetter = this.benutzteSeiten();
+    if (seite < blaetter) {
+      if (opt.raster) this._rasterZeichnen(ctx, 1);
+      this._kopfZeichnen(ctx, seite, gesamt);
+      ctx.save();
+      ctx.translate(0, -seite * SEITE);
+      // nur was auf dieser Seite liegt (spart im PDF Platz)
+      this._alleElemente(ctx, false, { minX: -1e6, maxX: 1e6, minY: seite * SEITE - 400, maxY: seite * SEITE + BLATT_HOEHE + 400 });
+      ctx.restore();
+    } else {
+      this._kopfZeichnen(ctx, seite, gesamt);
+      this._kantlisteZeichnen(ctx, seite - blaetter);
+    }
+    if (opt.fusszeile) {
+      ctx.fillStyle = '#666666';
+      ctx.font = '32px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(gesamt > 1 ? `${opt.fusszeile}  |  Seite ${seite + 1}/${gesamt}` : opt.fusszeile, 40, BLATT_HOEHE - 20);
+    }
+  }
+
+  exportCanvas(breitePx = 3508, opt = {}, seite = 0, gesamt = this.exportAnzahl(opt)) {
     const f = breitePx / BLATT_BREITE;
     const c = document.createElement('canvas');
     c.width = Math.round(BLATT_BREITE * f);
@@ -1373,18 +1506,7 @@ export class Editor {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.setTransform(f, 0, 0, f, 0, 0);
-    if (opt.raster) this._rasterZeichnen(ctx, 1);
-    this._kopfZeichnen(ctx, seite, gesamt);
-    ctx.save();
-    ctx.translate(0, -seite * SEITE);
-    this._alleElemente(ctx);
-    ctx.restore();
-    if (opt.fusszeile) {
-      ctx.fillStyle = '#666666';
-      ctx.font = '32px sans-serif';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(opt.fusszeile, 40, BLATT_HOEHE - 20);
-    }
+    this.seiteZeichnen(ctx, opt, seite, gesamt);
     return c;
   }
 }

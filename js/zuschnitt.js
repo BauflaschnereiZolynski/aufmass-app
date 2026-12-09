@@ -129,3 +129,26 @@ export function zuschnitt(el, elemente) {
 export function zahlText(z) {
   return String(z).replace('.', ',');
 }
+
+/**
+ * Kantliste: alle Kantteile mit mindestens einem Maß, in Zeichenreihenfolge.
+ * z in cm (null, solange Maße fehlen), laenge in m, flaeche in m² (Z x Länge x Stück).
+ */
+export function kantliste(elemente) {
+  const liste = [];
+  for (const el of elemente) {
+    if (!istBauteil(el)) continue;
+    const z = zuschnitt(el, elemente);
+    if (!Object.keys(z.werte).length) continue;
+    const stueck = el.stueck > 0 ? el.stueck : 1;
+    const laenge = el.laenge > 0 ? el.laenge : null;
+    const summe = z.fehlend ? null : z.summe;
+    liste.push({
+      pos: liste.length + 1, el, name: el.name || '',
+      schenkel: schenkelListe(el).map(i => z.werte[i] ?? null),
+      z: summe, fehlend: z.fehlend, stueck, laenge,
+      flaeche: summe != null && laenge != null ? Math.round(summe / 100 * laenge * stueck * 1000) / 1000 : null,
+    });
+  }
+  return liste;
+}

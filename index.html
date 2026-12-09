@@ -68,6 +68,7 @@
     <button id="btnRaster" class="schalter aktiv" title="Kästchen ein/aus"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16"/></svg><small>Raster</small></button>
     <button id="btnFinger" class="schalter aktiv" title="Mit dem Finger zeichnen ein/aus"><svg viewBox="0 0 24 24"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5M12 10V4a1.5 1.5 0 0 1 3 0v6M15 10V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-3l-2.5-4a1.5 1.5 0 0 1 2.5-1.5L9 14"/></svg><small>Finger</small></button>
     <button id="btnEinpassen" title="Ganzes Blatt zeigen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><small>Blatt</small></button>
+    <button id="btnKantliste" title="Kantliste: alle bemaßten Kantteile mit Zuschnitt, Stück und Länge"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 10h16M4 14.5h16M9 5v14"/></svg><small>Kantliste</small></button>
     <button id="btnOeffnen" title="Gespeicherte Zeichnung öffnen und weiterbearbeiten"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 9H5z"/></svg><small>Öffnen</small></button>
     <input type="file" id="oeffnenDatei" hidden>
     <button id="btnNeu" title="Neue Skizze"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M12 10v6M9 13h6"/></svg><small>Neu</small></button>
@@ -116,6 +117,7 @@
   <label>Ordner <output id="spOrdner"></output></label>
   <label>Bezeichnung <input id="spBezeichnung" class="filter" autocomplete="off"></label>
   <label class="haken"><input type="checkbox" id="spRaster"> Raster mitdrucken</label>
+  <label class="haken" id="spKantlisteZeile"><input type="checkbox" id="spKantliste"> Kantliste als letzte Seite anhängen</label>
   <details class="mehr">
     <summary>Formate</summary>
     <label class="haken"><input type="checkbox" id="spPdf" checked> PDF</label>
@@ -128,6 +130,18 @@
     <span class="luecke"></span>
     <button id="spAbbrechen">Abbrechen</button>
     <button id="spOk" class="primaer">In SharePoint speichern</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Kantliste -->
+<dialog id="dlgKantliste" class="dlg gross">
+  <h2 tabindex="-1" autofocus>Kantliste</h2>
+  <p id="kantHinweis" class="hinweis"></p>
+  <div class="tabelleRahmen"><table id="kantTabelle" class="kant"></table></div>
+  <p id="kantSumme" class="hinweis"></p>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="kantZu">Schließen</button>
   </div>
 </dialog>
 

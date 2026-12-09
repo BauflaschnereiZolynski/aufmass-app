@@ -129,3 +129,13 @@ button:disabled { opacity: 0.4; cursor: default; }
 details.mehr { margin: 6px 0; }
 details.mehr summary { cursor: pointer; padding: 8px 0; font-size: 14px; opacity: 0.8; }
 dialog h2:focus { outline: none; }
+
+/* Kantliste */
+.tabelleRahmen { overflow: auto; max-height: 55vh; }
+table.kant { width: 100%; border-collapse: collapse; font-size: 15px; }
+table.kant th { text-align: left; font-size: 13px; opacity: 0.75; padding: 6px 8px; border-bottom: 2px solid #1f3a5f; white-space: nowrap; }
+table.kant td { padding: 6px 8px; border-bottom: 1px solid #d5dbe3; vertical-align: middle; }
+table.kant td.z, table.kant th.z { text-align: right; white-space: nowrap; }
+table.kant input { width: 100%; min-width: 60px; padding: 8px; font-size: 15px; border: 1.5px solid #9aa7b6; border-radius: 6px; box-sizing: border-box; }
+table.kant input.kurz { width: 76px; }
+label.haken[hidden] { display: none; }

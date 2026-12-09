@@ -2,7 +2,7 @@
 Stand: 09.12.2026
 
 ## Wofür
-`alle.js` prüft nach jeder Änderung die wichtigsten Abläufe der App im unsichtbaren Browser: Start, Zuschnitt, Handschrift, Korrekturstift, Freihand-Bauteil, Zurück/Vor, Speichern, Öffnen, wartende Dateien, Tempo und Start aus dem Speicher. Es wird nichts nach SharePoint geschrieben.
+`alle.js` prüft nach jeder Änderung die wichtigsten Abläufe der App im unsichtbaren Browser: Start, Zuschnitt, Handschrift (auch gedreht), Korrekturstift, Freihand-Bauteil, Radierer, Zurück/Vor, Speichern, Öffnen, wartende Dateien, Übergabe vom Dashboard, Kantliste, Vektor-PDF, Tempo und Start aus dem Speicher. Es wird nichts nach SharePoint geschrieben.
 
 ## Start
 Im Ordner `aufmass_app`:
@@ -11,7 +11,7 @@ Im Ordner `aufmass_app`:
 node tests/alle.js
 ```
 
-Am Ende steht "16 von 16 Tests bestanden". Bei einem Fehler steht der Name des Tests und der Grund in der Zeile darunter.
+Am Ende steht "21 von 21 Tests bestanden". Bei einem Fehler steht der Name des Tests und der Grund in der Zeile darunter.
 
 ## Voraussetzung
 Node und Playwright (`npm i playwright`, einmalig `npx playwright install chromium`).
