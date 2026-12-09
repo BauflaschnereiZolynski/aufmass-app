@@ -223,6 +223,36 @@ function baustelleZeichnen() {
   $('ordnerFeld').hidden = !zustand.ordner;
 }
 
+// Symbole der Knöpfe (Linienzeichnung)
+const KARTE = 'M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4zM9 4v13.5M15 6.5V20';
+const PERSON = 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c0-3.3 3.6-5.5 8-5.5s8 2.2 8 5.5';
+function symbol(pfad) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(ns, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(ns, 'path'); p.setAttribute('d', pfad); s.append(p);
+  return s;
+}
+
+// ---------- Kontakt der Baustelle ----------
+const KONTAKT = { datKName: 'name', datKTelefon: 'telefon', datKMobil: 'mobil', datKEmail: 'email', datKHinweis: 'hinweis' };
+export const hatKontakt = (d) => !!d?.kontakt && ['name', 'telefon', 'mobil', 'email'].some(k => String(d.kontakt[k] || '').trim());
+/** Nummer für den tel:-Link: nur Ziffern und führendes Plus */
+export const telLink = (nr) => 'tel:' + String(nr).trim().replace(/(?!^\+)[^\d]/g, '');
+function kontaktDialog() {
+  const k = aktDaten()?.kontakt || {};
+  $('kontaktZiel').textContent = zustand.baustelle;
+  const feld = $('kontaktInhalt');
+  feld.replaceChildren();
+  if (k.name) feld.append(el('strong', {}, k.name));
+  if (k.hinweis) feld.append(el('span', { class: 'grau' }, k.hinweis));
+  if (k.telefon) feld.append(el('a', { href: telLink(k.telefon) }, el('span', {}, 'Telefon'), k.telefon));
+  if (k.mobil) feld.append(el('a', { href: telLink(k.mobil) }, el('span', {}, 'Mobil'), k.mobil));
+  if (k.email) feld.append(el('a', { href: 'mailto:' + encodeURIComponent(k.email).replace(/%40/g, '@') }, el('span', {}, 'E-Mail'), k.email));
+  $('dlgKontakt').showModal();
+}
+$('kontaktZu').onclick = () => $('dlgKontakt').close();
+
 /** Kopf der Baustelle: Projekt-Nr., Kunde, Adresse, Knöpfe Navigation und Bearbeiten */
 function infoZeichnen() {
   const d = aktDaten();
@@ -233,8 +263,9 @@ function infoZeichnen() {
   feld.replaceChildren();
   const ziel = d?.lat && d?.lon ? `${d.lat},${d.lon}` : adr;
   if (ziel) {
-    feld.append(el('a', { class: 'knopf', target: '_blank', rel: 'noopener', href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(ziel)}` }, 'Navigation'));
+    feld.append(el('a', { class: 'knopf', target: '_blank', rel: 'noopener', href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(ziel)}` }, symbol(KARTE), 'Navigation'));
   }
+  if (hatKontakt(d)) feld.append(el('button', { type: 'button', class: 'knopf', onclick: kontaktDialog }, symbol(PERSON), 'Kontakt'));
   if (buero) feld.append(el('button', { type: 'button', class: 'knopf', onclick: datenDialog }, d ? 'Daten bearbeiten' : 'Daten eintragen'));
 }
 
@@ -283,6 +314,11 @@ async function ordnerZeichnen() {
         const gut = antworten.filter(a => a.status === 'fulfilled');
         if (!gut.length) throw antworten[0].reason;
         liste = gut.flatMap(a => a.value);
+        if (o.art === 'auftrag') { // dazu, was im Ordner der Baustelle selbst liegt (Bestand aus MemoMeister)
+          const eigene = (await sp.inhalt(ordnerPfad(o.name)).catch(() => [])).filter(d => !d.ordner);
+          const namen = new Set(eigene.map(d => d.name));
+          liste = eigene.concat(liste.filter(d => !namen.has(d.name)));
+        }
         hinweis.textContent = sicher
           ? `Treffer zur Projekt-Nr. ${begriff}.`
           : `Suchtreffer zu "${begriff}", nicht sicher zugeordnet. Trage die Projekt-Nr. in den Daten der Baustelle ein, dann stimmt die Zuordnung.`;
@@ -356,6 +392,7 @@ function datenDialog() {
   for (const [id, k] of Object.entries(FELDER)) $(id).value = d[k] || '';
   for (const [id, k] of Object.entries(ADRESSE)) $(id).value = d.adresse?.[k] || '';
   $('datOrtung').value = d.lat && d.lon ? `${d.lat}, ${d.lon}` : '';
+  for (const [id, k] of Object.entries(KONTAKT)) $(id).value = d.kontakt?.[k] || '';
   $('datFehler').hidden = true;
   $('dlgDaten').showModal();
 }
@@ -382,6 +419,8 @@ $('datSpeichern').onclick = async () => {
     const neu = { ...alt, adresse: { ...(alt.adresse || {}) }, lat, lon, geaendert: jetzt };
     for (const [id, k] of Object.entries(FELDER)) neu[k] = $(id).value.trim();
     for (const [id, k] of Object.entries(ADRESSE)) neu.adresse[k] = $(id).value.trim();
+    neu.kontakt = { ...(alt.kontakt || {}) };
+    for (const [id, k] of Object.entries(KONTAKT)) neu.kontakt[k] = $(id).value.trim();
     await sp.jsonSchreiben(pfad, neu);
     daten[pfad] = neu; frisch.add(pfad); datenMerken();
     $('dlgDaten').close();
