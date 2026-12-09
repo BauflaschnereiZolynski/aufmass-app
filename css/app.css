@@ -128,3 +128,4 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 details.mehr { margin: 6px 0; }
 details.mehr summary { cursor: pointer; padding: 8px 0; font-size: 14px; opacity: 0.8; }
+dialog h2:focus { outline: none; }

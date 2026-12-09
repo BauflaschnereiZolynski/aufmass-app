@@ -173,6 +173,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
   await test('Speichern auf Tablet: PDF, PNG und Zeichnung, Datum am Ende des Namens', async () => {
     await p.fill('#skizzenName', 'Test Dachrinne');
     await p.click('#btnSpeichern');
+    wahr(await ed(() => document.activeElement?.tagName !== 'INPUT'), 'Eingabefeld hat den Fokus, die Tastatur würde aufgehen');
     const namen = [];
     const fertig = new Promise(ok => { kontext.on('page', () => {}); p.on('download', async d => { namen.push(d.suggestedFilename()); if (d.suggestedFilename().endsWith('.aufmass')) await d.saveAs(path.join(require('os').tmpdir(), 'aufmass_test.aufmass')); if (namen.length === 3) ok(); }); });
     await p.click('#spLokal');
