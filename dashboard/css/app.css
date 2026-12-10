@@ -103,3 +103,17 @@ textarea { width: 100%; border: 1px solid #cbd2d9; border-radius: 8px; padding: 
 .felder .breit { grid-column: 1 / -1; }
 .felder input { width: 100%; box-sizing: border-box; height: 44px; border: 1px solid #cbd2d9; border-radius: 8px; padding: 0 12px; font-size: 16px; color: var(--dunkel); }
 .felder button { grid-column: 1 / -1; justify-self: start; }
+
+/* Fotos zuordnen (Büro) */
+.chip.hell { background: #fff; }
+dialog.gross { width: min(1100px, 96vw); max-height: 92vh; padding: 20px; border: 0; border-radius: 14px; }
+.dlgkopf { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.dlgkopf button { min-height: 44px; padding: 0 18px; border-radius: 8px; }
+.fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.foto { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--rand); border-radius: 10px; background: #fff; }
+.foto.laeuft { opacity: .5; }
+.foto img, .foto .ohne { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--grund); display: flex; align-items: center; justify-content: center; color: var(--grau); }
+.foto .wahl { display: flex; flex-direction: column; gap: 6px; }
+.foto .wahl button, .foto .wahl select { min-height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid #cbd2d9; background: #fff; font-size: 14px; text-align: left; color: var(--dunkel); }
+.foto .wahl button.haupt { border: 0; background: var(--blau); color: #fff; font-weight: 600; }
+.foto .wahl button.haupt span { font-weight: 400; opacity: .85; }

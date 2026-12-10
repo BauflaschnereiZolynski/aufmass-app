@@ -31,7 +31,7 @@ export const CONFIG = {
   // art "auftrag" und "belege": nur Ansicht auf 14_Streit_Belege, nichts wird kopiert.
   ordner: [
     { name: '01 Arbeitsauftrag', art: 'auftrag',
-      text: 'Ansicht auf die Arbeitsaufträge aus Streit (14_Streit_Belege/Arbeitsauftraege). Nichts wird kopiert.' },
+      text: 'Arbeitsaufträge der Baustelle, dazu die passenden Aufträge aus den Streit-Belegen.' },
     { name: '02 Pläne & Unterlagen', art: 'ordner', aktionen: ['datei'],
       text: 'Pläne und Unterlagen der Baustelle.' },
     { name: '03 Baustellen Bilder', art: 'ordner', aktionen: ['foto', 'galerie'],
@@ -51,6 +51,13 @@ export const CONFIG = {
   // Quellen der Ansichten (Pfad ab Bibliothek "Dokumente")
   auftragOrdner: '14_Streit_Belege/Arbeitsauftraege',
   belegOrdner: ['14_Streit_Belege/Angebote', '14_Streit_Belege/Auftragsbestaetigungen', '14_Streit_Belege/Rechnungen'],
+
+  // Unklare Handyfotos (zwei Baustellen zu nah beieinander): Die Foto-Aufgabe am PC legt Kopien in diesen
+  // Ordner unter <wurzel>, das Büro ordnet sie im Dashboard zu. Liste der Baustellen zur Auswahl: fotosListe.
+  fotosUnklar: '_Fotos unklar',
+  fotosListe: 'fotos_unklar.json',
+  fotosKeine: 'Keine Baustelle',
+  fotoOrdner: '03 Baustellen Bilder',
 
   // Adresse der Aufmaß-App, relativ zum Dashboard. Veröffentlicht liegt das Dashboard als
   // Unterordner "dashboard" in der Aufmaß-App, also eine Ebene darüber.

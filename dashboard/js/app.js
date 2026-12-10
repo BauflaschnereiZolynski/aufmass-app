@@ -9,6 +9,10 @@ import * as warten from './warteschlange.js';
 const DEMO = new URLSearchParams(location.search).has('demo');
 const sp = DEMO ? demo : graph;
 const $ = (id) => document.getElementById(id);
+// Dieselbe App läuft als Baustellen-Dashboard und als Gutachten-Dashboard (eigene config.js, eigene Bibliothek).
+const GUT = CONFIG.modus === 'gutachter';
+const SCHL = CONFIG.schluessel || 'dashboard'; // Vorsilbe für den Speicher auf dem Gerät
+const W = CONFIG.wort || { eins: 'Baustelle', viele: 'Baustellen', mappe: 'Mappe', mappen: 'Mappen' };
 
 function el(tag, eigenschaften = {}, ...kinder) {
   const e = document.createElement(tag);
@@ -61,27 +65,30 @@ let bereiche = [];      // [{name, baustellen: [{name, seit}]}]
 let buero = false;      // darf Belege sehen
 const zustand = { bereich: null, baustelle: null, ordner: null, filter: '', naehe: null };
 
-const merkeZustand = () => localStorage.setItem('dashboard-zustand', JSON.stringify({ bereich: zustand.bereich, baustelle: zustand.baustelle }));
+const merkeZustand = () => localStorage.setItem(`${SCHL}-zustand`, JSON.stringify({ bereich: zustand.bereich, baustelle: zustand.baustelle }));
 const sicht = (s) => { document.body.dataset.sicht = s; };
 
 const aktBereich = () => bereiche.find(b => b.name === zustand.bereich) || null;
-const ordnerPfad = (ordnerName) => `${CONFIG.wurzel}/${sauber(zustand.bereich)}/${sauber(zustand.baustelle)}${ordnerName ? '/' + ordnerName : ''}`;
+const eintragVon = (bereich, name) => bereiche.find(b => b.name === bereich)?.baustellen.find(p => p.name === name) || null;
+// Ordner der Mappe: im Baustellen-Dashboard <wurzel>/<Bereich>/<Baustelle>; ein Eintrag kann seinen Pfad selbst mitbringen (Gutachten)
+const mappePfad = (bereich, name) => eintragVon(bereich, name)?.pfad || `${CONFIG.wurzel}/${sauber(bereich)}/${sauber(name)}`;
+const ordnerPfad = (ordnerName) => `${mappePfad(zustand.bereich, zustand.baustelle)}${ordnerName ? '/' + ordnerName : ''}`;
 // Freie Bereiche (Fertigung usw.): echte Ordner aus SharePoint statt 01 bis 08. zustand.ordner ist dort der
 // Weg unterhalb der Mappe ("UWE/Kantteile"), leer = die Mappe selbst.
-const frei = () => (CONFIG.freieBereiche || []).includes(zustand.bereich);
+const frei = () => !!CONFIG.alleFrei || (CONFIG.freieBereiche || []).includes(zustand.bereich);
 const aktOrdner = () => (frei() ? zustand.ordner || '' : zustand.ordner);
 const hatOrdner = () => !!zustand.baustelle && (frei() || !!zustand.ordner);
 const ordnerDef = () => (frei()
-  ? { name: (zustand.ordner || '').split('/').pop() || zustand.baustelle, art: 'ordner', frei: true, aktionen: ['foto', 'datei'], text: '' }
+  ? { name: (zustand.ordner || '').split('/').pop() || zustand.baustelle, art: 'ordner', frei: true, aktionen: CONFIG.freiAktionen || ['foto', 'datei'], text: '' }
   : CONFIG.ordner.find(x => x.name === zustand.ordner));
 const freiOrdner = {}; // Pfad der Mappe -> Namen der Unterordner
 
 // ---------- Datendatei je Baustelle (baustelle.json im Ordner der Baustelle) ----------
-const DATEI = 'baustelle.json';
-const datenPfad = (bereich, name) => `${CONFIG.wurzel}/${sauber(bereich)}/${sauber(name)}/${DATEI}`;
+const DATEI = CONFIG.datei || 'baustelle.json';
+const datenPfad = (bereich, name) => `${mappePfad(bereich, name)}/${DATEI}`;
 let daten = {}; // Pfad -> Inhalt der Datei oder null (gibt es nicht)
-try { daten = JSON.parse(localStorage.getItem('dashboard-daten') || '{}') || {}; } catch { daten = {}; }
-const datenMerken = () => { try { localStorage.setItem('dashboard-daten', JSON.stringify(daten)); } catch { /* Speicher voll */ } };
+try { daten = JSON.parse(localStorage.getItem(`${SCHL}-daten`) || '{}') || {}; } catch { daten = {}; }
+const datenMerken = () => { try { localStorage.setItem(`${SCHL}-daten`, JSON.stringify(daten)); } catch { /* Speicher voll */ } };
 const frisch = new Set(); // in dieser Sitzung schon vom Server gelesen
 
 /** Daten einer Baustelle: einmal je Sitzung vom Server, sonst (auch ohne Netz) der Stand vom Gerät. */
@@ -122,6 +129,7 @@ const standort = () => new Promise((ok, fehler) => {
 
 // ---------- Daten laden ----------
 async function datenLaden() {
+  if (GUT) { await gutachtenLaden(); return; }
   const karte = new Map(); // Bereich -> Map(Ordnername -> {name, seit})
   const dazu = (bereich, name, seit) => {
     if (!karte.has(bereich)) karte.set(bereich, new Map());
@@ -163,6 +171,50 @@ async function datenLaden() {
   buero = await sp.darfLesen(CONFIG.belegOrdner[CONFIG.belegOrdner.length - 1]);
 }
 
+/**
+ * Gutachten: Die Fälle liegen als <wurzel>/<Art>/<Jahr>/<Fall> in der Bibliothek "Gutachter".
+ * Abgeschlossen ist ein Fall, wenn es in seiner Datendatei steht; ohne Datendatei zählen Fälle aus früheren Jahren als abgeschlossen.
+ */
+async function gutachtenLaden() {
+  const faelle = [];
+  await Promise.all(CONFIG.arten.map(async (art) => {
+    const oben = `${CONFIG.wurzel}/${art.ordner}`;
+    const ebene = (await sp.inhalt(oben)).filter(o => o.ordner);
+    await Promise.all(ebene.map(async (j) => {
+      if (!/^\d{4}$/.test(j.name)) { faelle.push({ ordner: j.name, jahr: '', art: art.name, pfad: `${oben}/${j.name}` }); return; }
+      for (const f of (await sp.inhalt(`${oben}/${j.name}`)).filter(o => o.ordner)) {
+        faelle.push({ ordner: f.name, jahr: j.name, art: art.name, pfad: `${oben}/${j.name}/${f.name}` });
+      }
+    }));
+  }));
+  const offen = faelle.slice();
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let f = offen.pop(); f; f = offen.pop()) {
+      const p = `${f.pfad}/${DATEI}`;
+      daten[p] = await sp.jsonLesen(p);
+      frisch.add(p);
+      f.d = daten[p];
+    }
+  }));
+  datenMerken();
+  const heuer = new Date().getFullYear();
+  const karte = new Map([...CONFIG.arten.map(a => [a.name, []]), [CONFIG.abgeschlossen, []]]);
+  for (const f of faelle) {
+    const zu = f.d ? f.d.status === 'abgeschlossen' : (!!f.jahr && Number(f.jahr) < heuer);
+    karte.get(zu ? CONFIG.abgeschlossen : f.art).push(f);
+  }
+  bereiche = [...karte].map(([name, liste]) => ({
+    name,
+    baustellen: liste.sort((x, y) => y.jahr.localeCompare(x.jahr) || x.ordner.localeCompare(y.ordner, 'de')).map(f => ({
+      // gleicher Name in zwei Jahren: Jahr an den Namen
+      name: liste.filter(x => x.ordner === f.ordner).length > 1 ? `${f.ordner} (${f.jahr})` : f.ordner,
+      seit: '', art: f.art, pfad: f.pfad,
+      zusatz: [f.jahr, name === CONFIG.abgeschlossen ? f.art : ''].filter(Boolean).join(', '),
+    })),
+  }));
+  buero = true;
+}
+
 // ---------- Zeichnen ----------
 function bereicheZeichnen() {
   const liste = $('listeBereiche');
@@ -173,7 +225,7 @@ function bereicheZeichnen() {
       onclick: () => { zustand.bereich = b.name; zustand.baustelle = null; zustand.ordner = null; zustand.naehe = null; merkeZustand(); allesZeichnen(); sicht('baustellen'); },
     }, el('span', { class: 'name' }, b.name), el('span', { class: 'grau' }, String(b.baustellen.length))));
   }
-  if (!bereiche.length) liste.append(el('p', { class: 'hinweis' }, 'Keine Baustellen gefunden.'));
+  if (!bereiche.length) liste.append(el('p', { class: 'hinweis' }, `Keine ${W.viele} gefunden.`));
 }
 
 function baustellenZeichnen() {
@@ -190,7 +242,7 @@ function baustellenZeichnen() {
     treffer = (b?.baustellen || []).map(p => ({ ...p, bereich: b.name }));
     $('bereichName').textContent = b?.name || '';
   }
-  $('bereichAnzahl').textContent = `${treffer.length} ${treffer.length === 1 ? 'Mappe' : 'Mappen'}`;
+  $('bereichAnzahl').textContent = `${treffer.length} ${treffer.length === 1 ? W.mappe : W.mappen}`;
   $('btnNaehe').setAttribute('aria-pressed', zustand.naehe ? 'true' : 'false');
   if (zustand.naehe) {
     for (const p of treffer) {
@@ -201,13 +253,13 @@ function baustellenZeichnen() {
   }
   for (const p of treffer) {
     const km = zustand.naehe ? (p.km === null ? 'ohne Standort' : `${p.km < 10 ? p.km.toFixed(1).replace('.', ',') : Math.round(p.km)} km`) : '';
-    const unter = [km, f ? p.bereich : (!km && p.seit ? 'seit ' + datumDe(p.seit) : '')].filter(Boolean).join(', ');
+    const unter = [km, f ? p.bereich : (!km && p.seit ? 'seit ' + datumDe(p.seit) : (!km && p.zusatz) || '')].filter(Boolean).join(', ');
     liste.append(el('button', {
       type: 'button', 'aria-current': p.name === zustand.baustelle && p.bereich === zustand.bereich ? 'true' : null,
       onclick: () => { zustand.bereich = p.bereich; zustand.baustelle = p.name; zustand.ordner = null; merkeZustand(); allesZeichnen(); sicht('ordner'); },
     }, el('span', { class: 'name' }, p.name), unter ? el('span', { class: 'grau' }, unter) : null));
   }
-  if (!treffer.length) liste.append(el('p', { class: 'hinweis' }, f ? 'Keine Baustelle passt.' : 'Keine Baustellen in diesem Bereich.'));
+  if (!treffer.length) liste.append(el('p', { class: 'hinweis' }, f ? `Kein Treffer.` : `Keine ${W.viele} in diesem Bereich.`));
 }
 
 function ordnerSymbol() {
@@ -247,19 +299,39 @@ function baustelleZeichnen() {
           onclick: () => { zustand.ordner = n; baustelleZeichnen(); ordnerZeichnen(); },
         }, ordnerSymbol(), el('span', {}, n)));
       }
+      // Gutachten: Die vorgesehenen Ordner der Art (privat, Gericht) auf Knopfdruck anlegen
+      const fehlend = sollOrdner().filter(n => !namen.includes(n));
+      if (fehlend.length) {
+        kacheln.append(el('button', { type: 'button', class: 'ansicht', onclick: () => ordnerAnlegen(fehlend) },
+          ordnerSymbol(), el('span', {}, namen.length ? `${fehlend.length} fehlende Ordner anlegen` : 'Ordner anlegen')));
+      }
     }
     $('ordnerFeld').hidden = false;
     return;
   }
   for (const o of CONFIG.ordner) {
     if (o.nurBuero && !buero) continue; // für Monteure gar nicht vorhanden
-    const ansicht = o.art !== 'ordner';
+    const ansicht = o.art === 'belege'; // 01 hat inzwischen einen echten Ordner und sieht aus wie die anderen
     kacheln.append(el('button', {
       type: 'button', class: ansicht ? 'ansicht' : '', 'aria-current': o.name === zustand.ordner ? 'true' : null,
       onclick: () => { zustand.ordner = o.name; baustelleZeichnen(); ordnerZeichnen(); },
     }, ordnerSymbol(), el('span', {}, o.name), ansicht ? el('span', { class: 'marke' }, o.nurBuero ? 'NUR BÜRO' : 'ANSICHT') : null));
   }
   $('ordnerFeld').hidden = !zustand.ordner;
+}
+
+const sollOrdner = () => (GUT && zustand.baustelle
+  ? CONFIG.arten.find(a => a.name === eintragVon(zustand.bereich, zustand.baustelle)?.art)?.ordnerListe || [] : []);
+async function ordnerAnlegen(namen) {
+  const mappe = ordnerPfad('');
+  try {
+    for (const n of namen) await sp.ordnerSichern(`${mappe}/${n}`);
+    melden(`${namen.length} Ordner angelegt.`);
+  } catch (e) {
+    melden(sp.gesperrt(e) ? 'Kein Schreibrecht in diesem Ordner.' : `Anlegen fehlgeschlagen: ${e.message}`, 7000);
+  }
+  delete freiOrdner[mappe];
+  if (ordnerPfad('') === mappe) baustelleZeichnen();
 }
 
 // Symbole der Knöpfe (Linienzeichnung)
@@ -297,7 +369,11 @@ function infoZeichnen() {
   const d = aktDaten();
   const nr = aktNr();
   const adr = adresseText(d);
-  $('baustelleInfo').textContent = [nr ? `Projekt-Nr. ${nr}` : 'ohne Projekt-Nr.', d?.kunde, adr].filter(Boolean).join(' · ');
+  $('baustelleInfo').textContent = GUT
+    ? ([d?.aktenzeichen ? `Az. ${d.aktenzeichen}` : '', d?.gericht, d?.auftraggeber ? `Auftraggeber: ${d.auftraggeber}` : '',
+      d?.auftragsdatum ? `Auftrag vom ${datumDe(d.auftragsdatum)}` : '', adr].filter(Boolean).join(' · ') || 'Noch keine Daten zum Fall eingetragen.')
+    : [nr ? `Projekt-Nr. ${nr}` : 'ohne Projekt-Nr.', d?.kunde, adr].filter(Boolean).join(' · ');
+  if (GUT) fallZeichnen(d);
   const feld = $('baustelleKnoepfe');
   feld.replaceChildren();
   const ziel = d?.lat && d?.lon ? `${d.lat},${d.lon}` : adr;
@@ -306,6 +382,39 @@ function infoZeichnen() {
   }
   if (hatKontakt(d)) feld.append(el('button', { type: 'button', class: 'knopf', onclick: kontaktDialog }, symbol(PERSON), 'Kontakt'));
   if (buero) feld.append(el('button', { type: 'button', class: 'knopf', onclick: datenDialog }, d ? 'Daten bearbeiten' : 'Daten eintragen'));
+}
+
+/** Tage bis zu einem Datum (JJJJ-MM-TT), negativ = vorbei */
+export function tageBis(iso, heute = new Date()) {
+  const [j, m, t] = String(iso).split('-').map(Number);
+  return Math.round((Date.UTC(j, m - 1, t) - Date.UTC(heute.getFullYear(), heute.getMonth(), heute.getDate())) / 86400000);
+}
+/** "15.01.2027 Gutachten abgeben" je Zeile -> [{datum: '2027-01-15', text}]; wirft bei einer unlesbaren Zeile */
+export function fristenLesen(text) {
+  const erg = [];
+  for (const zeile of String(text).split('\n').map(z => z.trim()).filter(Boolean)) {
+    const m = zeile.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\d)\s*(.*)$/);
+    const jahr = m ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : 0;
+    const d = m ? new Date(Date.UTC(jahr, Number(m[2]) - 1, Number(m[1]))) : null;
+    if (!m || d.getUTCDate() !== Number(m[1]) || d.getUTCMonth() !== Number(m[2]) - 1) throw new Error(`Frist nicht lesbar: "${zeile}". Bitte als "15.01.2027 Text".`);
+    erg.push({ datum: d.toISOString().slice(0, 10), text: m[4] });
+  }
+  return erg.sort((a, b) => a.datum.localeCompare(b.datum));
+}
+const fristText = (f) => `${f.datum.split('-').reverse().join('.')} ${f.text || ''}`.trim();
+
+/** Gutachten: Fristen und Parteien oben im Fall */
+function fallZeichnen(d) {
+  const feld = $('fallInfo');
+  if (!feld) return;
+  feld.replaceChildren();
+  for (const f of d?.fristen || []) {
+    const t = tageBis(f.datum);
+    const wann = t < 0 ? `seit ${-t} ${t === -1 ? 'Tag' : 'Tagen'} vorbei` : t === 0 ? 'heute' : `in ${t} ${t === 1 ? 'Tag' : 'Tagen'}`;
+    feld.append(el('p', { class: 'frist' + (t < 0 ? ' vorbei' : t <= 7 ? ' eilig' : '') }, el('strong', {}, 'Frist '), `${fristText(f)} (${wann})`));
+  }
+  if (d?.parteien) feld.append(el('p', { class: 'parteien' }, el('strong', {}, 'Parteien '), d.parteien));
+  feld.hidden = !feld.children.length;
 }
 
 /** Liest die Datendatei der gewählten Baustelle nach und zeichnet Kopf und Ansicht neu, wenn sie etwas ändert. */
@@ -443,13 +552,18 @@ async function naeheUmschalten() {
 }
 
 // ---------- Daten der Baustelle bearbeiten (Büro) ----------
-const FELDER = { datNr: 'projektNr', datKunde: 'kunde' };
+const FELDER = CONFIG.felder || { datNr: 'projektNr', datKunde: 'kunde' };
 const ADRESSE = { datStrasse: 'strasse', datHausnr: 'hausnr', datPlz: 'plz', datOrt: 'ort' };
 
 function datenDialog() {
   const d = aktDaten() || {};
   $('datZiel').textContent = zustand.baustelle;
-  for (const [id, k] of Object.entries(FELDER)) $(id).value = d[k] || '';
+  for (const [id, k] of Object.entries(FELDER)) if ($(id)) $(id).value = d[k] || '';
+  if (GUT) {
+    $('dlgDaten').dataset.art = eintragVon(zustand.bereich, zustand.baustelle)?.art || '';
+    $('datFristen').value = (d.fristen || []).map(fristText).join('\n');
+    $('datAbgeschlossen').checked = zustand.bereich === CONFIG.abgeschlossen;
+  }
   for (const [id, k] of Object.entries(ADRESSE)) $(id).value = d.adresse?.[k] || '';
   $('datOrtung').value = d.lat && d.lon ? `${d.lat}, ${d.lon}` : '';
   for (const [id, k] of Object.entries(KONTAKT)) $(id).value = d.kontakt?.[k] || '';
@@ -470,6 +584,8 @@ $('datSpeichern').onclick = async () => {
     lat = Number(m[1].replace(',', '.')); lon = Number(m[2].replace(',', '.'));
     if (Math.abs(lat) > 90 || Math.abs(lon) > 180) { fehler('Koordinaten liegen außerhalb der Erde.'); return; }
   }
+  let fristen = [];
+  if (GUT) { try { fristen = fristenLesen($('datFristen').value); } catch (e) { fehler(e.message); return; } }
   const b = zustand.bereich, n = zustand.baustelle, pfad = datenPfad(b, n);
   const jetzt = new Date().toISOString().slice(0, 19);
   $('datSpeichern').disabled = true;
@@ -477,7 +593,12 @@ $('datSpeichern').onclick = async () => {
     // frisch lesen, damit Felder aus dem Abgleich (MemoMeister-ID) nicht verloren gehen
     const alt = (DEMO ? aktDaten() : await sp.jsonLesen(pfad)) || { version: 1, name: n, quelle: 'Dashboard', angelegt: jetzt };
     const neu = { ...alt, adresse: { ...(alt.adresse || {}) }, lat, lon, geaendert: jetzt };
-    for (const [id, k] of Object.entries(FELDER)) neu[k] = $(id).value.trim();
+    for (const [id, k] of Object.entries(FELDER)) if ($(id)) neu[k] = $(id).value.trim();
+    if (GUT) {
+      neu.art = eintragVon(b, n)?.art || alt.art || '';
+      neu.fristen = fristen;
+      neu.status = $('datAbgeschlossen').checked ? 'abgeschlossen' : 'offen';
+    }
     for (const [id, k] of Object.entries(ADRESSE)) neu.adresse[k] = $(id).value.trim();
     neu.kontakt = { ...(alt.kontakt || {}) };
     for (const [id, k] of Object.entries(KONTAKT)) neu.kontakt[k] = $(id).value.trim();
@@ -485,6 +606,15 @@ $('datSpeichern').onclick = async () => {
     daten[pfad] = neu; frisch.add(pfad); datenMerken();
     $('dlgDaten').close();
     melden('Daten gespeichert.');
+    if (GUT && (neu.status === 'abgeschlossen') !== (b === CONFIG.abgeschlossen)) {
+      // Fall wechselt zwischen offen und abgeschlossen: Liste neu aufbauen und beim Fall bleiben
+      const pfadFall = mappePfad(b, n);
+      await datenLaden();
+      const ziel = bereiche.find(x => x.baustellen.some(p => p.pfad === pfadFall));
+      if (ziel) { zustand.bereich = ziel.name; zustand.baustelle = ziel.baustellen.find(p => p.pfad === pfadFall).name; merkeZustand(); }
+      allesZeichnen();
+      return;
+    }
     if (b === zustand.bereich && n === zustand.baustelle) { infoZeichnen(); ordnerZeichnen(); }
     baustellenZeichnen();
   } catch (e) {
@@ -545,7 +675,7 @@ $('wahlDatei').onchange = (e) => { dateienSpeichern([...e.target.files]); e.targ
 
 function notizDialog() {
   $('notizText').value = '';
-  $('notizZiel').textContent = `${zustand.baustelle}, ${aktOrdner() || 'Mappe'}`;
+  $('notizZiel').textContent = `${zustand.baustelle}, ${aktOrdner() || W.mappe}`;
   $('dlgNotiz').showModal();
 }
 $('dlgNotiz').addEventListener('close', () => {
@@ -614,6 +744,97 @@ $('btnWarten').onclick = () => {
   else wartendeHochladen();
 };
 
+// ---------- Fotos zuordnen (Büro) ----------
+// Die Foto-Aufgabe am PC legt unklare Handyfotos als Kopie in den Sammelordner. Hier wählt das Büro die Baustelle;
+// die Kopie wandert dann in deren Bilderordner. Das Original im Kameraordner bleibt unberührt.
+const UNKLAR = `${CONFIG.wurzel}/${CONFIG.fotosUnklar}`;
+let unklar = [];
+
+/** Aufnahmezeit und Endung aus "Foto unklar 101502 4f2a 2026-12-08.jpg" */
+export function fotoTeile(name) {
+  const m = String(name).match(/(\d{6})(?: [0-9a-f]{4})? (\d{4}-\d{2}-\d{2})\.(\w+)$/i);
+  return m ? { zeit: m[1], tag: m[2], endung: m[3].toLowerCase() } : null;
+}
+/** Name im Bilderordner der Baustelle, wie ihn die Foto-Aufgabe vergibt. n ab 2: Zähler vor dem Datum. */
+export function fotoZielname(baustelle, datei, n = 1) {
+  const t = fotoTeile(datei);
+  if (!t) return n > 1 ? datei.replace(/(\.\w+)$/, ` ${n}$1`) : datei;
+  return `Foto ${sauber(baustelle).slice(0, 60)} ${t.zeit}${n > 1 ? '-' + n : ''} ${t.tag}.${t.endung}`;
+}
+
+async function unklarLaden() {
+  unklar = [];
+  if (buero && CONFIG.fotosUnklar) {
+    try {
+      const [dateien, liste] = await Promise.all([sp.inhalt(UNKLAR), sp.jsonLesen(`${UNKLAR}/${CONFIG.fotosListe}`)]);
+      unklar = dateien.filter(d => !d.ordner && /\.(jpe?g|png|heic)$/i.test(d.name))
+        .map(d => ({ ...d, aufnahme: liste?.[d.name]?.aufnahme || '', kandidaten: liste?.[d.name]?.kandidaten || [] }))
+        .sort((a, b) => a.name.slice(-14).localeCompare(b.name.slice(-14)) || a.name.localeCompare(b.name));
+    } catch { /* kein Zugriff oder kein Netz: Knopf bleibt aus */ }
+  }
+  fotosKnopf();
+}
+function fotosKnopf() {
+  $('btnFotos').hidden = !unklar.length;
+  $('btnFotos').textContent = `${unklar.length} ${unklar.length === 1 ? 'Foto' : 'Fotos'} zuordnen`;
+}
+
+function fotosZeichnen() {
+  $('fotosText').textContent = unklar.length
+    ? `${unklar.length} ${unklar.length === 1 ? 'Foto liegt' : 'Fotos liegen'} zwischen zwei Baustellen. Tippe die richtige an.`
+    : 'Alle Fotos sind zugeordnet.';
+  const feld = $('fotosListe');
+  feld.replaceChildren();
+  // Baustellen für "Andere Baustelle": alle Bereiche mit festen Ordnern
+  const alle = bereiche.filter(b => !(CONFIG.freieBereiche || []).includes(b.name) && b.name !== 'Abgeschlossene Projekte')
+    .flatMap(b => b.baustellen.map(p => ({ bereich: b.name, ordner: sauber(p.name), name: p.name })));
+  for (const f of unklar.slice(0, 60)) {
+    const t = fotoTeile(f.name);
+    const wann = f.aufnahme ? new Date(f.aufnahme).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : (t ? datumDe(t.tag) : '');
+    const karte = el('div', { class: 'foto' });
+    const bild = f.bild ? el('img', { src: f.bild, alt: '', loading: 'lazy' }) : el('span', { class: 'ohne' }, 'Foto');
+    const knoepfe = el('div', { class: 'wahl' });
+    const los = (ziel) => fotoZuordnen(f, ziel, karte);
+    for (const k of f.kandidaten) {
+      knoepfe.append(el('button', { type: 'button', class: 'haupt', onclick: () => los(k) }, k.name,
+        k.m === null || k.m === undefined ? null : el('span', {}, ` ${k.m} m`)));
+    }
+    const wahl = el('select', { 'aria-label': 'Andere Baustelle' }, el('option', { value: '' }, 'Andere Baustelle …'));
+    alle.forEach((b, i) => wahl.append(el('option', { value: String(i) }, b.name)));
+    wahl.onchange = () => { if (wahl.value !== '') los(alle[Number(wahl.value)]); };
+    knoepfe.append(wahl, el('button', { type: 'button', onclick: () => los(null) }, 'Gehört zu keiner'));
+    karte.append(el('a', { href: f.url, target: '_blank', rel: 'noopener', title: 'Foto groß öffnen' }, bild),
+      el('span', { class: 'grau' }, wann), knoepfe);
+    feld.append(karte);
+  }
+  if (unklar.length > 60) feld.append(el('p', { class: 'grau' }, `Weitere ${unklar.length - 60} folgen, sobald diese zugeordnet sind.`));
+}
+
+/** ziel: {bereich, ordner, name} oder null für "gehört zu keiner Baustelle" */
+async function fotoZuordnen(f, ziel, karte) {
+  $('fotosFehler').hidden = true;
+  karte.classList.add('laeuft');
+  karte.querySelectorAll('button, select').forEach(k => { k.disabled = true; });
+  try {
+    if (ziel) await sp.verschieben(f.id, `${CONFIG.wurzel}/${sauber(ziel.bereich)}/${ziel.ordner}/${CONFIG.fotoOrdner}`, (n) => fotoZielname(ziel.name, f.name, n));
+    else await sp.verschieben(f.id, `${UNKLAR}/${CONFIG.fotosKeine}`, (n) => (n > 1 ? f.name.replace(/(\.\w+)$/, ` ${n}$1`) : f.name));
+    unklar = unklar.filter(x => x.id !== f.id);
+    fotosKnopf();
+    if (unklar.length && $('fotosListe').querySelectorAll('.foto').length > 1) {
+      karte.remove();
+      $('fotosText').textContent = `${unklar.length} ${unklar.length === 1 ? 'Foto liegt' : 'Fotos liegen'} zwischen zwei Baustellen. Tippe die richtige an.`;
+    } else fotosZeichnen();
+    if (ziel && ziel.name === zustand.baustelle && zustand.ordner === CONFIG.fotoOrdner) ordnerZeichnen();
+  } catch (e) {
+    karte.classList.remove('laeuft');
+    karte.querySelectorAll('button, select').forEach(k => { k.disabled = false; });
+    $('fotosFehler').textContent = sp.gesperrt(e) ? 'Kein Schreibrecht für diesen Ordner.' : (navigator.onLine ? `Zuordnen fehlgeschlagen: ${e.message}` : 'Kein Netz. Bitte später noch einmal.');
+    $('fotosFehler').hidden = false;
+  }
+}
+$('btnFotos').onclick = () => { $('fotosFehler').hidden = true; fotosZeichnen(); $('dlgFotos').showModal(); };
+$('fotosZu').onclick = () => $('dlgFotos').close();
+
 // ---------- Bedienung ----------
 $('suche').addEventListener('input', (e) => {
   zustand.filter = e.target.value.trim();
@@ -646,14 +867,14 @@ async function start() {
 
   try {
     await datenLaden();
-    localStorage.setItem('dashboard-liste', JSON.stringify({ bereiche, buero }));
+    localStorage.setItem(`${SCHL}-liste`, JSON.stringify({ bereiche, buero }));
   } catch (e) {
     // ohne Netz: letzte bekannte Liste vom Gerät
-    try { const alt = JSON.parse(localStorage.getItem('dashboard-liste') || 'null'); if (alt) { bereiche = alt.bereiche; buero = alt.buero; } } catch { /* leer */ }
-    if (!bereiche.length) melden(navigator.onLine ? `Baustellen konnten nicht geladen werden: ${e.message}` : 'Kein Netz. Baustellen werden geladen, sobald Netz da ist.', 8000);
+    try { const alt = JSON.parse(localStorage.getItem(`${SCHL}-liste`) || 'null'); if (alt) { bereiche = alt.bereiche; buero = alt.buero; } } catch { /* leer */ }
+    if (!bereiche.length) melden(navigator.onLine ? `${W.viele} konnten nicht geladen werden: ${e.message}` : `Kein Netz. ${W.viele} werden geladen, sobald Netz da ist.`, 8000);
   }
   try {
-    const alt = JSON.parse(localStorage.getItem('dashboard-zustand') || 'null');
+    const alt = JSON.parse(localStorage.getItem(`${SCHL}-zustand`) || 'null');
     const b = bereiche.find(x => x.name === alt?.bereich);
     if (b) { zustand.bereich = b.name; if (b.baustellen.some(p => p.name === alt.baustelle)) zustand.baustelle = alt.baustelle; }
   } catch { /* alter Stand unlesbar */ }
@@ -662,6 +883,7 @@ async function start() {
   sicht(zustand.baustelle ? 'ordner' : zustand.bereich ? 'baustellen' : 'bereiche');
   await wartenZeigen();
   wartendeHochladen();
+  unklarLaden();
 }
 
 start();

@@ -1,7 +1,10 @@
 // Warteschlange für Uploads ohne Netz (IndexedDB auf dem Gerät).
 // Fotos und Notizen bleiben hier liegen, bis wieder Netz da ist.
 
-const DB = 'baustellen-dashboard', LAGER = 'uploads';
+import { CONFIG } from './config.js';
+
+// Je App eine eigene Warteschlange: Baustellen und Gutachten liegen unter derselben Adresse, aber in verschiedenen Bibliotheken.
+const DB = CONFIG.warteDb || 'baustellen-dashboard', LAGER = 'uploads';
 
 function db() {
   return new Promise((ok, fehler) => {

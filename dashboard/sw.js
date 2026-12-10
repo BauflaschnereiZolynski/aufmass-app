@@ -1,6 +1,6 @@
 // Service Worker: hält das Dashboard ohne Netz startbar.
 // Bei jeder neuen Version VERSION hochzählen.
-const VERSION = 'dashboard-v10';
+const VERSION = 'dashboard-v11';
 const DATEIEN = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/graph.js', 'js/config.js', 'js/warteschlange.js', 'js/demo.js',
   'lib/msal-browser.min.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.svg'];

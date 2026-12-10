@@ -45,5 +45,39 @@ const DATEN = new Map([
   ['04_Baustellen/Laufende Projekte/Beispiel Bv. Muster/baustelle.json', { name: 'Beispiel Bv. Muster', projektNr: '204998', kunde: 'Beispiel', adresse: { strasse: 'Marktplatz', hausnr: '1', plz: '73525', ort: 'Schwäbisch Gmünd' }, lat: 48.7996, lon: 9.7977, kontakt: { name: 'Max Beispiel', telefon: '07171 000000', mobil: '+49 170 0000000', email: 'max@beispiel.example', hinweis: 'Bauleiter' } }],
   ['04_Baustellen/Laufende Projekte/Beispiel Halle/baustelle.json', { name: 'Beispiel Halle', projektNr: '', kunde: '', adresse: { strasse: 'Bahnhofstraße', hausnr: '', plz: '73430', ort: 'Aalen' }, lat: 48.8413, lon: 10.0963 }],
 ]);
+// Unklare Fotos für "Fotos zuordnen"
+const UNKLAR = '04_Baustellen/_Fotos unklar';
+const farbe = (f) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${f}"/></svg>`);
+const foto = (name, f) => ({ id: name, name, ordner: false, groesse: 1000, geaendert: '2026-12-08T10:00:00Z', url: '#', bild: farbe(f), pfad: UNKLAR });
+lager.set(UNKLAR, [foto('Foto unklar 101502 4f2a 2026-12-08.jpg', '#9fb3c8'), foto('Foto unklar 101731 91c0 2026-12-08.jpg', '#bcccdc'),
+  foto('Foto unklar 154410 07be 2026-12-09.jpg', '#829ab1'), d('fotos_unklar.json', UNKLAR)]);
+const kand = [{ bereich: 'Laufende Projekte', ordner: 'Beispiel Bv. Muster', name: 'Beispiel Bv. Muster', m: 12 },
+  { bereich: 'Laufende Projekte', ordner: 'Beispiel Halle', name: 'Beispiel Halle', m: 31 }];
+DATEN.set(UNKLAR + '/fotos_unklar.json', {
+  'Foto unklar 101502 4f2a 2026-12-08.jpg': { aufnahme: '2026-12-08T10:15:02', kandidaten: kand },
+  'Foto unklar 101731 91c0 2026-12-08.jpg': { aufnahme: '2026-12-08T10:17:31', kandidaten: kand },
+  'Foto unklar 154410 07be 2026-12-09.jpg': { aufnahme: '2026-12-09T15:44:10', kandidaten: kand.slice(0, 1) },
+});
+export async function ordnerSichern(pfad) {
+  if (!lager.has(pfad)) lager.set(pfad, []);
+  const teile = pfad.split('/'), name = teile.pop(), eltern = teile.join('/');
+  const liste = lager.get(eltern) || [];
+  if (!liste.some(x => x.ordner && x.name === name)) { liste.push(o(name, eltern)); lager.set(eltern, liste); }
+  return pfad;
+}
+export async function verschieben(id, zielPfad, nameFn) {
+  for (const [pfad, liste] of lager) {
+    const i = liste.findIndex(x => x.id === id);
+    if (i < 0) continue;
+    const [x] = liste.splice(i, 1);
+    const ziel = lager.get(zielPfad) || [];
+    let n = 1;
+    while (ziel.some(y => y.name === nameFn(n))) n++;
+    ziel.push({ ...x, name: nameFn(n), id: nameFn(n), pfad: zielPfad });
+    lager.set(zielPfad, ziel);
+    return;
+  }
+}
+
 export const jsonLesen = async (pfad) => DATEN.get(pfad) || null;
 export const jsonSchreiben = async (pfad, daten) => { DATEN.set(pfad, daten); };

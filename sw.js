@@ -1,7 +1,7 @@
 // Service Worker: hält die App offline verfügbar (Baustelle ohne Netz).
 // Start immer sofort aus dem Speicher. Im Hintergrund holt er die Dateien neu; hat sich etwas
 // geändert, meldet er das der App ("Neue Version, neu laden"). VERSION bei größeren Umbauten hochzählen.
-const VERSION = 'aufmass-v29';
+const VERSION = 'aufmass-v30';
 const DATEIEN = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/editor.js', 'js/formen.js', 'js/details.js', 'js/zuschnitt.js', 'js/handschrift.js', 'js/profile.js', 'js/ziffern.json', 'js/pdf.js', 'js/pdfvektor.js', 'js/graph.js', 'js/speicher.js', 'js/config.js',
@@ -18,6 +18,7 @@ self.addEventListener('activate', (e) => {
 });
 
 const DASHBOARD = new URL('dashboard/', self.registration.scope).pathname;
+const GUTACHTER = new URL('gutachter/', self.registration.scope).pathname;
 let geaendertUm = 0; // wann zuletzt eine geänderte Datei geholt wurde
 async function melden() {
   geaendertUm = Date.now();
@@ -46,7 +47,7 @@ async function auffrischen(request, alt) {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // Anmeldung und SharePoint nie zwischenspeichern
-  if (url.pathname.startsWith(DASHBOARD)) return; // das Dashboard hat seinen eigenen Service Worker und Speicher
+  if (url.pathname.startsWith(DASHBOARD) || url.pathname.startsWith(GUTACHTER)) return; // das Dashboard hat seinen eigenen Service Worker und Speicher
   e.respondWith((async () => {
     const alt = await caches.match(e.request, { ignoreSearch: true });
     if (alt) {
