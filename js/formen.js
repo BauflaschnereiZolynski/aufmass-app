@@ -285,13 +285,21 @@ function istRechterWinkel(a, b, c) {
  * @param {number} massstab Bildschirm-Zoom, damit Toleranzen in Fingerbreite gelten
  * @returns {object} Form ohne Farbe/Stärke: {typ:'linie'|'linienzug'|'vieleck'|'kreis'|'ellipse', ...}
  */
-// ---------- Strenger Modus (Raster eingeschaltet): nur 0, 45 und 90 Grad ----------
-const ACHTEL = Math.PI / 4;
-const richtungVon = (a, b) => ((Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / ACHTEL) % 8) + 8) % 8;
-const einheit = (r) => [Math.cos(r * ACHTEL), Math.sin(r * ACHTEL)];
+// ---------- Strenger Modus (Raster eingeschaltet): gerade Schenkel, Einrasten nahe 0, 45 und 90 Grad ----------
+const STRENG_FANG_GRAD = 10;   // so nah an 0/45/90 Grad rastet ein Schenkel ein
+const STRENG_SCHRITT_GRAD = 5; // freie Neigungen (z. B. 30 Grad) laufen auf 5-Grad-Schritte
+// Richtung in Grad (0..359): nahe an einem 45-Grad-Schritt genau dieser, sonst die gezeichnete Neigung
+// Kurze Schenkel (kurz = true) zeichnet die Hand ungenauer, dort gilt die 1,5-fache Toleranz.
+const richtungVon = (a, b, kurz = false) => {
+  const w = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+  const z = Math.round(w / 45) * 45;
+  const r = Math.abs(w - z) <= STRENG_FANG_GRAD * (kurz ? 1.5 : 1) ? z : Math.round(w / STRENG_SCHRITT_GRAD) * STRENG_SCHRITT_GRAD;
+  return ((r % 360) + 360) % 360;
+};
+const einheit = (r) => [Math.cos(r * Math.PI / 180), Math.sin(r * Math.PI / 180)];
 
 /**
- * Offener Zug nur aus geraden Schenkeln in 45-Grad-Schritten. Längen bleiben, wie gezeichnet;
+ * Offener Zug nur aus geraden Schenkeln; nahe 0/45/90 Grad rastet ein, sonst bleibt die Neigung. Längen bleiben, wie gezeichnet;
  * Schenkel gleicher Richtung verschmelzen, Zitter-Stücke entfallen, 180°-Umschläge bleiben erhalten.
  */
 function zugStreng(p, massstab) {
@@ -305,7 +313,7 @@ function zugStreng(p, massstab) {
     const v = [P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]];
     if (u.ohneMass.includes(i)) { segs.push({ verb: true, v }); continue; }
     const nachVerb = segs.length && segs[segs.length - 1].verb;
-    const r = nachVerb ? (segs[segs.length - 2].r + 4) % 8 : richtungVon(P[i], P[i + 1]); // Rückschenkel genau gegenläufig
+    const r = nachVerb ? (segs[segs.length - 2].r + 180) % 360 : richtungVon(P[i], P[i + 1], Math.hypot(v[0], v[1]) < 0.15 * L); // Rückschenkel genau gegenläufig
     const e = einheit(r);
     segs.push({ r, len: Math.abs(v[0] * e[0] + v[1] * e[1]), fest: nachVerb || u.ohneMass.includes(i + 1) });
   }
@@ -341,8 +349,8 @@ function zugStreng(p, massstab) {
 }
 
 /**
- * @param streng true (Raster eingeschaltet): Gerade und offene Züge bestehen nur aus Schenkeln in
- *   45-Grad-Schritten, keine Rundungen. false: frei wie bisher (Einrasten nur nahe 0/45/90, Rundungen möglich).
+ * @param streng true (Raster eingeschaltet): Gerade und offene Züge bestehen nur aus geraden Schenkeln,
+ *   die nahe 0/45/90 Grad einrasten; Rundungen nur, wenn deutlich rund gezeichnet. false: frei wie bisher (Einrasten nur nahe 0/45/90, Rundungen möglich).
  */
 export function formErkennen(roh, endpunkte = [], massstab = 1, streng = false) {
   const p = roh.filter((q, i) => i === 0 || abstand(q, roh[i - 1]) > 0.5);
