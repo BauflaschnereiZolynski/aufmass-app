@@ -42,6 +42,7 @@
   </nav>
   <section class="spalte baustellen" aria-label="Baustellen">
     <div class="spaltenkopf"><h2 id="bereichName"></h2><span id="bereichAnzahl" class="grau"></span>
+      <button id="btnMappe" class="knopf" type="button" hidden>Neu</button>
       <button id="btnNaehe" class="knopf" type="button" aria-pressed="false" title="Nach Entfernung zu deinem Standort sortieren">In der Nähe</button></div>
     <div id="listeBaustellen" class="liste"></div>
   </section>
@@ -123,6 +124,44 @@
   </div>
   <p id="fotosFehler" class="fehler" hidden></p>
   <div id="fotosListe" class="fotos"></div>
+</dialog>
+
+<dialog id="dlgBild" class="bildschau">
+  <div class="bildkopf"><span id="bildName"></span><a id="bildOriginal" target="_blank" rel="noopener">Original</a>
+    <button id="bildZu" type="button" aria-label="Schließen">✕</button></div>
+  <div id="bildFeld" class="bildfeld"><img id="bildBild" alt="" draggable="false"></div>
+  <button id="bildVor" class="bildnav links" type="button" aria-label="Vorheriges Bild">‹</button>
+  <button id="bildNach" class="bildnav rechts" type="button" aria-label="Nächstes Bild">›</button>
+</dialog>
+
+<dialog id="dlgVerschieben">
+  <form method="dialog">
+    <h2>Verschieben</h2>
+    <span class="grau" id="verschText"></span>
+    <label class="grau" for="verschZiel">Ziel</label>
+    <select id="verschZiel" class="wahl"></select>
+    <p id="verschFehler" class="fehler" hidden></p>
+    <div class="aktionen rechts">
+      <button id="verschAbbrechen" type="button">Abbrechen</button>
+      <button id="verschOk" type="button" class="haupt">Verschieben</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgMappe">
+  <form method="dialog">
+    <h2 id="mappeTitel">Neue Mappe</h2>
+    <span class="grau" id="mappeZiel"></span>
+    <label class="grau" for="mappeName">Name</label>
+    <input id="mappeName" class="wahl" autocomplete="off">
+    <label class="haken"><input type="radio" name="mappeArt" id="mappeVoll" value="voll" checked> <span id="mappeVollText">Mit kompletter Ordnerstruktur</span></label>
+    <label class="haken"><input type="radio" name="mappeArt" id="mappeLeer" value="leer"> Leere Mappe</label>
+    <p id="mappeFehler" class="fehler" hidden></p>
+    <div class="aktionen rechts">
+      <button id="mappeAbbrechen" type="button">Abbrechen</button>
+      <button id="mappeOk" type="button" class="haupt">Anlegen</button>
+    </div>
+  </form>
 </dialog>
 
 <input id="wahlFoto" type="file" accept="image/*" capture="environment" hidden>

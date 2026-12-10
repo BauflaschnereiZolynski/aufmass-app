@@ -198,6 +198,18 @@ export async function schonDa(ordnerPfad, dateiname, blob, seit = 0) {
 
 const JSON_KOPF = { 'Content-Type': 'application/json' };
 
+/** Datei löschen. Sie liegt danach im Papierkorb der SharePoint-Website und lässt sich dort zurückholen. */
+export const loeschen = (id) => graph(`/drives/${CONFIG.driveId}/items/${id}`, { method: 'DELETE' });
+
+/** Adresse eines Bildes in Bildschirmgröße (für den Betrachter). Ohne Vorschaubild: die Datei selbst. */
+export async function bildGross(id) {
+  try {
+    const r = await graph(`/drives/${CONFIG.driveId}/items/${id}/thumbnails/0/c1600x1600`);
+    if (r?.url) return r.url;
+  } catch (e) { if (!(e instanceof SpFehler)) throw e; }
+  return (await graph(`/drives/${CONFIG.driveId}/items/${id}`))['@microsoft.graph.downloadUrl'];
+}
+
 /** Ordner per Pfad sicherstellen (fehlende Ebenen entstehen). Gibt die ID des Ordners zurück. */
 export async function ordnerSichern(pfad) {
   try { return (await graph(`${wurzel(pfad)}?$select=id`)).id; } catch (e) { if (!fehlt(e)) throw e; }

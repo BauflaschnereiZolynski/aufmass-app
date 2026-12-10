@@ -48,3 +48,14 @@ export async function ordnerSichern(pfad) {
 export const verschieben = async () => {};
 export const jsonLesen = async (pfad) => DATEN.get(pfad) || null;
 export const jsonSchreiben = async (pfad, daten) => { DATEN.set(pfad, daten); };
+
+export async function loeschen(id) {
+  for (const [pfad, liste] of lager) {
+    const i = liste.findIndex(x => x.id === id);
+    if (i >= 0) { liste.splice(i, 1); lager.set(pfad, liste); return; }
+  }
+}
+export const bildGross = async (id) => {
+  for (const liste of lager.values()) { const x = liste.find(y => y.id === id); if (x) return x.bild || x.url; }
+  return '';
+};
