@@ -207,7 +207,21 @@ export async function bildGross(id) {
     const r = await graph(`/drives/${CONFIG.driveId}/items/${id}/thumbnails/0/c1600x1600`);
     if (r?.url) return r.url;
   } catch (e) { if (!(e instanceof SpFehler)) throw e; }
-  return (await graph(`/drives/${CONFIG.driveId}/items/${id}`))['@microsoft.graph.downloadUrl'];
+  try {
+    const r = await graph(`/drives/${CONFIG.driveId}/items/${id}/thumbnails/0/large`);
+    if (r?.url) return r.url;
+  } catch (e) { if (!(e instanceof SpFehler)) throw e; }
+  return '';
+}
+
+/** Adresse der Originaldatei (volle Qualität), kurz gültig */
+export async function bildOriginal(id) {
+  return (await graph(`/drives/${CONFIG.driveId}/items/${id}`))['@microsoft.graph.downloadUrl'] || '';
+}
+
+/** Zahl der Einträge direkt in einem Ordner (für die Abfrage vor dem Löschen) */
+export async function anzahl(id) {
+  return (await graph(`/drives/${CONFIG.driveId}/items/${id}?$select=id,folder`)).folder?.childCount ?? 0;
 }
 
 /** Ordner per Pfad sicherstellen (fehlende Ebenen entstehen). Gibt die ID des Ordners zurück. */

@@ -255,10 +255,12 @@ function baustellenZeichnen() {
   for (const p of treffer) {
     const km = zustand.naehe ? (p.km === null ? 'ohne Standort' : `${p.km < 10 ? p.km.toFixed(1).replace('.', ',') : Math.round(p.km)} km`) : '';
     const unter = [km, f ? p.bereich : (!km && p.seit ? 'seit ' + datumDe(p.seit) : (!km && p.zusatz) || '')].filter(Boolean).join(', ');
-    liste.append(el('button', {
+    const zeile = el('button', {
       type: 'button', 'aria-current': p.name === zustand.baustelle && p.bereich === zustand.bereich ? 'true' : null,
-      onclick: () => { zustand.bereich = p.bereich; zustand.baustelle = p.name; zustand.ordner = null; merkeZustand(); allesZeichnen(); sicht('ordner'); },
-    }, el('span', { class: 'name' }, p.name), unter ? el('span', { class: 'grau' }, unter) : null));
+      onclick: () => { zustand.bereich = p.bereich; zustand.baustelle = p.name; zustand.ordner = null; merkeZustand(); linksZu(true); allesZeichnen(); sicht('ordner'); },
+    }, el('span', { class: 'name' }, p.name), unter ? el('span', { class: 'grau' }, unter) : null);
+    if (buero) langDruck(zeile, () => mappeLoeschen(p)); // lange drücken: Mappe löschen (nur Büro)
+    liste.append(zeile);
   }
   if (!treffer.length) liste.append(el('p', { class: 'hinweis' }, f ? `Kein Treffer.` : `Keine ${W.viele} in diesem Bereich.`));
 }
@@ -500,14 +502,30 @@ async function ordnerZeichnen() {
     const hin = (ziel) => { zustand.ordner = ziel; baustelleZeichnen(); ordnerZeichnen(); };
     if (weg) dateien.append(el('a', { href: '#', onclick: (e) => { e.preventDefault(); hin(weg.split('/').slice(0, -1).join('/')); } },
       el('span', { class: 'bild' }, '←'), el('span', {}, 'Zurück'), el('span', { class: 'grau' }, '')));
+  }
+  gezeigt = { liste, unter: o.frei ? unter : [], pfad: o.art === 'ordner' ? ordnerPfad(aktOrdner()) : '', ordner: o };
+  if (auswahl && auswahl.pfad !== gezeigt.pfad) auswahl = null;
+  if (auswahl) auswahl.ids = new Set(gezeigt.unter.concat(liste).filter(d => auswahl.ids.has(d.id)).map(d => d.id));
+  const haken = (d, zeile) => { // Auswählen: Antippen hakt an oder ab
+    if (auswahl.ids.has(d.id)) auswahl.ids.delete(d.id); else auswahl.ids.add(d.id);
+    zeile.classList.toggle('gewaehlt', auswahl.ids.has(d.id));
+    aktionenZeichnen(o);
+  };
+  const lang = (d, zeile) => { // lange drücken: Auswahl beginnt mit diesem Eintrag
+    if (o.art !== 'ordner') return;
+    if (!auswahl) { auswahl = { pfad: gezeigt.pfad, ids: new Set([d.id]) }; ordnerZeichnen(); } else if (!auswahl.ids.has(d.id)) haken(d, zeile);
+  };
+  if (o.frei) {
+    const weg = aktOrdner();
+    const hin = (ziel) => { zustand.ordner = ziel; baustelleZeichnen(); ordnerZeichnen(); };
     for (const d of unter) {
-      dateien.append(el('a', { href: '#', onclick: (e) => { e.preventDefault(); hin(weg ? weg + '/' + d.name : d.name); } },
-        el('span', { class: 'bild' }, 'ORDN'), el('span', {}, d.name), el('span', { class: 'grau' }, 'Ordner')));
+      const zeile = el('a', { href: '#', class: auswahl?.ids.has(d.id) ? 'gewaehlt' : '' },
+        el('span', { class: 'bild' }, 'ORDN'), el('span', {}, d.name), el('span', { class: 'grau' }, 'Ordner'));
+      zeile.addEventListener('click', (e) => { e.preventDefault(); if (auswahl) haken(d, zeile); else hin(weg ? weg + '/' + d.name : d.name); });
+      langDruck(zeile, () => lang(d, zeile));
+      dateien.append(zeile);
     }
   }
-  gezeigt = { liste, pfad: o.art === 'ordner' ? ordnerPfad(aktOrdner()) : '', ordner: o };
-  if (auswahl && auswahl.pfad !== gezeigt.pfad) auswahl = null;
-  if (auswahl) auswahl.ids = new Set(liste.filter(d => auswahl.ids.has(d.id)).map(d => d.id));
   for (const d of liste) {
     const endung = (d.name.split('.').pop() || '').toUpperCase().slice(0, 4);
     const bild = d.bild
@@ -516,22 +534,37 @@ async function ordnerZeichnen() {
     const zeile = el('a', { href: d.url, target: '_blank', rel: 'noopener', class: auswahl?.ids.has(d.id) ? 'gewaehlt' : '' },
       bild, el('span', {}, d.name), el('span', { class: 'grau' }, datumDe(d.geaendert)));
     zeile.addEventListener('click', (e) => {
-      if (auswahl) { // Auswählen: Antippen hakt an oder ab
+      if (auswahl) {
         e.preventDefault();
-        if (auswahl.ids.has(d.id)) auswahl.ids.delete(d.id); else auswahl.ids.add(d.id);
-        zeile.classList.toggle('gewaehlt', auswahl.ids.has(d.id));
-        aktionenZeichnen(o);
+        haken(d, zeile);
       } else if (istBild(d)) { // Bilder im eigenen Betrachter: an den Bildschirm angepasst, mit Zoom
         e.preventDefault();
         bildZeigen(d);
       }
     });
+    langDruck(zeile, () => lang(d, zeile));
     dateien.append(zeile);
   }
   aktionenZeichnen(o);
 }
 
-let gezeigt = { liste: [], pfad: '', ordner: null }; // was die Dateiliste gerade zeigt
+/** Langes Drücken (0,5 s ohne Wischen). Der Klick danach und das Kontextmenü des Browsers entfallen. */
+function langDruck(zeile, fn) {
+  let uhr = 0, ort = null, lief = false;
+  const aus = () => { clearTimeout(uhr); uhr = 0; };
+  zeile.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    lief = false; ort = { x: e.clientX, y: e.clientY };
+    aus();
+    uhr = setTimeout(() => { uhr = 0; lief = true; navigator.vibrate?.(15); fn(); }, 500);
+  });
+  zeile.addEventListener('pointermove', (e) => { if (uhr && ort && Math.hypot(e.clientX - ort.x, e.clientY - ort.y) > 10) aus(); });
+  for (const art of ['pointerup', 'pointercancel', 'pointerleave']) zeile.addEventListener(art, aus);
+  zeile.addEventListener('click', (e) => { if (lief) { lief = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  zeile.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+let gezeigt = { liste: [], unter: [], pfad: '', ordner: null }; // was die Dateiliste gerade zeigt
 let auswahl = null;                                  // {pfad, ids} solange "Auswählen" läuft
 const istBild = (d) => !!d.bild && /\.(jpe?g|png|gif|webp|heic|bmp)$/i.test(d.name);
 
@@ -554,7 +587,7 @@ function aktionenZeichnen(o) {
     const n = auswahl.ids.size;
     feld.append(el('span', { class: 'zahl' }, `${n} ausgewählt`));
     knopf('Löschen', auswahlLoeschen, false, 'rot').disabled = !n;
-    if (!o.frei) knopf('Verschieben', verschiebenDialog).disabled = !n;
+    knopf('Verschieben', verschiebenDialog).disabled = !n;
     knopf('Alle', () => { for (const d of gezeigt.liste) auswahl.ids.add(d.id); ordnerZeichnen(); });
     knopf('Fertig', () => { auswahl = null; ordnerZeichnen(); }, true);
     return;
@@ -565,18 +598,48 @@ function aktionenZeichnen(o) {
   if (a.includes('galerie')) knopf('Aus Galerie', () => $('wahlGalerie').click());
   if (a.includes('notiz')) knopf('Neue Notiz', notizDialog, true);
   if (a.includes('datei')) knopf('Datei hinzufügen', () => $('wahlDatei').click(), a.length === 1);
-  if (o.art === 'ordner' && gezeigt.ordner === o && gezeigt.liste.length) {
+  if (o.frei && buero) knopf('Neuer Ordner', () => mappeDialog(true));
+  if (o.art === 'ordner' && gezeigt.ordner === o && (gezeigt.liste.length || gezeigt.unter.length)) {
     knopf('Auswählen', () => { auswahl = { pfad: gezeigt.pfad, ids: new Set() }; ordnerZeichnen(); });
   }
 }
 
 // ---------- Auswählen: Löschen und Verschieben ----------
-const gewaehlte = () => gezeigt.liste.filter(d => auswahl?.ids.has(d.id));
+const gewaehlte = () => gezeigt.unter.concat(gezeigt.liste).filter(d => auswahl?.ids.has(d.id));
+const wasText = (liste) => {
+  const o = liste.filter(d => d.ordner).length, f = liste.length - o;
+  if (liste.length === 1) return `${o ? 'Ordner ' : ''}"${liste[0].name}"`;
+  return [o ? `${o} Ordner` : '', f ? `${f} ${f === 1 ? 'Datei' : 'Dateien'}` : ''].filter(Boolean).join(' und ');
+};
+/** Nach Änderungen an Ordnern: Kacheln der Mappe neu lesen */
+const ordnerNeu = () => { delete freiOrdner[ordnerPfad('')]; baustelleZeichnen(); };
+
+/** Büro: ganze Mappe aus der Liste löschen (lange drücken). Sie liegt danach im Papierkorb von SharePoint. */
+async function mappeLoeschen(p) {
+  const pfad = mappePfad(p.bereich, p.name);
+  let id, n = 0;
+  try { id = await sp.ordnerSichern(pfad); n = await sp.anzahl(id); }
+  catch (e) { melden(sp.gesperrt(e) ? 'Kein Zugriff auf diese Mappe.' : `Fehler: ${e.message}`, 7000); return; }
+  if (!confirm(`${W.mappe} "${p.name}" mit ${n} ${n === 1 ? 'Eintrag' : 'Einträgen'} löschen?\nSie liegt danach 93 Tage im Papierkorb von SharePoint und lässt sich dort zurückholen.`)) return;
+  try {
+    await sp.loeschen(id);
+    if (zustand.bereich === p.bereich && zustand.baustelle === p.name) { zustand.baustelle = null; zustand.ordner = null; merkeZustand(); }
+    const b = bereiche.find(x => x.name === p.bereich);
+    if (b) b.baustellen = b.baustellen.filter(x => x.name !== p.name);
+    try { localStorage.setItem(`${SCHL}-liste`, JSON.stringify({ bereiche, buero })); } catch { /* Speicher voll */ }
+    allesZeichnen();
+    melden(`"${p.name}" gelöscht.`);
+  } catch (e) {
+    melden(sp.gesperrt(e) ? 'Kein Recht zum Löschen.' : `Löschen fehlgeschlagen: ${e.message}`, 7000);
+  }
+}
 
 async function auswahlLoeschen() {
   const liste = gewaehlte();
   if (!liste.length) return;
-  const was = liste.length === 1 ? `"${liste[0].name}"` : `${liste.length} Dateien`;
+  let innen = 0;
+  try { for (const d of liste.filter(x => x.ordner)) innen += await sp.anzahl(d.id); } catch { /* Zahl bleibt offen */ }
+  const was = wasText(liste) + (innen ? ` samt ${innen} ${innen === 1 ? 'Eintrag' : 'Einträgen'} darin` : '');
   if (!confirm(`${was} löschen?\nGelöschtes liegt 93 Tage im Papierkorb von SharePoint und lässt sich dort zurückholen.`)) return;
   let fertig = 0;
   try {
@@ -586,6 +649,7 @@ async function auswahlLoeschen() {
     melden(sp.gesperrt(e) ? 'Kein Recht zum Löschen in diesem Ordner.' : `Löschen fehlgeschlagen nach ${fertig}: ${e.message}`, 7000);
   }
   auswahl = null;
+  if (liste.some(d => d.ordner)) ordnerNeu();
   ordnerZeichnen();
 }
 
@@ -593,12 +657,28 @@ let verschZiele = [];
 function verschiebenDialog() {
   const n = gewaehlte().length;
   if (!n) return;
-  $('verschText').textContent = `${n} ${n === 1 ? 'Datei' : 'Dateien'} aus ${zustand.baustelle} in den Ordner "${gezeigt.ordner.name}" von:`;
-  verschZiele = bereiche.filter(b => !(CONFIG.freieBereiche || []).includes(b.name))
-    .flatMap(b => b.baustellen.filter(p => !(b.name === zustand.bereich && p.name === zustand.baustelle)).map(p => ({ bereich: b.name, name: p.name })));
   const wahl = $('verschZiel');
-  wahl.replaceChildren(el('option', { value: '' }, `${W.eins} wählen …`));
-  verschZiele.forEach((z, i) => wahl.append(el('option', { value: String(i) }, `${z.name} (${z.bereich})`)));
+  if (gezeigt.ordner.frei) {
+    // Freier Bereich: eine Ebene höher, in einen Ordner daneben, in einen Ordner der Mappe oder in eine andere Mappe
+    const weg = aktOrdner(), mappe = ordnerPfad(''), hier = gezeigt.pfad, gew = new Set(gewaehlte().map(d => d.name));
+    const ziele = [];
+    if (weg) ziele.push({ text: `Eine Ebene höher (${weg.split('/').slice(-2, -1)[0] || zustand.baustelle})`, pfad: hier.split('/').slice(0, -1).join('/') });
+    for (const d of gezeigt.unter) if (!gew.has(d.name)) ziele.push({ text: `Ordner ${d.name}`, pfad: `${hier}/${d.name}` });
+    for (const n2 of freiOrdner[mappe] || []) ziele.push({ text: `${zustand.baustelle} / ${n2}`, pfad: `${mappe}/${n2}` });
+    for (const p of aktBereich()?.baustellen || []) if (p.name !== zustand.baustelle) ziele.push({ text: `${W.mappe} ${p.name}`, pfad: mappePfad(zustand.bereich, p.name) });
+    const selbst = gewaehlte().filter(d => d.ordner).map(d => `${hier}/${d.name}`);
+    const gesehen = new Set([hier]);
+    verschZiele = ziele.filter(z => !gesehen.has(z.pfad) && gesehen.add(z.pfad) && !selbst.some(s => z.pfad === s || z.pfad.startsWith(s + '/')));
+    $('verschText').textContent = `${wasText(gewaehlte())} verschieben nach:`;
+    wahl.replaceChildren(el('option', { value: '' }, 'Ziel wählen …'));
+    verschZiele.forEach((z, i) => wahl.append(el('option', { value: String(i) }, z.text)));
+  } else {
+    $('verschText').textContent = `${n} ${n === 1 ? 'Datei' : 'Dateien'} aus ${zustand.baustelle} in den Ordner "${gezeigt.ordner.name}" von:`;
+    verschZiele = bereiche.filter(b => !(CONFIG.freieBereiche || []).includes(b.name))
+      .flatMap(b => b.baustellen.filter(p => !(b.name === zustand.bereich && p.name === zustand.baustelle)).map(p => ({ bereich: b.name, name: p.name })));
+    wahl.replaceChildren(el('option', { value: '' }, `${W.eins} wählen …`));
+    verschZiele.forEach((z, i) => wahl.append(el('option', { value: String(i) }, `${z.name} (${z.bereich})`)));
+  }
   $('verschFehler').hidden = true;
   $('dlgVerschieben').showModal();
 }
@@ -606,8 +686,10 @@ $('verschAbbrechen').onclick = () => $('dlgVerschieben').close();
 $('verschOk').onclick = async () => {
   const z = verschZiele[Number($('verschZiel').value)];
   if ($('verschZiel').value === '' || !z) { $('verschFehler').textContent = 'Bitte ein Ziel wählen.'; $('verschFehler').hidden = false; return; }
-  const ziel = `${mappePfad(z.bereich, z.name)}/${gezeigt.ordner.name}`;
-  const alt = `Foto ${sauber(zustand.baustelle).slice(0, 60)} `, neu = `Foto ${sauber(z.name).slice(0, 60)} `;
+  const freiZiel = !!z.pfad;
+  const ziel = freiZiel ? z.pfad : `${mappePfad(z.bereich, z.name)}/${gezeigt.ordner.name}`;
+  const alt = `Foto ${sauber(zustand.baustelle).slice(0, 60)} `, neu = freiZiel ? alt : `Foto ${sauber(z.name).slice(0, 60)} `;
+  const mitOrdner = gewaehlte().some(d => d.ordner);
   $('verschOk').disabled = true;
   let fertig = 0;
   try {
@@ -618,8 +700,9 @@ $('verschOk').onclick = async () => {
       fertig++;
     }
     $('dlgVerschieben').close();
-    melden(`${fertig} nach ${z.name} verschoben.`);
+    melden(`${fertig} verschoben${freiZiel ? '' : ' nach ' + z.name}.`);
     auswahl = null;
+    if (mitOrdner || freiZiel) ordnerNeu();
     ordnerZeichnen();
   } catch (e) {
     $('verschFehler').textContent = sp.gesperrt(e) ? 'Kein Schreibrecht im Ziel.' : `Verschieben fehlgeschlagen nach ${fertig}: ${e.message}`;
@@ -642,11 +725,19 @@ async function schauLaden() {
   $('bildOriginal').href = d.url;
   $('bildVor').hidden = schau.i === 0;
   $('bildNach').hidden = schau.i === schau.liste.length - 1;
-  $('bildBild').src = d.bild; // sofort die Miniatur, dann die große Fassung
+  $('bildBild').src = d.bild; // sofort die Miniatur (bildschirmfüllend), dann das Original in voller Qualität
+  const zeigen = (adresse) => new Promise((gut, schlecht) => {
+    if (!adresse) { schlecht(new Error('leer')); return; }
+    const probe = new Image();
+    probe.onload = () => { if (schau.liste[schau.i] === d && $('dlgBild').open) $('bildBild').src = adresse; gut(); };
+    probe.onerror = () => schlecht(new Error('nicht darstellbar'));
+    probe.src = adresse;
+  });
   try {
-    const gross = await sp.bildGross(d.id);
-    if (gross && schau.liste[schau.i] === d) $('bildBild').src = gross;
-  } catch { /* Miniatur bleibt stehen */ }
+    await zeigen(await sp.bildOriginal(d.id));
+  } catch { // z. B. HEIC oder kein Netz: große Vorschau von SharePoint
+    try { await zeigen(await sp.bildGross(d.id)); } catch { /* Miniatur bleibt stehen */ }
+  }
 }
 function bildZeigen(d) {
   schau.liste = gezeigt.liste.filter(istBild);
@@ -719,25 +810,51 @@ function strukturFuer(bereich) {
   return CONFIG.ordner.filter(x => x.art !== 'belege').map(x => x.name);
 }
 const mappeErlaubt = () => buero && !!zustand.bereich && !zustand.filter && !(GUT && zustand.bereich === CONFIG.abgeschlossen);
-function mappeDialog() {
+function mappeDialog(ordner) {
   const struktur = strukturFuer(zustand.bereich);
-  $('mappeTitel').textContent = GUT ? 'Neuer Fall' : 'Neue Mappe';
-  $('mappeZiel').textContent = `in ${zustand.bereich}${GUT ? ', ' + new Date().getFullYear() : ''}`;
+  // In einem freien Bereich mit offener Mappe: Ordner genau dort anlegen, wo man steht
+  const hier = frei() && zustand.baustelle && !zustand.filter ? [zustand.baustelle].concat(aktOrdner() ? aktOrdner().split('/') : []).join(' / ') : '';
+  const nurOrdner = ordner === true || !mappeErlaubt();
+  $('mappeOrdnerZeile').hidden = !hier;
+  $('mappeOrdnerText').textContent = `Ordner in ${hier}`;
+  $('mappeVoll').closest('label').hidden = !!hier && nurOrdner;
+  $('mappeLeer').closest('label').hidden = !!hier && nurOrdner;
+  $('mappeLeerText').textContent = `${GUT ? 'Leerer Fall' : 'Leere Mappe'}${hier ? ' in ' + zustand.bereich : ''}`;
+  $('mappeTitel').textContent = hier ? 'Neu' : (GUT ? 'Neuer Fall' : 'Neue Mappe');
+  $('mappeZiel').textContent = hier ? '' : `in ${zustand.bereich}${GUT ? ', ' + new Date().getFullYear() : ''}`;
   $('mappeName').value = '';
   $('mappeVoll').disabled = !struktur.length;
   $('mappeVoll').checked = !!struktur.length;
   $('mappeLeer').checked = !struktur.length;
   $('mappeVollText').textContent = struktur.length
     ? `Mit kompletter Ordnerstruktur (${struktur.length} Ordner)` : 'Mit Ordnerstruktur (in diesem Bereich gibt es keine feste)';
+  if (hier) $('mappeOrdner').checked = true;
   $('mappeFehler').hidden = true;
   $('dlgMappe').showModal();
 }
-$('btnMappe').onclick = mappeDialog;
+$('btnMappe').onclick = () => mappeDialog();
 $('mappeAbbrechen').onclick = () => $('dlgMappe').close();
 $('mappeOk').onclick = async () => {
   const fehler = (t) => { $('mappeFehler').textContent = t; $('mappeFehler').hidden = false; };
   const bereich = zustand.bereich, name = sauber($('mappeName').value);
   if (!name) { fehler('Bitte einen Namen eingeben.'); return; }
+  if (!$('mappeOrdnerZeile').hidden && $('mappeOrdner').checked) { // Ordner an der aktuellen Stelle
+    const ziel = ordnerPfad(aktOrdner());
+    $('mappeOk').disabled = true;
+    try {
+      if ((await sp.inhalt(ziel)).some(d => d.name.toLowerCase() === name.toLowerCase())) { fehler(`"${name}" gibt es hier schon.`); return; }
+      await sp.ordnerSichern(`${ziel}/${name}`);
+      $('dlgMappe').close();
+      ordnerNeu();
+      ordnerZeichnen();
+      melden(`Ordner "${name}" angelegt.`);
+    } catch (e) {
+      fehler(sp.gesperrt(e) ? 'Kein Schreibrecht in diesem Ordner.' : (navigator.onLine ? `Anlegen fehlgeschlagen: ${e.message}` : 'Kein Netz. Bitte später noch einmal.'));
+    } finally {
+      $('mappeOk').disabled = false;
+    }
+    return;
+  }
   if (bereiche.some(b => b.baustellen.some(p => sauber(p.name).toLowerCase() === name.toLowerCase() && (b.name === bereich || !GUT)))) {
     fehler(`"${name}" gibt es schon. Bitte einen anderen Namen wählen.`); return;
   }
@@ -755,6 +872,7 @@ $('mappeOk').onclick = async () => {
     try { localStorage.setItem(`${SCHL}-liste`, JSON.stringify({ bereiche, buero })); } catch { /* Speicher voll */ }
     const neu = bereiche.find(b => b.name === bereich)?.baustellen.find(p => sauber(p.name) === name || p.pfad === pfad);
     zustand.bereich = bereich; zustand.baustelle = neu ? neu.name : null; zustand.ordner = null; merkeZustand();
+    if (neu) linksZu(true);
     $('dlgMappe').close();
     allesZeichnen();
     if (neu) sicht('ordner');
@@ -765,6 +883,11 @@ $('mappeOk').onclick = async () => {
     $('mappeOk').disabled = false;
   }
 };
+
+// Bereichsspalte links: klappt zu, sobald eine Mappe offen ist; ein Tipp auf den Streifen holt sie zurück
+function linksZu(zu) { document.body.dataset.links = zu ? 'zu' : 'auf'; }
+$('btnLinks').onclick = (e) => { e.stopPropagation(); linksZu(document.body.dataset.links !== 'zu'); };
+document.querySelector('.bereiche').addEventListener('click', () => { if (document.body.dataset.links === 'zu') linksZu(false); });
 
 function allesZeichnen() {
   bereicheZeichnen();
@@ -1120,6 +1243,7 @@ async function start() {
     if (b) { zustand.bereich = b.name; if (b.baustellen.some(p => p.name === alt.baustelle)) zustand.baustelle = alt.baustelle; }
   } catch { /* alter Stand unlesbar */ }
   if (!zustand.bereich && bereiche.length) zustand.bereich = bereiche[0].name;
+  linksZu(!!zustand.baustelle);
   allesZeichnen();
   sicht(zustand.baustelle ? 'ordner' : zustand.bereich ? 'baustellen' : 'bereiche');
   await wartenZeigen();
