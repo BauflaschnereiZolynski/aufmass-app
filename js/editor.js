@@ -370,7 +370,7 @@ export class Editor {
       const st = STAERKEN[this.staerke];
       if (this.werkzeug === 'korrektur') {
         const endp = this.elemente.flatMap(endpunkteVon);
-        const form = formErkennen(a.punkte.map(q => [q[0], q[1]]), endp, this.view.s);
+        const form = formErkennen(a.punkte.map(q => [q[0], q[1]]), endp, this.view.s, this.raster ? RASTER : 0);
         this._hinzu({ ...form, farbe: this.farbe, breite: st });
       } else {
         const pts = a.punkte.length === 1 ? [a.punkte[0], [a.punkte[0][0] + 0.1, a.punkte[0][1], a.punkte[0][2]]] : a.punkte;
