@@ -329,6 +329,26 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(r.kb < 400, `PDF ist ${r.kb} KB groß`);
   });
 
+  await test('Z-Beschriftung weicht anderer Zeichnung aus', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 600], [600, 600]], farbe: '#111111', breite: 8 }]);
+      e.schenkelMassSetzen(e.elemente[0], 0, 15); e.schenkelMassSetzen(e.elemente[0], 1, 35);
+      e.zeichnen();
+      const frei = { ...e._zLabels[0] };
+      const b = e.elemente[0].punkte;
+      const maxX = Math.max(...b.map(q => q[0])), minY = Math.min(...b.map(q => q[1]));
+      e.elemente.push({ typ: 'kreis', cx: maxX + 250, cy: minY + 20, r: 120, farbe: '#111111', breite: 8 });
+      e.zeichnen();
+      const l = e._zLabels[0], k = e.elemente[1];
+      const ueberdeckt = l.maxX >= k.cx - k.r && l.minX <= k.cx + k.r && l.maxY >= k.cy - k.r && l.minY <= k.cy + k.r;
+      return { rechtsOben: Math.abs(frei.minX - (maxX + 40)) < 1 && Math.abs(frei.minY - (minY - 10)) < 1, ueberdeckt };
+    });
+    wahr(r.rechtsOben, 'ohne Hindernis steht Z nicht mehr rechts oben');
+    wahr(!r.ueberdeckt, 'Z liegt über dem Kreis');
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();

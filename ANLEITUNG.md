@@ -109,3 +109,5 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - **Radierer:** Tippen löscht wie bisher das ganze Element. Reiben über einen Freihandstrich radiert nur die berührte Stelle, der Rest bleibt stehen. Geschriebene Zahlen, bemaßte Teile und Formen (Linien, Kreise, Kantteile) werden weiter ganz gelöscht.
 - **Gedrehte Maße:** Neben einem steilen Schenkel liest die App auch Zahlen, die um 90° gedreht geschrieben sind, von unten nach oben wie in Bauzeichnungen, notfalls auch von oben nach unten.
 - **Unterordner einer Baustelle:** Ist der gewählte Ordner ein nummerierter Unterordner wie "04 Aufmaß", nimmt die App für Blattkopf und Dateiname den Namen der Baustelle darüber.
+- Z-Beschriftung (10.12.2026): "Pos. … Z = …" steht rechts oben am Teil. Liegt dort schon Zeichnung oder eine andere Beschriftung, sucht die App selbst einen freien Platz: rechts unten, darunter, darüber oder links.
+- Fußzeile (10.12.2026): Ohne gewählten Ordner bleibt kein leerer Abschnitt mehr stehen.

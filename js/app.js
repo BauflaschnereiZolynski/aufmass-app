@@ -722,7 +722,7 @@ async function dateienErzeugen() {
   kopfAutomatisch();
   await editor.bilderBereit(); // sonst fehlen frisch eingefügte Fotos im Export
   const mitRaster = $('spRaster').checked;
-  const fuss = `${bezeichnung()}  |  ${ordner?.pfad || ''}  |  ${new Date().toLocaleString('de-DE')}  |  Zolynski Bauflaschnerei GmbH`;
+  const fuss = [bezeichnung(), ordner?.pfad, new Date().toLocaleString('de-DE'), 'Zolynski Bauflaschnerei GmbH'].filter(Boolean).join('  |  ');
   const opt = { raster: mitRaster, fusszeile: fuss, kantliste: $('spKantliste').checked && editor.kantliste().length > 0 };
   const seiten = editor.exportSeiten(3508, opt);
   const dateien = [];

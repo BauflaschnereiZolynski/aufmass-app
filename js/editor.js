@@ -912,6 +912,32 @@ export class Editor {
     }
   }
 
+  // Freien Platz für die Z-Beschriftung suchen: rechts oben am Teil, sonst rechts unten, darunter,
+  // darüber, links. Frei heißt: auf dem Blatt, nicht über anderer Zeichnung und nicht über einer
+  // schon gesetzten Beschriftung. Passt nichts, bleibt es bei rechts oben.
+  _zPlatz(el, r, tw, th) {
+    const seite = Math.max(0, Math.floor(r.minY / SEITE));
+    const oben = seite * SEITE + KOPF_HOEHE + 10, unten = seite * SEITE + BLATT_HOEHE - 70;
+    const plaetze = [
+      [r.maxX + 50, r.minY], [r.maxX + 50, r.maxY - th], [r.minX, r.maxY + 40], [r.minX, r.minY - th - 40], [r.minX - tw - 50, r.minY],
+      [r.maxX + 50, (r.minY + r.maxY) / 2 - th / 2], [r.minX - tw - 50, r.maxY - th],
+    ];
+    const eigene = new Set(Object.values(el.masseHand || {}).flat());
+    const andere = [];
+    for (const x of this.elemente) {
+      if (x === el || (x.sid && eigene.has(x.sid))) continue; // die eigenen geschriebenen Maße stehen ohnehin am Teil
+      const q = this._rahmen(x);
+      if (q.maxY >= r.minY - 400 && q.minY <= r.maxY + 400) andere.push(q);
+    }
+    const frei = ([x, y]) => {
+      if (x < 20 || x + tw > BLATT_BREITE - 20 || y < oben || y + th > unten) return false;
+      const m = 12;
+      const trifft = (q) => q.maxX + m >= x && q.minX - m <= x + tw && q.maxY + m >= y && q.minY - m <= y + th;
+      return !andere.some(trifft) && !this._zLabels.some(trifft);
+    };
+    return plaetze.find(frei) || plaetze[0];
+  }
+
   // Eingetippte Maße an den Schenkeln und Z neben dem Bauteil
   _zuschnittZeichnen(ctx) {
     this._zLabels = [];
@@ -947,9 +973,10 @@ export class Editor {
       ctx.textBaseline = 'top';
       const text = (pos.has(el) ? `Pos. ${pos.get(el)}   ` : '') + (z.fehlend ? `Z = ? (${z.fehlend} ${z.fehlend === 1 ? 'Maß fehlt' : 'Maße fehlen'})` : `Z = ${zahlText(z.summe)} cm`);
       if (z.fehlend) ctx.fillStyle = '#8a8f98';
-      ctx.fillText(text, r.maxX + 50, r.minY);
       const tw = ctx.measureText(text).width;
-      (this._zLabels ||= []).push({ minX: r.maxX + 40, maxX: r.maxX + 60 + tw, minY: r.minY - 10, maxY: r.minY + gr + 16, el });
+      const [zx, zy] = this._zPlatz(el, r, tw, gr + 6);
+      ctx.fillText(text, zx, zy);
+      (this._zLabels ||= []).push({ minX: zx - 10, maxX: zx + 10 + tw, minY: zy - 10, maxY: zy + gr + 16, el });
       ctx.restore();
     }
   }
