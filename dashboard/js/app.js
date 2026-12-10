@@ -291,7 +291,7 @@ function baustelleZeichnen() {
     const namen = freiOrdner[mappe];
     if (!namen) {
       kacheln.append(el('p', { class: 'grau' }, 'Lade Ordner …'));
-      sp.inhalt(mappe).then(l => { freiOrdner[mappe] = l.filter(d => d.ordner).map(d => d.name).sort((a, b) => a.localeCompare(b, 'de')); })
+      sp.inhalt(mappe).then(async l => { const z = await zeichnungenVon(mappe, l); freiOrdner[mappe] = l.filter(d => d.ordner && !(z.versteckt && d.name === ZEICHNUNGEN)).map(d => d.name).sort((a, b) => a.localeCompare(b, 'de')); })
         .catch(() => { freiOrdner[mappe] = []; })
         .then(() => { if (frei() && ordnerPfad('') === mappe) baustelleZeichnen(); });
     } else {
@@ -434,6 +434,24 @@ async function aktDatenLaden() {
 
 let ordnerLauf = 0; // nur die jüngste Anfrage darf die Dateiliste füllen
 
+// ---------- Unterordner "Zeichnungen" der Aufmaß-App: bearbeitbare Dateien, im Dashboard unsichtbar ----------
+const ZEICHNUNGEN = 'Zeichnungen';
+const ZEICHNUNG_ENDE = /\.aufmass$/i;
+/**
+ * Liest den Unterordner "Zeichnungen" eines Ordners. versteckt = true, wenn er nur Dateien der Aufmaß-App
+ * enthält (ein gleichnamiger Ordner mit anderem Inhalt bleibt sichtbar). map: Name ohne Endung -> Datei.
+ */
+async function zeichnungenVon(pfad, alles) {
+  const leer = { versteckt: false, map: new Map() };
+  if (!alles.some(d => d.ordner && d.name === ZEICHNUNGEN)) return leer;
+  try {
+    const innen = await sp.inhalt(`${pfad}/${ZEICHNUNGEN}`);
+    if (innen.some(d => d.ordner || !ZEICHNUNG_ENDE.test(d.name))) return leer;
+    return { versteckt: true, map: new Map(innen.map(d => [d.name.replace(ZEICHNUNG_ENDE, ''), d])) };
+  } catch { return leer; }
+}
+const zeichnungZu = (d) => (d.ordner ? null : gezeigt.zeichnungen?.get(d.name.replace(/\.pdf$/i, '')) || null);
+
 async function ordnerZeichnen() {
   const o = ordnerDef();
   if (!o || !hatOrdner()) { $('ordnerFeld').hidden = true; return; }
@@ -447,18 +465,22 @@ async function ordnerZeichnen() {
   dateien.replaceChildren(el('p', { class: 'grau' }, 'Lade …'));
   aktionenZeichnen(o);
 
-  let liste = [], unter = [];
+  let liste = [], unter = [], zeichnungen = new Map();
   try {
     if (o.frei) {
       const weg = aktOrdner();
       $('ordnerPfad').textContent = ordnerPfad(weg);
       const alles = await sp.inhalt(ordnerPfad(weg));
-      unter = alles.filter(d => d.ordner).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+      const z = await zeichnungenVon(ordnerPfad(weg), alles);
+      zeichnungen = z.map;
+      unter = alles.filter(d => d.ordner && !(z.versteckt && d.name === ZEICHNUNGEN)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
       liste = alles.filter(d => !d.ordner && !(weg === '' && d.name === DATEI));
       if (!liste.length && !unter.length) { hinweis.textContent = 'Dieser Ordner ist leer.'; hinweis.hidden = false; }
     } else if (o.art === 'ordner') {
       $('ordnerPfad').textContent = ordnerPfad(o.name);
-      liste = (await sp.inhalt(ordnerPfad(o.name))).filter(d => !d.ordner);
+      const alles = await sp.inhalt(ordnerPfad(o.name));
+      zeichnungen = (await zeichnungenVon(ordnerPfad(o.name), alles)).map;
+      liste = alles.filter(d => !d.ordner);
       if (!liste.length) { hinweis.textContent = 'Noch leer. Der Ordner entsteht in SharePoint, sobald du hier etwas speicherst.'; hinweis.hidden = false; }
     } else {
       // Erst die Datendatei (Projekt-Nr.), damit nur einmal gesucht wird
@@ -503,7 +525,7 @@ async function ordnerZeichnen() {
     if (weg) dateien.append(el('a', { href: '#', onclick: (e) => { e.preventDefault(); hin(weg.split('/').slice(0, -1).join('/')); } },
       el('span', { class: 'bild' }, '←'), el('span', {}, 'Zurück'), el('span', { class: 'grau' }, '')));
   }
-  gezeigt = { liste, unter: o.frei ? unter : [], pfad: o.art === 'ordner' ? ordnerPfad(aktOrdner()) : '', ordner: o };
+  gezeigt = { liste, unter: o.frei ? unter : [], zeichnungen, pfad: o.art === 'ordner' ? ordnerPfad(aktOrdner()) : '', ordner: o };
   if (auswahl && auswahl.pfad !== gezeigt.pfad) auswahl = null;
   if (auswahl) auswahl.ids = new Set(gezeigt.unter.concat(liste).filter(d => auswahl.ids.has(d.id)).map(d => d.id));
   const haken = (d, zeile) => { // Auswählen: Antippen hakt an oder ab
@@ -542,6 +564,9 @@ async function ordnerZeichnen() {
         bildZeigen(d);
       }
     });
+    if (!GUT && !auswahl && zeichnungZu(d)) { // Zeichnung der Aufmaß-App: direkt weiterzeichnen
+      zeile.append(el('button', { type: 'button', class: 'weiter', onclick: (e) => { e.preventDefault(); e.stopPropagation(); aufmassOeffnen(d.name.replace(/\.pdf$/i, '')); } }, 'Weiterbearbeiten'));
+    }
     langDruck(zeile, () => lang(d, zeile));
     dateien.append(zeile);
   }
@@ -640,11 +665,14 @@ async function auswahlLoeschen() {
   if (!liste.length) return;
   let innen = 0;
   try { for (const d of liste.filter(x => x.ordner)) innen += await sp.anzahl(d.id); } catch { /* Zahl bleibt offen */ }
-  const was = wasText(liste) + (innen ? ` samt ${innen} ${innen === 1 ? 'Eintrag' : 'Einträgen'} darin` : '');
+  const mit = liste.map(zeichnungZu).filter(Boolean); // bearbeitbare Dateien zu gewählten Zeichnungs-PDFs
+  const was = wasText(liste) + (innen ? ` samt ${innen} ${innen === 1 ? 'Eintrag' : 'Einträgen'} darin` : '')
+    + (mit.length ? ` samt ${mit.length === 1 ? 'der bearbeitbaren Zeichnung' : 'den bearbeitbaren Zeichnungen'}` : '');
   if (!confirm(`${was} löschen?\nGelöschtes liegt 93 Tage im Papierkorb von SharePoint und lässt sich dort zurückholen.`)) return;
   let fertig = 0;
   try {
     for (const d of liste) { await sp.loeschen(d.id); fertig++; }
+    for (const z of mit) { try { await sp.loeschen(z.id); } catch { /* Rest bleibt im Unterordner liegen */ } }
     melden(`${fertig} gelöscht.`);
   } catch (e) {
     melden(sp.gesperrt(e) ? 'Kein Recht zum Löschen in diesem Ordner.' : `Löschen fehlgeschlagen nach ${fertig}: ${e.message}`, 7000);
@@ -697,8 +725,10 @@ $('verschOk').onclick = async () => {
     for (const d of gewaehlte()) {
       // Fotos tragen den Namen der Baustelle: mit umbenennen
       const name = d.name.startsWith(alt) ? neu + d.name.slice(alt.length) : d.name;
+      const z = zeichnungZu(d);
       await sp.verschieben(d.id, ziel, (n) => nameMitZaehler(name, n));
       fertig++;
+      if (z) { try { await sp.verschieben(z.id, `${ziel}/${ZEICHNUNGEN}`, (n) => nameMitZaehler(z.name, n)); } catch { /* bearbeitbare Datei bleibt am alten Ort */ } }
     }
     $('dlgVerschieben').close();
     melden(`${fertig} verschoben${freiZiel ? '' : ' nach ' + z.name}.`);
@@ -1052,7 +1082,7 @@ $('dlgNotiz').addEventListener('close', () => {
   dateienSpeichern([blob], () => `Notiz ${zustand.baustelle} ${uhrzeit(d).slice(0, 4)} ${datumHeute(d)}.txt`);
 });
 
-async function aufmassOeffnen() {
+async function aufmassOeffnen(zeichnung) {
   const ziel = new URL(CONFIG.aufmassUrl, location.href);
   try {
     // Zeigt die Adresse auf das Dashboard selbst (Test am PC), gibt es dort keine Aufmaß-App
@@ -1067,6 +1097,7 @@ async function aufmassOeffnen() {
   ziel.searchParams.set('baustelle', zustand.baustelle);
   const nr = aktNr();
   if (nr) ziel.searchParams.set('projektNr', nr);
+  if (typeof zeichnung === 'string' && zeichnung) ziel.searchParams.set('zeichnung', zeichnung);
   location.href = ziel.href;
 }
 
