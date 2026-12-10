@@ -450,7 +450,8 @@ async function zeichnungenVon(pfad, alles) {
     return { versteckt: true, map: new Map(innen.map(d => [d.name.replace(ZEICHNUNG_ENDE, ''), d])) };
   } catch { return leer; }
 }
-const istZeichnung = (d) => !GUT && /\.pdf$/i.test(d.name) && !!zeichnungZu(d);
+const istPdf = (d) => !d.ordner && /\.pdf$/i.test(d.name);
+const istZeichnung = (d) => istPdf(d) && !!zeichnungZu(d);
 const zeichnungZu = (d) => (d.ordner ? null : gezeigt.zeichnungen?.get(d.name.replace(/\.pdf$/i, '')) || null);
 
 async function ordnerZeichnen() {
@@ -543,7 +544,8 @@ async function ordnerZeichnen() {
     const hin = (ziel) => { zustand.ordner = ziel; baustelleZeichnen(); ordnerZeichnen(); };
     for (const d of unter) {
       const zeile = el('a', { href: '#', class: auswahl?.ids.has(d.id) ? 'gewaehlt' : '' },
-        el('span', { class: 'bild' }, 'ORDN'), el('span', {}, d.name), el('span', { class: 'grau' }, 'Ordner'));
+        el('span', { class: 'bild ordnerbild' }, ordnerSymbol()), el('span', {}, d.name),
+        el('span', { class: 'grau' }, d.anzahl == null ? 'Ordner' : d.anzahl === 1 ? '1 Eintrag' : `${d.anzahl} Einträge`));
       zeile.addEventListener('click', (e) => { e.preventDefault(); if (auswahl) haken(d, zeile); else hin(weg ? weg + '/' + d.name : d.name); });
       langDruck(zeile, () => lang(d, zeile));
       dateien.append(zeile);
@@ -560,12 +562,12 @@ async function ordnerZeichnen() {
       if (auswahl) {
         e.preventDefault();
         haken(d, zeile);
-      } else if (istBild(d) || istZeichnung(d)) { // Bilder und Zeichnungs-PDFs im eigenen Betrachter: bildschirmfüllend, mit Zoom
+      } else if (istBild(d) || istPdf(d)) { // Bilder und PDFs im eigenen Betrachter: bildschirmfüllend, mit Zoom
         e.preventDefault();
         bildZeigen(d);
       }
     });
-    if (!GUT && !auswahl && zeichnungZu(d)) { // Zeichnung der Aufmaß-App: direkt weiterzeichnen
+    if (!auswahl && zeichnungZu(d)) { // Zeichnung der Aufmaß-App: direkt weiterzeichnen
       zeile.append(el('button', { type: 'button', class: 'weiter', onclick: (e) => { e.preventDefault(); e.stopPropagation(); aufmassOeffnen(d.name.replace(/\.pdf$/i, '')); } }, 'Weiterbearbeiten'));
     }
     langDruck(zeile, () => lang(d, zeile));
@@ -624,7 +626,7 @@ function aktionenZeichnen(o) {
   if (a.includes('galerie')) knopf('Aus Galerie', () => $('wahlGalerie').click());
   if (a.includes('notiz')) knopf('Neue Notiz', notizDialog, true);
   if (a.includes('datei')) knopf('Datei hinzufügen', () => $('wahlDatei').click(), a.length === 1);
-  if (o.frei && !GUT) knopf('Neue Zeichnung', aufmassOeffnen); // Aufmaß-App speichert in genau diesen Ordner
+  if (o.frei && (!GUT || zustand.ordner)) knopf(GUT ? 'Neue Skizze' : 'Neue Zeichnung', aufmassOeffnen); // Aufmaß-App speichert in genau diesen Ordner
   if (o.frei && buero) knopf('Neuer Ordner', () => mappeDialog(true));
   if (o.art === 'ordner' && gezeigt.ordner === o && (gezeigt.liste.length || gezeigt.unter.length)) {
     knopf('Auswählen', () => { auswahl = { pfad: gezeigt.pfad, ids: new Set() }; ordnerZeichnen(); });
@@ -746,20 +748,76 @@ $('verschOk').onclick = async () => {
 };
 
 // ---------- Bildbetrachter: an den Bildschirm angepasst, zwei Finger zoomen, wischen blättert ----------
-const schau = { liste: [], i: 0, s: 1, x: 0, y: 0, finger: new Map(), start: null };
+const schau = { liste: [], i: 0, s: 1, x: 0, y: 0, finger: new Map(), start: null, pdf: null };
 const schauSetzen = () => { $('bildBild').style.transform = `translate(${schau.x}px, ${schau.y}px) scale(${schau.s})`; };
+
+// PDF im Betrachter: pdf.js (Mozilla, liegt in lib/) zeichnet die Seite, das Ergebnis steht als Bild im Betrachter.
+// Beim Hineinzoomen wird feiner nachgezeichnet, damit Linien scharf bleiben.
+const PDF_MAX_PUNKTE = 16e6; // Obergrenze der Zeichenfläche (Speicher des Tablets)
+let pdfLeser = null;
+async function pdfLaden() {
+  if (!pdfLeser) {
+    pdfLeser = await import('../lib/pdf.min.mjs');
+    pdfLeser.GlobalWorkerOptions.workerSrc = new URL('../lib/pdf.worker.min.mjs', import.meta.url).href;
+  }
+  return pdfLeser;
+}
+function pdfSchliessen() {
+  const p = schau.pdf;
+  schau.pdf = null;
+  if (!p) return;
+  if (p.bild) URL.revokeObjectURL(p.bild);
+  try { p.doc?.destroy(); } catch { /* schon zu */ }
+}
+/** Aktuelle Seite so zeichnen, dass sie bei Zoom "zoom" noch scharf ist */
+async function pdfZeichnen(zoom = 1) {
+  const p = schau.pdf;
+  if (!p?.doc) return;
+  const seite = await p.doc.getPage(p.seite);
+  const roh = seite.getViewport({ scale: 1 });
+  const feld = $('bildFeld').getBoundingClientRect();
+  const passt = Math.min(feld.width / roh.width, feld.height / roh.height) || 1;
+  let scale = passt * zoom * (window.devicePixelRatio || 1);
+  scale = Math.min(scale, Math.sqrt(PDF_MAX_PUNKTE / (roh.width * roh.height)));
+  if (p.scale && p.gezeichnet === p.seite && scale <= p.scale * 1.15) return; // schon fein genug
+  const lauf = (p.lauf = (p.lauf || 0) + 1);
+  const vp = seite.getViewport({ scale });
+  const c = document.createElement('canvas');
+  c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  await seite.render({ canvasContext: ctx, viewport: vp }).promise;
+  const blob = await new Promise(ok => c.toBlob(ok, 'image/png'));
+  if (schau.pdf !== p || p.lauf !== lauf || !blob) return; // inzwischen weitergeblättert
+  const alt = p.bild;
+  p.bild = URL.createObjectURL(blob);
+  p.scale = scale; p.gezeichnet = p.seite;
+  $('bildBild').src = p.bild;
+  if (alt) setTimeout(() => URL.revokeObjectURL(alt), 1000);
+}
+let pdfNachUhr = 0;
+const pdfNachzeichnen = () => { // nach dem Zoomen, kurz verzögert
+  clearTimeout(pdfNachUhr);
+  if (schau.pdf?.doc) pdfNachUhr = setTimeout(() => pdfZeichnen(schau.s).catch(() => {}), 350);
+};
+const schauTitel = () => {
+  const d = schau.liste[schau.i], p = schau.pdf;
+  $('bildName').textContent = `${d.name} (${schau.i + 1} von ${schau.liste.length})${p?.seiten > 1 ? `, Seite ${p.seite} von ${p.seiten}` : ''}`;
+  $('bildVor').hidden = schau.i === 0 && !(p && p.seite > 1);
+  $('bildNach').hidden = schau.i === schau.liste.length - 1 && !(p && p.seite < p.seiten);
+};
+
 async function schauLaden() {
   const d = schau.liste[schau.i];
   if (!d) return;
+  pdfSchliessen();
   Object.assign(schau, { s: 1, x: 0, y: 0 });
   schauSetzen();
-  $('bildName').textContent = `${d.name} (${schau.i + 1} von ${schau.liste.length})`;
+  const pdf = istPdf(d);
   $('bildOriginal').href = d.url;
-  const pdf = istZeichnung(d); // Zeichnungs-PDF: Vorschaubild der ersten Seite, dazu Weiterbearbeiten
   $('bildOriginal').textContent = pdf ? 'PDF öffnen' : 'Original';
-  $('bildWeiter').hidden = !pdf;
-  $('bildVor').hidden = schau.i === 0;
-  $('bildNach').hidden = schau.i === schau.liste.length - 1;
+  $('bildWeiter').hidden = !istZeichnung(d); // Zeichnung der Aufmaß-App: direkt weiterzeichnen
+  schauTitel();
   $('bildBild').src = d.bild || ''; // sofort die Miniatur (bildschirmfüllend), dann das Original in voller Qualität
   const zeigen = (adresse) => new Promise((gut, schlecht) => {
     if (!adresse) { schlecht(new Error('leer')); return; }
@@ -768,20 +826,43 @@ async function schauLaden() {
     probe.onerror = () => schlecht(new Error('nicht darstellbar'));
     probe.src = adresse;
   });
+  if (pdf) {
+    const p = (schau.pdf = { seite: 1, seiten: 1 });
+    try {
+      const leser = await pdfLaden();
+      const doc = await leser.getDocument({ url: await sp.bildOriginal(d.id) }).promise;
+      if (schau.pdf !== p || !$('dlgBild').open) { doc.destroy(); return; }
+      p.doc = doc; p.seiten = doc.numPages;
+      schauTitel();
+      await pdfZeichnen(1);
+    } catch { // PDF lässt sich nicht zeichnen (z. B. kein Netz): Vorschaubild von SharePoint
+      if (schau.pdf === p) { try { await zeigen(await sp.bildGross(d.id)); } catch { /* Miniatur bleibt stehen */ } melden('Das PDF lässt sich hier nicht darstellen. Über "PDF öffnen" geht es in SharePoint auf.', 6000); }
+    }
+    return;
+  }
   try {
-    if (pdf) throw new Error('PDF'); // der Browser zeigt kein PDF als Bild
     await zeigen(await sp.bildOriginal(d.id));
   } catch { // z. B. HEIC oder kein Netz: große Vorschau von SharePoint
     try { await zeigen(await sp.bildGross(d.id)); } catch { /* Miniatur bleibt stehen */ }
   }
 }
 function bildZeigen(d) {
-  schau.liste = gezeigt.liste.filter(x => istBild(x) || istZeichnung(x));
+  schau.liste = gezeigt.liste.filter(x => istBild(x) || istPdf(x));
   schau.i = Math.max(0, schau.liste.indexOf(d));
   $('dlgBild').showModal();
   schauLaden();
 }
+$('dlgBild').addEventListener('close', pdfSchliessen);
 const blaettern = (schritt) => {
+  const p = schau.pdf;
+  if (p?.doc && p.seite + schritt >= 1 && p.seite + schritt <= p.seiten) { // erst durch die Seiten des PDFs
+    p.seite += schritt;
+    Object.assign(schau, { s: 1, x: 0, y: 0 });
+    schauSetzen(); schauTitel();
+    p.scale = 0;
+    pdfZeichnen(1).catch(() => {});
+    return;
+  }
   const neu = schau.i + schritt;
   if (neu < 0 || neu >= schau.liste.length) return;
   schau.i = neu;
@@ -819,13 +900,14 @@ $('dlgBild').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') bla
     if (!schau.finger.has(e.pointerId)) return;
     schau.finger.delete(e.pointerId);
     const st = schau.start;
+    if (st?.art === 'zoom') pdfNachzeichnen();
     if (schau.finger.size) { schau.start = null; return; }
     schau.start = null;
     if (!st || st.art !== 'zug') return;
     const dx = e.clientX - st.x0, dy = e.clientY - st.y0;
     if (schau.s === 1 && Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) { blaettern(dx < 0 ? 1 : -1); return; }
     if (Math.abs(dx) < 8 && Math.abs(dy) < 8 && Date.now() - st.zeit < 300) { // Doppeltipp: groß und zurück
-      if (Date.now() - letzterTipp < 350) { Object.assign(schau, schau.s > 1 ? { s: 1, x: 0, y: 0 } : { s: 2.5 }); schauSetzen(); letzterTipp = 0; }
+      if (Date.now() - letzterTipp < 350) { Object.assign(schau, schau.s > 1 ? { s: 1, x: 0, y: 0 } : { s: 2.5 }); schauSetzen(); pdfNachzeichnen(); letzterTipp = 0; }
       else letzterTipp = Date.now();
     }
   };
@@ -836,6 +918,7 @@ $('dlgBild').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') bla
     schau.s = Math.min(6, Math.max(1, schau.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
     if (schau.s === 1) { schau.x = 0; schau.y = 0; }
     schauSetzen();
+    pdfNachzeichnen();
   }, { passive: false });
 }
 
@@ -1101,8 +1184,9 @@ async function aufmassOeffnen(zeichnung) {
   }
   ziel.searchParams.set('ordner', ordnerPfad(aktOrdner()));
   ziel.searchParams.set('baustelle', zustand.baustelle);
-  const nr = aktNr();
+  const nr = GUT ? aktDaten()?.aktenzeichen || '' : aktNr();
   if (nr) ziel.searchParams.set('projektNr', nr);
+  if (CONFIG.aufmassBibliothek) ziel.searchParams.set('bibliothek', CONFIG.aufmassBibliothek); // Zeichen-App speichert in diese Bibliothek
   if (typeof zeichnung === 'string' && zeichnung) ziel.searchParams.set('zeichnung', zeichnung);
   location.href = ziel.href;
 }

@@ -4,6 +4,7 @@
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
 import { istBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste } from './zuschnitt.js';
+import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 18; // Zeilen je Seite
 
@@ -26,6 +27,14 @@ export const SEITE = BLATT_HOEHE + SPALT;
 const KOPF_FELDER = [['kunde', 'Kunde'], ['baustelle', 'Baustelle'], ['projektNr', 'Projekt-Nr.'], ['datum', 'Datum'], ['ersteller', 'Erstellt von'], ['material', 'Material']];
 const logoBild = new Image();
 logoBild.src = new URL('../icons/logo.png', import.meta.url).href;
+// Blattkopf anderer Bibliotheken (z. B. Gutachten: Kopf des Sachverständigen), Bilder erst bei Bedarf laden
+const kopfLogos = {};
+function kopfArt(art) {
+  const b = art && CONFIG.bibliotheken?.[art];
+  if (!b?.kopf) return null;
+  if (!kopfLogos[art]) { kopfLogos[art] = new Image(); kopfLogos[art].src = new URL('../' + b.kopf.logo, import.meta.url).href; }
+  return { ...b.kopf, felder: b.felder || {}, bild: kopfLogos[art] };
+}
 
 function abstandPunktStrecke(p, a, b) {
   const dx = b[0] - a[0], dy = b[1] - a[1];
@@ -526,14 +535,31 @@ export class Editor {
     this.zeichnen();
   }
 
+  /** Art des Blattkopfs: '' = Bauflaschnerei, sonst Schlüssel aus CONFIG.bibliotheken */
+  kopfArtSetzen(art) {
+    if ((this.kopf.art || '') === (art || '')) return;
+    this.kopf = { ...this.kopf, art: art || '' };
+    const ka = kopfArt(art);
+    if (ka && !ka.bild.complete) ka.bild.addEventListener('load', () => this.zeichnen(), { once: true });
+    this.zeichnen();
+  }
+
   _kopfZeichnen(ctx, seite = 0, gesamt = 1, bildschirm = false) {
     const k = this.kopf;
+    const ka = kopfArt(k.art);
     ctx.save();
 
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, BLATT_BREITE, KOPF_HOEHE);
     // Logo links
-    if (logoBild.complete && logoBild.naturalWidth) {
+    if (ka) { // Kopf des Sachverständigen: Logo, darunter die Bestellung
+      if (ka.bild.complete && ka.bild.naturalWidth) {
+        const h = 120, w = h * ka.bild.naturalWidth / ka.bild.naturalHeight;
+        ctx.drawImage(ka.bild, 60, 16, w, h);
+      }
+      ctx.fillStyle = '#303F70'; ctx.font = '24px sans-serif'; ctx.textBaseline = 'top';
+      (ka.zeilen || []).forEach((t, i) => ctx.fillText(t, 60, 146 + i * 28));
+    } else if (logoBild.complete && logoBild.naturalWidth) {
       const h = 150, w = h * logoBild.naturalWidth / logoBild.naturalHeight;
       ctx.drawImage(logoBild, 60, (KOPF_HOEHE - h) / 2, w, h);
     } else {
@@ -547,7 +573,7 @@ export class Editor {
       const sp = i < 3 ? 0 : 1, ze = i < 3 ? i : i - 3;
       const x = x0 + sp * spalte, y = y0 + ze * zeile;
       ctx.fillStyle = '#6b7380'; ctx.font = '34px sans-serif';
-      ctx.fillText(name, x, y + 12);
+      ctx.fillText(ka?.felder[key] || name, x, y + 12);
       ctx.fillStyle = '#111111'; ctx.font = '44px sans-serif';
       let t = k[key] || '';
       if (bildschirm && !t && ['kunde', 'baustelle', 'projektNr', 'material'].includes(key)) {

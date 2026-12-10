@@ -67,6 +67,7 @@ export const gesperrt = (e) => e instanceof SpFehler && (e.status === 403 || e.s
 function eintrag(el) {
   return {
     id: el.id, name: el.name, ordner: !!el.folder, groesse: el.size || 0,
+    anzahl: el.folder ? el.folder.childCount ?? null : null,
     geaendert: el.lastModifiedDateTime, url: el.webUrl,
     bild: el.thumbnails?.[0]?.medium?.url || null,
     pfad: decodeURIComponent((el.parentReference?.path || '').split('root:/')[1] || ''),

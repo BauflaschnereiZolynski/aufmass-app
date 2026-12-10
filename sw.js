@@ -1,11 +1,11 @@
 // Service Worker: hält die App offline verfügbar (Baustelle ohne Netz).
 // Start immer sofort aus dem Speicher. Im Hintergrund holt er die Dateien neu; hat sich etwas
 // geändert, meldet er das der App ("Neue Version, neu laden"). VERSION bei größeren Umbauten hochzählen.
-const VERSION = 'aufmass-v35';
+const VERSION = 'aufmass-v36';
 const DATEIEN = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/editor.js', 'js/formen.js', 'js/details.js', 'js/zuschnitt.js', 'js/handschrift.js', 'js/profile.js', 'js/ziffern.json', 'js/pdf.js', 'js/pdfvektor.js', 'js/graph.js', 'js/speicher.js', 'js/config.js',
-  'lib/msal-browser.min.js', 'icons/icon.svg', 'icons/logo.png', 'icons/icon-192.png', 'icons/icon-512.png',
+  'lib/msal-browser.min.js', 'icons/icon.svg', 'icons/logo.png', 'icons/logo_sv.jpg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {

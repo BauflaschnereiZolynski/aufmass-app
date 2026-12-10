@@ -40,4 +40,8 @@ export const CONFIG = {
 
   // Im Baustellen-Dashboard genutzt, hier leer
   bereiche: [], ordner: [], belegOrdner: [], auftragOrdner: '', aufmassUrl: '../',
+
+  // Skizzen: Die Zeichen-App (aufmassUrl) speichert mit diesem Schlüssel in die Bibliothek Gutachter
+  // und nimmt den Blattkopf des Sachverständigen (Eintrag bibliotheken.gutachter in ihrer config.js).
+  aufmassBibliothek: 'gutachter',
 };
