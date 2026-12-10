@@ -450,6 +450,7 @@ async function zeichnungenVon(pfad, alles) {
     return { versteckt: true, map: new Map(innen.map(d => [d.name.replace(ZEICHNUNG_ENDE, ''), d])) };
   } catch { return leer; }
 }
+const istZeichnung = (d) => !GUT && /\.pdf$/i.test(d.name) && !!zeichnungZu(d);
 const zeichnungZu = (d) => (d.ordner ? null : gezeigt.zeichnungen?.get(d.name.replace(/\.pdf$/i, '')) || null);
 
 async function ordnerZeichnen() {
@@ -559,7 +560,7 @@ async function ordnerZeichnen() {
       if (auswahl) {
         e.preventDefault();
         haken(d, zeile);
-      } else if (istBild(d)) { // Bilder im eigenen Betrachter: an den Bildschirm angepasst, mit Zoom
+      } else if (istBild(d) || istZeichnung(d)) { // Bilder und Zeichnungs-PDFs im eigenen Betrachter: bildschirmfüllend, mit Zoom
         e.preventDefault();
         bildZeigen(d);
       }
@@ -754,9 +755,12 @@ async function schauLaden() {
   schauSetzen();
   $('bildName').textContent = `${d.name} (${schau.i + 1} von ${schau.liste.length})`;
   $('bildOriginal').href = d.url;
+  const pdf = istZeichnung(d); // Zeichnungs-PDF: Vorschaubild der ersten Seite, dazu Weiterbearbeiten
+  $('bildOriginal').textContent = pdf ? 'PDF öffnen' : 'Original';
+  $('bildWeiter').hidden = !pdf;
   $('bildVor').hidden = schau.i === 0;
   $('bildNach').hidden = schau.i === schau.liste.length - 1;
-  $('bildBild').src = d.bild; // sofort die Miniatur (bildschirmfüllend), dann das Original in voller Qualität
+  $('bildBild').src = d.bild || ''; // sofort die Miniatur (bildschirmfüllend), dann das Original in voller Qualität
   const zeigen = (adresse) => new Promise((gut, schlecht) => {
     if (!adresse) { schlecht(new Error('leer')); return; }
     const probe = new Image();
@@ -765,13 +769,14 @@ async function schauLaden() {
     probe.src = adresse;
   });
   try {
+    if (pdf) throw new Error('PDF'); // der Browser zeigt kein PDF als Bild
     await zeigen(await sp.bildOriginal(d.id));
   } catch { // z. B. HEIC oder kein Netz: große Vorschau von SharePoint
     try { await zeigen(await sp.bildGross(d.id)); } catch { /* Miniatur bleibt stehen */ }
   }
 }
 function bildZeigen(d) {
-  schau.liste = gezeigt.liste.filter(istBild);
+  schau.liste = gezeigt.liste.filter(x => istBild(x) || istZeichnung(x));
   schau.i = Math.max(0, schau.liste.indexOf(d));
   $('dlgBild').showModal();
   schauLaden();
@@ -783,6 +788,7 @@ const blaettern = (schritt) => {
   schauLaden();
 };
 $('bildZu').onclick = () => $('dlgBild').close();
+$('bildWeiter').onclick = () => { const d = schau.liste[schau.i]; if (d) aufmassOeffnen(d.name.replace(/\.pdf$/i, '')); };
 $('bildVor').onclick = () => blaettern(-1);
 $('bildNach').onclick = () => blaettern(1);
 $('dlgBild').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') blaettern(-1); if (e.key === 'ArrowRight') blaettern(1); });
