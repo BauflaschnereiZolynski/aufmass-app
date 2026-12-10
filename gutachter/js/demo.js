@@ -59,3 +59,8 @@ export const bildGross = async (id) => {
   for (const liste of lager.values()) { const x = liste.find(y => y.id === id); if (x) return x.bild || x.url; }
   return '';
 };
+export const bildOriginal = async (id) => bildGross(id);
+export const anzahl = async (id) => {
+  for (const [pfad, liste] of lager) { const x = liste.find(y => y.id === id); if (x) return (lager.get(`${pfad}/${x.name}`) || []).length; }
+  return (lager.get(id) || []).length;
+};

@@ -138,3 +138,17 @@ dialog.bildschau { width: 100vw; height: 100vh; max-width: none; max-height: non
 .bildfeld img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; will-change: transform; }
 .bildnav { position: absolute; z-index: 2; top: 50%; transform: translateY(-50%); }
 .bildnav.links { left: 10px; } .bildnav.rechts { right: 10px; }
+
+/* v13: Bereiche einklappen, langes Drücken, Ordner in der Auswahl, Bild bildschirmfüllend */
+.einklappen { display: none; }
+@media (min-width: 901px) {
+  .bereiche { position: relative; }
+  .einklappen { display: flex; align-items: center; justify-content: center; position: absolute; top: 8px; right: 6px; width: 36px; height: 36px; border: 0; border-radius: 18px; background: transparent; color: var(--grau); }
+  .einklappen svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  body[data-links="zu"] .bereiche { width: 48px; padding: 8px 6px; overflow: hidden; cursor: pointer; }
+  body[data-links="zu"] .bereiche > :not(.einklappen) { display: none; }
+  body[data-links="zu"] .einklappen { position: static; background: var(--grund); }
+  body[data-links="zu"] .einklappen svg { transform: rotate(180deg); }
+}
+.dateien a, .baustellen .liste button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.bildfeld img { width: 100%; height: 100%; }

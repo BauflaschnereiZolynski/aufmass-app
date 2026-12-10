@@ -87,7 +87,15 @@ export async function loeschen(id) {
     const i = liste.findIndex(x => x.id === id);
     if (i >= 0) { liste.splice(i, 1); lager.set(pfad, liste); return; }
   }
+  // ganze Mappe (id = Pfad): aus der Liste nehmen
+  const i = LISTE.projekte.findIndex(p => id === `04_Baustellen/${p.bereich}/${p.projekt}`);
+  if (i >= 0) LISTE.projekte.splice(i, 1);
 }
+export const bildOriginal = async (id) => bildGross(id);
+export const anzahl = async (id) => {
+  for (const [pfad, liste] of lager) { const x = liste.find(y => y.id === id); if (x) return (lager.get(`${pfad}/${x.name}`) || []).length; }
+  return (lager.get(id) || []).length;
+};
 export const bildGross = async (id) => {
   for (const liste of lager.values()) { const x = liste.find(y => y.id === id); if (x) return x.bild || x.url; }
   return '';

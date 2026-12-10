@@ -36,6 +36,7 @@
 
 <div id="app" class="app" hidden>
   <nav class="spalte bereiche" aria-label="Bereiche">
+    <button id="btnLinks" class="einklappen" type="button" aria-label="Bereiche ein- oder ausklappen" title="Bereiche ein- oder ausklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <h2 class="klein">Bereiche</h2>
     <div id="listeBereiche" class="liste"></div>
   </nav>
@@ -158,8 +159,9 @@
     <span class="grau" id="mappeZiel"></span>
     <label class="grau" for="mappeName">Name</label>
     <input id="mappeName" class="wahl" autocomplete="off">
+    <label class="haken" id="mappeOrdnerZeile" hidden><input type="radio" name="mappeArt" id="mappeOrdner" value="ordner"> <span id="mappeOrdnerText">Ordner hier</span></label>
     <label class="haken"><input type="radio" name="mappeArt" id="mappeVoll" value="voll" checked> <span id="mappeVollText">Mit kompletter Ordnerstruktur</span></label>
-    <label class="haken"><input type="radio" name="mappeArt" id="mappeLeer" value="leer"> Leere Mappe</label>
+    <label class="haken"><input type="radio" name="mappeArt" id="mappeLeer" value="leer"> <span id="mappeLeerText">Leere Mappe</span></label>
     <p id="mappeFehler" class="fehler" hidden></p>
     <div class="aktionen rechts">
       <button id="mappeAbbrechen" type="button">Abbrechen</button>
