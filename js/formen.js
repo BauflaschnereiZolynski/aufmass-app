@@ -2,7 +2,7 @@
 // Aus einer handgezeichneten Punktfolge wird eine saubere Form:
 // Gerade, Linienzug (z. B. Kantteil-Profil), Rechteck, Vieleck, Kreis oder Ellipse.
 
-const WINKEL_FANG_GRAD = 10;     // so nah an 0/45/90 Grad wird eingerastet
+const WINKEL_FANG_GRAD = 7;      // so nah an 0/45/90 Grad wird eingerastet
 const ENDPUNKT_FANG_PX = 22;     // so nah an einem vorhandenen Endpunkt wird angedockt
 
 function abstand(a, b) {
@@ -123,6 +123,7 @@ export function zugAnalysieren(roh, massstab = 1) {
   const minLaenge = Math.max(0.12 * L, 40);
   const punkte = [[p[0][0], p[0][1]]];
   const rund = [];
+  const bogen = []; // Rohpunkte jedes erkannten Bogens (für die Prüfung im strengen Modus)
   let letzter = 0, letzterVorher = 0; // Indizes in p der zuletzt ausgegebenen Punkte
   let j = 0;
   const n = idx.length - 1;
@@ -151,6 +152,7 @@ export function zugAnalysieren(roh, massstab = 1) {
       const eMax = best < n ? idx[best + 1] - 2 : p.length - 1;
       while (e + 1 <= eMax && aufKreis(p[e + 1])) e++;
       const teil = p.slice(s, e + 1);
+      bogen.push(teil);
       // Mitte: Punkt bei halber Bogenlänge, auf den Kreis gelegt
       let halb = pfadLaenge(teil) / 2, m = teil[0];
       for (let i = 1; i < teil.length; i++) { const d = abstand(teil[i - 1], teil[i]); if (halb <= d) { m = teil[i]; break; } halb -= d; }
@@ -166,7 +168,20 @@ export function zugAnalysieren(roh, massstab = 1) {
       j++;
     }
   }
-  return { punkte, rund };
+  return { punkte, rund, bogen };
+}
+
+/** Echte Rundung: gleichmäßig gekrümmt. Zwei gerade Schenkel mit einer Ecke dazwischen sind keine. */
+function echterBogen(teil) {
+  const ecken = vereinfachen(teil, Math.max(0.012 * pfadLaenge(teil), 1.5));
+  if (ecken.length < 4) return false;
+  let summe = 0;
+  for (let i = 1; i < ecken.length - 1; i++) {
+    const w = drehWinkel(ecken[i - 1], ecken[i], ecken[i + 1]);
+    if (Math.abs(w) > 32 * Math.PI / 180) return false;
+    summe += w;
+  }
+  return Math.abs(summe) >= 55 * Math.PI / 180; // flache Bögen sind verwackelte Geraden
 }
 
 /** Kreis durch drei Punkte (für das Zeichnen von Bögen), null wenn fast gerade */
@@ -270,23 +285,74 @@ function istRechterWinkel(a, b, c) {
  * @param {number} massstab Bildschirm-Zoom, damit Toleranzen in Fingerbreite gelten
  * @returns {object} Form ohne Farbe/Stärke: {typ:'linie'|'linienzug'|'vieleck'|'kreis'|'ellipse', ...}
  */
-/** Punkt auf den nächsten Kreuzungspunkt des Rasters legen */
-const aufRaster = (q, r) => [Math.round(q[0] / r) * r, Math.round(q[1] / r) * r];
-/** Ecken auf das Raster legen. Ein angedockter Punkt (fest) bleibt, wo er ist; doppelte Nachbarn entfallen. */
-function eckenAufRaster(punkte, r, fest = []) {
-  const out = [];
-  punkte.forEach((q, i) => {
-    const z = fest.includes(i) ? [q[0], q[1]] : aufRaster(q, r);
-    if (!out.length || abstand(out[out.length - 1], z) > 0.01) out.push(z);
+// ---------- Strenger Modus (Raster eingeschaltet): gerade Schenkel, Einrasten nahe 0, 45 und 90 Grad ----------
+const STRENG_FANG_GRAD = 10;   // so nah an 0/45/90 Grad rastet ein Schenkel ein
+const STRENG_SCHRITT_GRAD = 5; // freie Neigungen (z. B. 30 Grad) laufen auf 5-Grad-Schritte
+// Richtung in Grad (0..359): nahe an einem 45-Grad-Schritt genau dieser, sonst die gezeichnete Neigung
+// Kurze Schenkel (kurz = true) zeichnet die Hand ungenauer, dort gilt die 1,5-fache Toleranz.
+const richtungVon = (a, b, kurz = false) => {
+  const w = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+  const z = Math.round(w / 45) * 45;
+  const r = Math.abs(w - z) <= STRENG_FANG_GRAD * (kurz ? 1.5 : 1) ? z : Math.round(w / STRENG_SCHRITT_GRAD) * STRENG_SCHRITT_GRAD;
+  return ((r % 360) + 360) % 360;
+};
+const einheit = (r) => [Math.cos(r * Math.PI / 180), Math.sin(r * Math.PI / 180)];
+
+/**
+ * Offener Zug nur aus geraden Schenkeln; nahe 0/45/90 Grad rastet ein, sonst bleibt die Neigung. Längen bleiben, wie gezeichnet;
+ * Schenkel gleicher Richtung verschmelzen, Zitter-Stücke entfallen, 180°-Umschläge bleiben erhalten.
+ */
+function zugStreng(p, massstab) {
+  const L = pfadLaenge(p);
+  const ecken = vereinfachen(p, Math.max(0.03 * L, 4 / massstab)).map(q => [q[0], q[1]]);
+  const u = umschlaegeErkennen(ecken);
+  const P = u.punkte;
+  // Schenkel als Richtung und Länge; Verbinder eines Umschlags (ohne Maß) gesondert
+  let segs = [];
+  for (let i = 0; i < P.length - 1; i++) {
+    const v = [P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]];
+    if (u.ohneMass.includes(i)) { segs.push({ verb: true, v }); continue; }
+    const nachVerb = segs.length && segs[segs.length - 1].verb;
+    const r = nachVerb ? (segs[segs.length - 2].r + 180) % 360 : richtungVon(P[i], P[i + 1], Math.hypot(v[0], v[1]) < 0.15 * L); // Rückschenkel genau gegenläufig
+    const e = einheit(r);
+    segs.push({ r, len: Math.abs(v[0] * e[0] + v[1] * e[1]), fest: nachVerb || u.ohneMass.includes(i + 1) });
+  }
+  const verschmelzen = () => {
+    for (let i = 0; i < segs.length - 1;) {
+      const a = segs[i], b = segs[i + 1];
+      if (!a.verb && !b.verb && a.r === b.r) { a.len += b.len; a.fest = a.fest || b.fest; segs.splice(i + 1, 1); } else i++;
+    }
+  };
+  verschmelzen();
+  // Zitter-Stücke zwischen zwei Schenkeln entfernen (nicht am Anfang, am Ende oder am Umschlag)
+  const kurz = Math.max(0.02 * L, 6 / massstab);
+  for (let i = 1; i < segs.length - 1;) {
+    const s = segs[i];
+    if (!s.verb && !s.fest && s.len < kurz && !segs[i - 1].verb && !segs[i + 1].verb) { segs.splice(i, 1); verschmelzen(); i = 1; } else i++;
+  }
+  segs = segs.filter(s => s.verb || s.len > 0.5);
+  const punkte = [[P[0][0], P[0][1]]], ohneMass = [];
+  segs.forEach((s, i) => {
+    const q = punkte[punkte.length - 1];
+    if (s.verb) {
+      const vor = segs[i - 1] ? einheit(segs[i - 1].r) : [1, 0];
+      let n = [-vor[1], vor[0]];
+      if (s.v[0] * n[0] + s.v[1] * n[1] < 0) n = [-n[0], -n[1]];
+      punkte.push([q[0] + n[0] * UMSCHLAG_SPALT, q[1] + n[1] * UMSCHLAG_SPALT]);
+      ohneMass.push(i);
+    } else {
+      const e = einheit(s.r);
+      punkte.push([q[0] + e[0] * s.len, q[1] + e[1] * s.len]);
+    }
   });
-  return out;
+  return { punkte, ohneMass };
 }
 
 /**
- * @param raster Kästchengröße in Blatteinheiten; größer 0: Ecken und Enden rasten auf die Kreuzungspunkte ein
- *   (Andocken an vorhandene Endpunkte hat Vorrang, Rundungen, Kreise und Ellipsen bleiben frei).
+ * @param streng true (Raster eingeschaltet): Gerade und offene Züge bestehen nur aus geraden Schenkeln,
+ *   die nahe 0/45/90 Grad einrasten; Rundungen nur, wenn deutlich rund gezeichnet. false: frei wie bisher (Einrasten nur nahe 0/45/90, Rundungen möglich).
  */
-export function formErkennen(roh, endpunkte = [], massstab = 1, raster = 0) {
+export function formErkennen(roh, endpunkte = [], massstab = 1, streng = false) {
   const p = roh.filter((q, i) => i === 0 || abstand(q, roh[i - 1]) > 0.5);
   const fang = ENDPUNKT_FANG_PX / massstab;
   if (p.length < 2) return { typ: 'linienzug', punkte: p.length ? [p[0], p[0]] : [] };
@@ -300,10 +366,10 @@ export function formErkennen(roh, endpunkte = [], massstab = 1, raster = 0) {
   // 1. Gerade: Sehne fast so lang wie der Weg
   if (d / L > 0.92) {
     const s = andocken(a, endpunkte, fang);
-    if (raster > 0) {
-      const zr = andocken(e, endpunkte, fang);
-      const g = eckenAufRaster([s, zr], raster, [s !== a ? 0 : -1, zr !== e ? 1 : -1]);
-      if (g.length === 2) return { typ: 'linie', punkte: g };
+    if (streng) {
+      const r = einheit(richtungVon(s, e));
+      const len = Math.abs((e[0] - s[0]) * r[0] + (e[1] - s[1]) * r[1]);
+      return { typ: 'linie', punkte: [s, [s[0] + r[0] * len, s[1] + r[1] * len]] };
     }
     let z = winkelFangen(s, e);
     z = andocken(z, endpunkte, fang);
@@ -367,10 +433,6 @@ export function formErkennen(roh, endpunkte = [], massstab = 1, raster = 0) {
         const rest = Math.abs(w - Math.round(w / 90) * 90);
         if (rest <= WINKEL_FANG_GRAD * 1.5) {
           const r = rahmen(ecken);
-          if (raster > 0) {
-            const [o, u] = [aufRaster([r.minX, r.minY], raster), aufRaster([r.maxX, r.maxY], raster)];
-            if (u[0] > o[0] && u[1] > o[1]) Object.assign(r, { minX: o[0], minY: o[1], maxX: u[0], maxY: u[1] });
-          }
           return {
             typ: 'vieleck',
             punkte: [[r.minX, r.minY], [r.maxX, r.minY], [r.maxX, r.maxY], [r.minX, r.maxY]],
@@ -379,18 +441,25 @@ export function formErkennen(roh, endpunkte = [], massstab = 1, raster = 0) {
       }
     }
     if (ecken.length >= 3) {
-      if (raster > 0) {
-        const g = eckenAufRaster(ecken, raster);
-        if (g.length > 1 && abstand(g[0], g[g.length - 1]) < 0.01) g.pop();
-        if (g.length >= 3) return { typ: 'vieleck', punkte: g };
-      }
       return { typ: 'vieleck', punkte: eckenFangen(ecken) };
     }
     return { typ: 'kreis', cx: k.cx, cy: k.cy, r: k.r };
   }
 
-  // 3. Offener Linienzug (Profil, Kantteil, Traufe ...), Rundungen bleiben rund
+  // 3. Offener Linienzug (Profil, Kantteil, Traufe ...)
   const zug = zugAnalysieren(p, massstab);
+  // Streng nur, wenn keine echte Rundung gezeichnet wurde (dann gilt die freie Erkennung mit Bogen)
+  if (streng && !(zug.rund.length && zug.bogen.every(echterBogen))) {
+    const z = zugStreng(p, massstab);
+    if (z.punkte.length >= 2) {
+      const erster = andocken(z.punkte[0], endpunkte, fang);
+      const dx = erster[0] - z.punkte[0][0], dy = erster[1] - z.punkte[0][1]; // ganzer Zug wandert mit zum Andockpunkt
+      const punkte = z.punkte.map(q => [q[0] + dx, q[1] + dy]);
+      if (z.ohneMass.length) return { typ: 'linienzug', punkte, ohneMass: z.ohneMass };
+      return { typ: punkte.length === 2 ? 'linie' : 'linienzug', punkte };
+    }
+  }
+  // Rundungen bleiben rund
   if (zug.rund.length) {
     const pkt = zug.punkte;
     pkt[0] = andocken(pkt[0], endpunkte, fang);
@@ -399,18 +468,9 @@ export function formErkennen(roh, endpunkte = [], massstab = 1, raster = 0) {
     return { typ: 'linienzug', punkte: gef, rund: zug.rund };
   }
   const ecken = zug.punkte;
-  const erster = ecken[0], letzterP = ecken[ecken.length - 1];
   ecken[0] = andocken(ecken[0], endpunkte, fang);
-  let gefangen = null;
-  if (raster > 0) {
-    const ende = andocken(letzterP, endpunkte, fang);
-    const g = eckenAufRaster([...ecken.slice(0, -1), ende], raster, [ecken[0] !== erster ? 0 : -1, ende !== letzterP ? ecken.length - 1 : -1]);
-    if (g.length >= 2) gefangen = g;
-  }
-  if (!gefangen) {
-    gefangen = eckenFangen(ecken);
-    gefangen[gefangen.length - 1] = andocken(gefangen[gefangen.length - 1], endpunkte, fang);
-  }
+  const gefangen = eckenFangen(ecken);
+  gefangen[gefangen.length - 1] = andocken(gefangen[gefangen.length - 1], endpunkte, fang);
   const u = umschlaegeErkennen(gefangen);
   if (u.ohneMass.length) return { typ: 'linienzug', punkte: u.punkte, ohneMass: u.ohneMass };
   return { typ: gefangen.length === 2 ? 'linie' : 'linienzug', punkte: gefangen };
