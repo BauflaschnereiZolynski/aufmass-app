@@ -1,0 +1,13 @@
+/* Gutachten-Dashboard: eigene Farbe, sonst wie das Baustellen-Dashboard (css/app.css) */
+:root { --dunkel:#23403a; --blau:#1f6f5c; --blau-hell:#e0f0eb; }
+.liste button[aria-current="true"] { color: #154a3d; }
+#btnNaehe { display: none; }
+.fallinfo { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 2px; }
+.fallinfo p { padding: 8px 12px; border-radius: 8px; background: #fff; border: 1px solid var(--rand); font-size: 14px; white-space: pre-line; }
+.fallinfo .frist.eilig { border-color: #c2410c; background: #fff4ec; }
+.fallinfo .frist.vorbei { border-color: #b91c1c; background: #fdecec; }
+.felder .ganz { grid-column: 1 / -1; }
+.felder textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd2d9; border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 16px; color: var(--dunkel); }
+.felder .haken { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.felder .haken input { width: 22px; height: 22px; }
+dialog[data-art="Gerichtsgutachten"] .nurPrivat, dialog[data-art="Privatgutachten"] .nurGericht { display: none; }

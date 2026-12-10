@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#23403a">
+<title>Gutachten</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/gutachter.css">
+</head>
+<body data-sicht="bereiche">
+
+<header class="kopf">
+  <button id="btnZurueck" class="zurueck" type="button" aria-label="Zurück">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+  </button>
+  <div class="marke"><strong>Gutachten</strong><span id="untertitel">Ablage: SharePoint Gutachter</span></div>
+  <label class="unsichtbar" for="suche">Fall suchen</label>
+  <input id="suche" type="search" placeholder="Fall suchen" autocomplete="off">
+  <span class="luecke"></span>
+  <button id="btnFotos" class="chip hell" type="button" hidden></button>
+  <button id="btnWarten" class="chip" type="button" hidden></button>
+  <button id="btnKonto" class="konto" type="button" title="Abmelden"></button>
+</header>
+
+<div id="anmeldung" class="anmeldung" hidden>
+  <h1>Gutachten</h1>
+  <p>Bitte mit dem Microsoft-Konto anmelden. Du siehst nur, was SharePoint dir erlaubt.</p>
+  <button id="btnAnmelden" class="haupt" type="button">Mit Microsoft anmelden</button>
+  <a href="?demo=1">Vorschau mit Beispieldaten, ohne Anmeldung</a>
+  <p id="anmeldeFehler" class="fehler" hidden></p>
+</div>
+
+<div id="app" class="app" hidden>
+  <nav class="spalte bereiche" aria-label="Bereiche">
+    <h2 class="klein">Bereiche</h2>
+    <div id="listeBereiche" class="liste"></div>
+  </nav>
+  <section class="spalte baustellen" aria-label="Fälle">
+    <div class="spaltenkopf"><h2 id="bereichName"></h2><span id="bereichAnzahl" class="grau"></span>
+      <button id="btnNaehe" class="knopf" type="button" aria-pressed="false" title="Nach Entfernung zu deinem Standort sortieren">In der Nähe</button></div>
+    <div id="listeBaustellen" class="liste"></div>
+  </section>
+  <main class="spalte inhalt">
+    <div id="leer" class="hinweis">Links einen Fall wählen.</div>
+    <div id="baustelle" hidden>
+      <span id="pfadBereich" class="grau"></span>
+      <h1 id="baustelleName"></h1>
+      <span id="baustelleInfo" class="grau"></span>
+      <div id="fallInfo" class="fallinfo" hidden></div>
+      <div id="baustelleKnoepfe" class="aktionen"></div>
+      <div id="kacheln" class="kacheln"></div>
+      <section id="ordnerFeld" class="feld" hidden>
+        <div class="feldkopf"><h2 id="ordnerName"></h2><span id="ordnerPfad" class="grau"></span></div>
+        <p id="ordnerText"></p>
+        <div id="aktionen" class="aktionen"></div>
+        <p id="ordnerHinweis" class="grau" hidden></p>
+        <div id="dateien" class="dateien"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<dialog id="dlgNotiz">
+  <form method="dialog">
+    <h2>Neue Notiz</h2>
+    <label for="notizText" class="grau" id="notizZiel"></label>
+    <textarea id="notizText" rows="10" placeholder="Notiz tippen oder diktieren"></textarea>
+    <div class="aktionen rechts">
+      <button type="submit" value="abbrechen">Abbrechen</button>
+      <button type="submit" value="ok" class="haupt">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgDaten">
+  <form method="dialog">
+    <h2>Daten zum Fall</h2>
+    <span class="grau" id="datZiel"></span>
+    <div class="felder">
+      <label class="breit">Aktenzeichen<input id="datNr" autocomplete="off"></label>
+      <label>Auftragsdatum<input id="datAuftrag" type="date" autocomplete="off"></label>
+      <label class="breit nurPrivat">Auftraggeber<input id="datKunde" autocomplete="off"></label>
+      <label class="breit nurGericht">Gericht<input id="datGericht" autocomplete="off"></label>
+      <label class="ganz nurGericht">Parteien mit Anwälten<textarea id="datParteien" rows="3"></textarea></label>
+      <label class="ganz">Fristen, je Zeile eine: 15.01.2027 Gutachten abgeben<textarea id="datFristen" rows="3"></textarea></label>
+      <label class="breit">Objekt: Straße<input id="datStrasse" autocomplete="off"></label>
+      <label>Hausnr.<input id="datHausnr" autocomplete="off"></label>
+      <label>PLZ<input id="datPlz" inputmode="numeric" autocomplete="off"></label>
+      <label class="breit">Ort<input id="datOrt" autocomplete="off"></label>
+      <label class="breit">Koordinaten (Breite, Länge)<input id="datOrtung" autocomplete="off" placeholder="48.7996, 9.7977"></label>
+      <button id="datHier" type="button">Mein Standort</button>
+      <label class="breit">Kontaktperson<input id="datKName" autocomplete="off"></label>
+      <label>Telefon<input id="datKTelefon" type="tel" autocomplete="off"></label>
+      <label>Mobil<input id="datKMobil" type="tel" autocomplete="off"></label>
+      <label class="breit">E-Mail<input id="datKEmail" type="email" autocomplete="off"></label>
+      <label class="breit">Hinweis zum Kontakt<input id="datKHinweis" autocomplete="off"></label>
+      <label class="ganz haken"><input id="datAbgeschlossen" type="checkbox"> Fall ist abgeschlossen</label>
+    </div>
+    <p id="datFehler" class="fehler" hidden></p>
+    <div class="aktionen rechts">
+      <button id="datAbbrechen" type="button">Abbrechen</button>
+      <button id="datSpeichern" type="button" class="haupt">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgKontakt">
+  <form method="dialog">
+    <h2>Kontakt</h2>
+    <span class="grau" id="kontaktZiel"></span>
+    <div id="kontaktInhalt" class="kontakt"></div>
+    <div class="aktionen rechts">
+      <button id="kontaktZu" type="button" class="haupt">Schließen</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgFotos" class="gross">
+  <div class="dlgkopf">
+    <div><h2>Fotos zuordnen</h2>
+      <span class="grau" id="fotosText"></span></div>
+    <button id="fotosZu" type="button" class="haupt">Schließen</button>
+  </div>
+  <p id="fotosFehler" class="fehler" hidden></p>
+  <div id="fotosListe" class="fotos"></div>
+</dialog>
+
+<input id="wahlFoto" type="file" accept="image/*" capture="environment" hidden>
+<input id="wahlGalerie" type="file" accept="image/*" multiple hidden>
+<input id="wahlDatei" type="file" multiple hidden>
+<div id="meldung" class="meldung" role="status" hidden></div>
+
+<script src="lib/msal-browser.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

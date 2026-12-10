@@ -21,6 +21,7 @@
   <label class="unsichtbar" for="suche">Baustelle suchen</label>
   <input id="suche" type="search" placeholder="Baustelle, Kunde oder Projekt-Nr. suchen" autocomplete="off">
   <span class="luecke"></span>
+  <button id="btnFotos" class="chip hell" type="button" hidden></button>
   <button id="btnWarten" class="chip" type="button" hidden></button>
   <button id="btnKonto" class="konto" type="button" title="Abmelden"></button>
 </header>
@@ -112,6 +113,16 @@
       <button id="kontaktZu" type="button" class="haupt">Schließen</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="dlgFotos" class="gross">
+  <div class="dlgkopf">
+    <div><h2>Fotos zuordnen</h2>
+      <span class="grau" id="fotosText"></span></div>
+    <button id="fotosZu" type="button" class="haupt">Schließen</button>
+  </div>
+  <p id="fotosFehler" class="fehler" hidden></p>
+  <div id="fotosListe" class="fotos"></div>
 </dialog>
 
 <input id="wahlFoto" type="file" accept="image/*" capture="environment" hidden>

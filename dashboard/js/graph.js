@@ -196,6 +196,43 @@ export async function schonDa(ordnerPfad, dateiname, blob, seit = 0) {
   return false;
 }
 
+const JSON_KOPF = { 'Content-Type': 'application/json' };
+
+/** Ordner per Pfad sicherstellen (fehlende Ebenen entstehen). Gibt die ID des Ordners zurück. */
+export async function ordnerSichern(pfad) {
+  try { return (await graph(`${wurzel(pfad)}?$select=id`)).id; } catch (e) { if (!fehlt(e)) throw e; }
+  const teile = pfad.split('/');
+  const name = teile.pop();
+  if (!teile.length) throw new SpFehler(404, 'Ordner fehlt');
+  const eltern = await ordnerSichern(teile.join('/'));
+  try {
+    return (await graph(`/drives/${CONFIG.driveId}/items/${eltern}/children`, {
+      method: 'POST', headers: JSON_KOPF, body: JSON.stringify({ name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }),
+    })).id;
+  } catch (e) {
+    if (e instanceof SpFehler && e.status === 409) return (await graph(`${wurzel(pfad)}?$select=id`)).id; // inzwischen angelegt
+    throw e;
+  }
+}
+
+/**
+ * Datei in einen anderen Ordner der Bibliothek verschieben und dabei umbenennen.
+ * nameFn(n) liefert den Namen für den n-ten Versuch (n ab 1), falls der Name dort schon vergeben ist.
+ */
+export async function verschieben(id, zielPfad, nameFn) {
+  const ziel = await ordnerSichern(zielPfad);
+  for (let n = 1; n <= 20; n++) {
+    try {
+      return await graph(`/drives/${CONFIG.driveId}/items/${id}`, {
+        method: 'PATCH', headers: JSON_KOPF, body: JSON.stringify({ parentReference: { id: ziel }, name: nameFn(n) }),
+      });
+    } catch (e) {
+      if (!(e instanceof SpFehler && e.status === 409)) throw e;
+    }
+  }
+  throw new SpFehler(409, 'Name im Zielordner schon vergeben');
+}
+
 /** JSON-Datei aus der Bibliothek lesen; null, wenn es sie nicht gibt oder kein Zugriff besteht. */
 export async function jsonLesen(pfad) {
   let el;
