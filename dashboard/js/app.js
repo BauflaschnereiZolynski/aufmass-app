@@ -598,6 +598,7 @@ function aktionenZeichnen(o) {
   if (a.includes('galerie')) knopf('Aus Galerie', () => $('wahlGalerie').click());
   if (a.includes('notiz')) knopf('Neue Notiz', notizDialog, true);
   if (a.includes('datei')) knopf('Datei hinzufügen', () => $('wahlDatei').click(), a.length === 1);
+  if (o.frei && !GUT) knopf('Neue Zeichnung', aufmassOeffnen); // Aufmaß-App speichert in genau diesen Ordner
   if (o.frei && buero) knopf('Neuer Ordner', () => mappeDialog(true));
   if (o.art === 'ordner' && gezeigt.ordner === o && (gezeigt.liste.length || gezeigt.unter.length)) {
     knopf('Auswählen', () => { auswahl = { pfad: gezeigt.pfad, ids: new Set() }; ordnerZeichnen(); });
@@ -1062,7 +1063,7 @@ async function aufmassOeffnen() {
     melden('Die Aufmaß-App liegt noch nicht neben dem Dashboard. Die Verknüpfung folgt mit der Veröffentlichung.', 7000);
     return;
   }
-  ziel.searchParams.set('ordner', ordnerPfad(zustand.ordner));
+  ziel.searchParams.set('ordner', ordnerPfad(aktOrdner()));
   ziel.searchParams.set('baustelle', zustand.baustelle);
   const nr = aktNr();
   if (nr) ziel.searchParams.set('projektNr', nr);
