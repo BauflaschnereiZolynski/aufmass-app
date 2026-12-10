@@ -155,3 +155,7 @@ dialog.bildschau { width: 100vw; height: 100vh; max-width: none; max-height: non
 
 /* v15: Zeichnung der Aufmaß-App direkt weiterbearbeiten */
 .dateien a .weiter { margin-top: auto; padding: 8px 6px; border: 1px solid var(--blau); border-radius: 6px; background: var(--blau-hell); color: var(--dunkel); font-size: 13px; font-weight: 600; cursor: pointer; }
+
+/* v16: Zeichnungs-PDF im Betrachter mit Weiterbearbeiten */
+.bildkopf #bildWeiter { padding: 8px 14px; border: 0; border-radius: 6px; background: var(--blau); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+.bildkopf #bildWeiter[hidden] { display: none; }
