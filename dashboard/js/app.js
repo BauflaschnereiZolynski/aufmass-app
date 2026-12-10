@@ -244,6 +244,7 @@ function baustellenZeichnen() {
   }
   $('bereichAnzahl').textContent = `${treffer.length} ${treffer.length === 1 ? W.mappe : W.mappen}`;
   $('btnNaehe').setAttribute('aria-pressed', zustand.naehe ? 'true' : 'false');
+  $('btnMappe').hidden = !mappeErlaubt();
   if (zustand.naehe) {
     for (const p of treffer) {
       const d = daten[datenPfad(p.bereich, p.name)];
@@ -504,26 +505,266 @@ async function ordnerZeichnen() {
         el('span', { class: 'bild' }, 'ORDN'), el('span', {}, d.name), el('span', { class: 'grau' }, 'Ordner')));
     }
   }
+  gezeigt = { liste, pfad: o.art === 'ordner' ? ordnerPfad(aktOrdner()) : '', ordner: o };
+  if (auswahl && auswahl.pfad !== gezeigt.pfad) auswahl = null;
+  if (auswahl) auswahl.ids = new Set(liste.filter(d => auswahl.ids.has(d.id)).map(d => d.id));
   for (const d of liste) {
     const endung = (d.name.split('.').pop() || '').toUpperCase().slice(0, 4);
     const bild = d.bild
       ? el('img', { class: 'bild', src: d.bild, alt: '', loading: 'lazy' })
       : el('span', { class: 'bild' }, endung);
-    dateien.append(el('a', { href: d.url, target: '_blank', rel: 'noopener' }, bild, el('span', {}, d.name), el('span', { class: 'grau' }, datumDe(d.geaendert))));
+    const zeile = el('a', { href: d.url, target: '_blank', rel: 'noopener', class: auswahl?.ids.has(d.id) ? 'gewaehlt' : '' },
+      bild, el('span', {}, d.name), el('span', { class: 'grau' }, datumDe(d.geaendert)));
+    zeile.addEventListener('click', (e) => {
+      if (auswahl) { // Auswählen: Antippen hakt an oder ab
+        e.preventDefault();
+        if (auswahl.ids.has(d.id)) auswahl.ids.delete(d.id); else auswahl.ids.add(d.id);
+        zeile.classList.toggle('gewaehlt', auswahl.ids.has(d.id));
+        aktionenZeichnen(o);
+      } else if (istBild(d)) { // Bilder im eigenen Betrachter: an den Bildschirm angepasst, mit Zoom
+        e.preventDefault();
+        bildZeigen(d);
+      }
+    });
+    dateien.append(zeile);
   }
+  aktionenZeichnen(o);
+}
+
+let gezeigt = { liste: [], pfad: '', ordner: null }; // was die Dateiliste gerade zeigt
+let auswahl = null;                                  // {pfad, ids} solange "Auswählen" läuft
+const istBild = (d) => !!d.bild && /\.(jpe?g|png|gif|webp|heic|bmp)$/i.test(d.name);
+
+/** Zähler bei gleichem Namen: vor dem Datum am Ende, sonst vor der Endung */
+export function nameMitZaehler(name, n) {
+  if (n < 2) return name;
+  const m = String(name).match(/^(.*?)( \d{4}-\d{2}-\d{2})?(\.[^.]+)?$/);
+  return `${m[1]}-${n}${m[2] || ''}${m[3] || ''}`;
 }
 
 function aktionenZeichnen(o) {
   const feld = $('aktionen');
   feld.replaceChildren();
-  const knopf = (text, fn, haupt) => feld.append(el('button', { type: 'button', class: haupt ? 'haupt' : '', onclick: fn }, text));
+  const knopf = (text, fn, haupt, klasse = '') => {
+    const k = el('button', { type: 'button', class: (haupt ? 'haupt ' : '') + klasse, onclick: fn }, text);
+    feld.append(k);
+    return k;
+  };
+  if (auswahl && o.art === 'ordner') {
+    const n = auswahl.ids.size;
+    feld.append(el('span', { class: 'zahl' }, `${n} ausgewählt`));
+    knopf('Löschen', auswahlLoeschen, false, 'rot').disabled = !n;
+    if (!o.frei) knopf('Verschieben', verschiebenDialog).disabled = !n;
+    knopf('Alle', () => { for (const d of gezeigt.liste) auswahl.ids.add(d.id); ordnerZeichnen(); });
+    knopf('Fertig', () => { auswahl = null; ordnerZeichnen(); }, true);
+    return;
+  }
   const a = o.aktionen || [];
   if (a.includes('aufmass')) knopf('Neues Aufmaß', aufmassOeffnen, true);
   if (a.includes('foto')) knopf('Foto aufnehmen', () => $('wahlFoto').click(), !a.includes('aufmass'));
   if (a.includes('galerie')) knopf('Aus Galerie', () => $('wahlGalerie').click());
   if (a.includes('notiz')) knopf('Neue Notiz', notizDialog, true);
   if (a.includes('datei')) knopf('Datei hinzufügen', () => $('wahlDatei').click(), a.length === 1);
+  if (o.art === 'ordner' && gezeigt.ordner === o && gezeigt.liste.length) {
+    knopf('Auswählen', () => { auswahl = { pfad: gezeigt.pfad, ids: new Set() }; ordnerZeichnen(); });
+  }
 }
+
+// ---------- Auswählen: Löschen und Verschieben ----------
+const gewaehlte = () => gezeigt.liste.filter(d => auswahl?.ids.has(d.id));
+
+async function auswahlLoeschen() {
+  const liste = gewaehlte();
+  if (!liste.length) return;
+  const was = liste.length === 1 ? `"${liste[0].name}"` : `${liste.length} Dateien`;
+  if (!confirm(`${was} löschen?\nGelöschtes liegt 93 Tage im Papierkorb von SharePoint und lässt sich dort zurückholen.`)) return;
+  let fertig = 0;
+  try {
+    for (const d of liste) { await sp.loeschen(d.id); fertig++; }
+    melden(`${fertig} gelöscht.`);
+  } catch (e) {
+    melden(sp.gesperrt(e) ? 'Kein Recht zum Löschen in diesem Ordner.' : `Löschen fehlgeschlagen nach ${fertig}: ${e.message}`, 7000);
+  }
+  auswahl = null;
+  ordnerZeichnen();
+}
+
+let verschZiele = [];
+function verschiebenDialog() {
+  const n = gewaehlte().length;
+  if (!n) return;
+  $('verschText').textContent = `${n} ${n === 1 ? 'Datei' : 'Dateien'} aus ${zustand.baustelle} in den Ordner "${gezeigt.ordner.name}" von:`;
+  verschZiele = bereiche.filter(b => !(CONFIG.freieBereiche || []).includes(b.name))
+    .flatMap(b => b.baustellen.filter(p => !(b.name === zustand.bereich && p.name === zustand.baustelle)).map(p => ({ bereich: b.name, name: p.name })));
+  const wahl = $('verschZiel');
+  wahl.replaceChildren(el('option', { value: '' }, `${W.eins} wählen …`));
+  verschZiele.forEach((z, i) => wahl.append(el('option', { value: String(i) }, `${z.name} (${z.bereich})`)));
+  $('verschFehler').hidden = true;
+  $('dlgVerschieben').showModal();
+}
+$('verschAbbrechen').onclick = () => $('dlgVerschieben').close();
+$('verschOk').onclick = async () => {
+  const z = verschZiele[Number($('verschZiel').value)];
+  if ($('verschZiel').value === '' || !z) { $('verschFehler').textContent = 'Bitte ein Ziel wählen.'; $('verschFehler').hidden = false; return; }
+  const ziel = `${mappePfad(z.bereich, z.name)}/${gezeigt.ordner.name}`;
+  const alt = `Foto ${sauber(zustand.baustelle).slice(0, 60)} `, neu = `Foto ${sauber(z.name).slice(0, 60)} `;
+  $('verschOk').disabled = true;
+  let fertig = 0;
+  try {
+    for (const d of gewaehlte()) {
+      // Fotos tragen den Namen der Baustelle: mit umbenennen
+      const name = d.name.startsWith(alt) ? neu + d.name.slice(alt.length) : d.name;
+      await sp.verschieben(d.id, ziel, (n) => nameMitZaehler(name, n));
+      fertig++;
+    }
+    $('dlgVerschieben').close();
+    melden(`${fertig} nach ${z.name} verschoben.`);
+    auswahl = null;
+    ordnerZeichnen();
+  } catch (e) {
+    $('verschFehler').textContent = sp.gesperrt(e) ? 'Kein Schreibrecht im Ziel.' : `Verschieben fehlgeschlagen nach ${fertig}: ${e.message}`;
+    $('verschFehler').hidden = false;
+    if (fertig) ordnerZeichnen();
+  } finally {
+    $('verschOk').disabled = false;
+  }
+};
+
+// ---------- Bildbetrachter: an den Bildschirm angepasst, zwei Finger zoomen, wischen blättert ----------
+const schau = { liste: [], i: 0, s: 1, x: 0, y: 0, finger: new Map(), start: null };
+const schauSetzen = () => { $('bildBild').style.transform = `translate(${schau.x}px, ${schau.y}px) scale(${schau.s})`; };
+async function schauLaden() {
+  const d = schau.liste[schau.i];
+  if (!d) return;
+  Object.assign(schau, { s: 1, x: 0, y: 0 });
+  schauSetzen();
+  $('bildName').textContent = `${d.name} (${schau.i + 1} von ${schau.liste.length})`;
+  $('bildOriginal').href = d.url;
+  $('bildVor').hidden = schau.i === 0;
+  $('bildNach').hidden = schau.i === schau.liste.length - 1;
+  $('bildBild').src = d.bild; // sofort die Miniatur, dann die große Fassung
+  try {
+    const gross = await sp.bildGross(d.id);
+    if (gross && schau.liste[schau.i] === d) $('bildBild').src = gross;
+  } catch { /* Miniatur bleibt stehen */ }
+}
+function bildZeigen(d) {
+  schau.liste = gezeigt.liste.filter(istBild);
+  schau.i = Math.max(0, schau.liste.indexOf(d));
+  $('dlgBild').showModal();
+  schauLaden();
+}
+const blaettern = (schritt) => {
+  const neu = schau.i + schritt;
+  if (neu < 0 || neu >= schau.liste.length) return;
+  schau.i = neu;
+  schauLaden();
+};
+$('bildZu').onclick = () => $('dlgBild').close();
+$('bildVor').onclick = () => blaettern(-1);
+$('bildNach').onclick = () => blaettern(1);
+$('dlgBild').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') blaettern(-1); if (e.key === 'ArrowRight') blaettern(1); });
+{
+  const feld = $('bildFeld');
+  const abstand = () => { const [a, b] = [...schau.finger.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  let letzterTipp = 0;
+  feld.addEventListener('pointerdown', (e) => {
+    feld.setPointerCapture(e.pointerId);
+    schau.finger.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    schau.start = schau.finger.size === 2
+      ? { art: 'zoom', weite: abstand(), s: schau.s }
+      : { art: 'zug', x0: e.clientX, y0: e.clientY, x: schau.x, y: schau.y, zeit: Date.now() };
+  });
+  feld.addEventListener('pointermove', (e) => {
+    if (!schau.finger.has(e.pointerId) || !schau.start) return;
+    schau.finger.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (schau.start.art === 'zoom' && schau.finger.size === 2) {
+      schau.s = Math.min(6, Math.max(1, schau.start.s * abstand() / schau.start.weite));
+      if (schau.s === 1) { schau.x = 0; schau.y = 0; }
+    } else if (schau.start.art === 'zug' && schau.s > 1) {
+      schau.x = schau.start.x + e.clientX - schau.start.x0;
+      schau.y = schau.start.y + e.clientY - schau.start.y0;
+    } else return;
+    schauSetzen();
+  });
+  const ende = (e) => {
+    if (!schau.finger.has(e.pointerId)) return;
+    schau.finger.delete(e.pointerId);
+    const st = schau.start;
+    if (schau.finger.size) { schau.start = null; return; }
+    schau.start = null;
+    if (!st || st.art !== 'zug') return;
+    const dx = e.clientX - st.x0, dy = e.clientY - st.y0;
+    if (schau.s === 1 && Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) { blaettern(dx < 0 ? 1 : -1); return; }
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8 && Date.now() - st.zeit < 300) { // Doppeltipp: groß und zurück
+      if (Date.now() - letzterTipp < 350) { Object.assign(schau, schau.s > 1 ? { s: 1, x: 0, y: 0 } : { s: 2.5 }); schauSetzen(); letzterTipp = 0; }
+      else letzterTipp = Date.now();
+    }
+  };
+  feld.addEventListener('pointerup', ende);
+  feld.addEventListener('pointercancel', ende);
+  feld.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    schau.s = Math.min(6, Math.max(1, schau.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
+    if (schau.s === 1) { schau.x = 0; schau.y = 0; }
+    schauSetzen();
+  }, { passive: false });
+}
+
+// ---------- Neue Mappe (Büro): leer oder mit kompletter Ordnerstruktur ----------
+/** Ordner, die "mit Ordnerstruktur" anlegt: Baustellen 01 bis 08 ohne die reine Ansicht 07; Gutachten je Art */
+function strukturFuer(bereich) {
+  if (GUT) return CONFIG.arten.find(a => a.name === bereich)?.ordnerListe || [];
+  if ((CONFIG.freieBereiche || []).includes(bereich)) return [];
+  return CONFIG.ordner.filter(x => x.art !== 'belege').map(x => x.name);
+}
+const mappeErlaubt = () => buero && !!zustand.bereich && !zustand.filter && !(GUT && zustand.bereich === CONFIG.abgeschlossen);
+function mappeDialog() {
+  const struktur = strukturFuer(zustand.bereich);
+  $('mappeTitel').textContent = GUT ? 'Neuer Fall' : 'Neue Mappe';
+  $('mappeZiel').textContent = `in ${zustand.bereich}${GUT ? ', ' + new Date().getFullYear() : ''}`;
+  $('mappeName').value = '';
+  $('mappeVoll').disabled = !struktur.length;
+  $('mappeVoll').checked = !!struktur.length;
+  $('mappeLeer').checked = !struktur.length;
+  $('mappeVollText').textContent = struktur.length
+    ? `Mit kompletter Ordnerstruktur (${struktur.length} Ordner)` : 'Mit Ordnerstruktur (in diesem Bereich gibt es keine feste)';
+  $('mappeFehler').hidden = true;
+  $('dlgMappe').showModal();
+}
+$('btnMappe').onclick = mappeDialog;
+$('mappeAbbrechen').onclick = () => $('dlgMappe').close();
+$('mappeOk').onclick = async () => {
+  const fehler = (t) => { $('mappeFehler').textContent = t; $('mappeFehler').hidden = false; };
+  const bereich = zustand.bereich, name = sauber($('mappeName').value);
+  if (!name) { fehler('Bitte einen Namen eingeben.'); return; }
+  if (bereiche.some(b => b.baustellen.some(p => sauber(p.name).toLowerCase() === name.toLowerCase() && (b.name === bereich || !GUT)))) {
+    fehler(`"${name}" gibt es schon. Bitte einen anderen Namen wählen.`); return;
+  }
+  const art = GUT ? CONFIG.arten.find(a => a.name === bereich) : null;
+  const pfad = GUT ? `${CONFIG.wurzel}/${art.ordner}/${new Date().getFullYear()}/${name}` : `${CONFIG.wurzel}/${sauber(bereich)}/${name}`;
+  const jetzt = new Date().toISOString().slice(0, 19);
+  $('mappeOk').disabled = true;
+  try {
+    await sp.ordnerSichern(pfad);
+    if ($('mappeVoll').checked) for (const o of strukturFuer(bereich)) await sp.ordnerSichern(`${pfad}/${o}`);
+    const d = { version: 1, name, quelle: 'Dashboard', angelegt: jetzt, geaendert: jetzt, ...(GUT ? { art: art.name, status: 'offen' } : {}) };
+    await sp.jsonSchreiben(`${pfad}/${DATEI}`, d);
+    daten[`${pfad}/${DATEI}`] = d; frisch.add(`${pfad}/${DATEI}`); datenMerken();
+    await datenLaden();
+    try { localStorage.setItem(`${SCHL}-liste`, JSON.stringify({ bereiche, buero })); } catch { /* Speicher voll */ }
+    const neu = bereiche.find(b => b.name === bereich)?.baustellen.find(p => sauber(p.name) === name || p.pfad === pfad);
+    zustand.bereich = bereich; zustand.baustelle = neu ? neu.name : null; zustand.ordner = null; merkeZustand();
+    $('dlgMappe').close();
+    allesZeichnen();
+    if (neu) sicht('ordner');
+    melden(`${GUT ? 'Fall' : 'Mappe'} "${name}" angelegt.`);
+  } catch (e) {
+    fehler(sp.gesperrt(e) ? 'Kein Schreibrecht in diesem Bereich.' : (navigator.onLine ? `Anlegen fehlgeschlagen: ${e.message}` : 'Kein Netz. Bitte später noch einmal.'));
+  } finally {
+    $('mappeOk').disabled = false;
+  }
+};
 
 function allesZeichnen() {
   bereicheZeichnen();
@@ -745,8 +986,8 @@ $('btnWarten').onclick = () => {
 };
 
 // ---------- Fotos zuordnen (Büro) ----------
-// Die Foto-Aufgabe am PC legt unklare Handyfotos als Kopie in den Sammelordner. Hier wählt das Büro die Baustelle;
-// die Kopie wandert dann in deren Bilderordner. Das Original im Kameraordner bleibt unberührt.
+// Die Foto-Aufgabe am PC verschiebt unklare Handyfotos in den Sammelordner. Hier wählt das Büro die Baustelle;
+// das Foto wandert dann in deren Bilderordner.
 const UNKLAR = `${CONFIG.wurzel}/${CONFIG.fotosUnklar}`;
 let unklar = [];
 
