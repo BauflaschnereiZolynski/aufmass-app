@@ -73,21 +73,22 @@ async function graph(pfad, opt = {}) {
 const pfadKodieren = (p) => p.split('/').map(encodeURIComponent).join('/');
 
 /** Ordner per Pfad holen ('' = Wurzel der Bibliothek) */
-export async function ordnerPerPfad(pfad) {
-  const d = CONFIG.driveId;
+// lw: Laufwerk (Bibliothek) für diesen Aufruf; ohne Angabe die Bibliothek aus CONFIG.driveId
+export async function ordnerPerPfad(pfad, lw) {
+  const d = lw || CONFIG.driveId;
   const el = pfad ? await graph(`/drives/${d}/root:/${pfadKodieren(pfad)}`) : await graph(`/drives/${d}/root`);
   return { id: el.id, name: el.name || 'Dokumente', pfad };
 }
 
 /** Ordner per Pfad holen; fehlende Ordner der Reihe nach anlegen (z. B. "04 Aufmaß" einer neuen Baustelle) */
-export async function ordnerSicherstellen(pfad) {
-  try { return await ordnerPerPfad(pfad); } catch (e) { if (e.status !== 404) throw e; }
-  const d = CONFIG.driveId;
+export async function ordnerSicherstellen(pfad, lw) {
+  try { return await ordnerPerPfad(pfad, lw); } catch (e) { if (e.status !== 404) throw e; }
+  const d = lw || CONFIG.driveId;
   const teile = pfad.split('/').filter(Boolean);
-  let eltern = await ordnerPerPfad('');
+  let eltern = await ordnerPerPfad('', lw);
   for (let i = 0; i < teile.length; i++) {
     const bis = teile.slice(0, i + 1).join('/');
-    try { eltern = await ordnerPerPfad(bis); continue; } catch (e) { if (e.status !== 404) throw e; }
+    try { eltern = await ordnerPerPfad(bis, lw); continue; } catch (e) { if (e.status !== 404) throw e; }
     try {
       const neu = await graph(`/drives/${d}/items/${eltern.id}/children`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -96,7 +97,7 @@ export async function ordnerSicherstellen(pfad) {
       eltern = { id: neu.id, name: neu.name, pfad: bis };
     } catch (e) {
       if (e.status !== 409) throw e; // inzwischen von jemand anderem angelegt
-      eltern = await ordnerPerPfad(bis);
+      eltern = await ordnerPerPfad(bis, lw);
     }
   }
   return eltern;
@@ -104,26 +105,26 @@ export async function ordnerSicherstellen(pfad) {
 
 /** Unterordner eines Ordners, alphabetisch */
 /** Unterordner eines Ordners per Name; null, wenn es ihn nicht gibt */
-export async function unterordnerHolen(elternId, name) {
+export async function unterordnerHolen(elternId, name, lw) {
   try {
-    const el = await graph(`/drives/${CONFIG.driveId}/items/${elternId}:/${encodeURIComponent(name)}`);
+    const el = await graph(`/drives/${lw || CONFIG.driveId}/items/${elternId}:/${encodeURIComponent(name)}`);
     return el.folder ? { id: el.id, name: el.name } : null;
   } catch (e) { if (e.status === 404) return null; throw e; }
 }
 
 /** Unterordner holen oder anlegen */
-export async function unterordnerSicherstellen(elternId, name) {
-  const da = await unterordnerHolen(elternId, name);
+export async function unterordnerSicherstellen(elternId, name, lw) {
+  const da = await unterordnerHolen(elternId, name, lw);
   if (da) return da;
   try {
-    const neu = await graph(`/drives/${CONFIG.driveId}/items/${elternId}/children`, {
+    const neu = await graph(`/drives/${lw || CONFIG.driveId}/items/${elternId}/children`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }),
     });
     return { id: neu.id, name: neu.name };
   } catch (e) {
     if (e.status !== 409) throw e; // inzwischen von jemand anderem angelegt
-    return unterordnerHolen(elternId, name);
+    return unterordnerHolen(elternId, name, lw);
   }
 }
 
@@ -165,8 +166,8 @@ export async function quickXorHash(blob) {
  * am Inhalt (QuickXorHash), nicht nur an Name und Größe.
  * seit: Zeitpunkt unseres Upload-Versuchs (2 Min. Toleranz für Uhren).
  */
-export async function dateiVorhanden(ordnerId, dateiname, blob, seit = 0) {
-  const d = CONFIG.driveId;
+export async function dateiVorhanden(ordnerId, dateiname, blob, seit = 0, lw) {
+  const d = lw || CONFIG.driveId;
   const punkt = dateiname.lastIndexOf('.');
   const stamm = punkt > 0 ? dateiname.slice(0, punkt) : dateiname;
   const endung = punkt > 0 ? dateiname.slice(punkt) : '';
@@ -188,8 +189,8 @@ export async function dateiVorhanden(ordnerId, dateiname, blob, seit = 0) {
 }
 
 /** Datei in Ordner hochladen; bei gleichem Namen legt SharePoint "Name 1.pdf" an */
-export async function hochladen(ordnerId, dateiname, blob) {
-  const d = CONFIG.driveId;
+export async function hochladen(ordnerId, dateiname, blob, lw) {
+  const d = lw || CONFIG.driveId;
   const pfad = `/drives/${d}/items/${ordnerId}:/${encodeURIComponent(dateiname)}:/content?@microsoft.graph.conflictBehavior=rename`;
   if (blob.size < 3.5 * 1024 * 1024) {
     return graph(pfad, { method: 'PUT', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
@@ -215,9 +216,9 @@ export async function hochladen(ordnerId, dateiname, blob) {
 }
 
 /** Dateien eines Ordners mit bestimmter Endung, neueste zuerst */
-export async function dateienImOrdner(ordnerId, endung) {
+export async function dateienImOrdner(ordnerId, endung, lw) {
   const liste = [];
-  let url = `/drives/${CONFIG.driveId}/items/${ordnerId}/children?$select=id,name,size,file,lastModifiedDateTime&$top=200`;
+  let url = `/drives/${lw || CONFIG.driveId}/items/${ordnerId}/children?$select=id,name,size,file,lastModifiedDateTime&$top=200`;
   for (let seite = 0; url && seite < 20; seite++) {
     const r = await graph(url);
     for (const el of r.value || []) {
@@ -229,8 +230,8 @@ export async function dateienImOrdner(ordnerId, endung) {
 }
 
 /** Inhalt einer Datei als Text (per Datei-ID) */
-export async function dateiText(dateiId) {
-  const el = await graph(`/drives/${CONFIG.driveId}/items/${dateiId}`);
+export async function dateiText(dateiId, lw) {
+  const el = await graph(`/drives/${lw || CONFIG.driveId}/items/${dateiId}`);
   const r = await fetch(el['@microsoft.graph.downloadUrl'], { cache: 'no-store' });
   if (!r.ok) { const f = new Error(`SharePoint meldet ${r.status}`); f.status = r.status; throw f; }
   return r.text();

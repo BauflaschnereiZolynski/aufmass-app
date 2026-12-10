@@ -25,4 +25,21 @@ export const CONFIG = {
   dateiArt: 'Aufmass',
   // Eigene Standardprofile (für alle Geräte)
   profilDatei: '10_Vorlagen/Aufmass_App/Eigene_Profile.json',
+
+  // Weitere Bibliotheken, in die die App auf Übergabe eines Dashboards speichert (?bibliothek=<Schlüssel>).
+  // Blattkopf, Feldnamen und Dateiname richten sich dann nach diesem Eintrag.
+  bibliotheken: {
+    gutachter: {
+      // SharePoint-Bibliothek "Gutachter" (wie im Gutachten-Dashboard)
+      driveId: 'b!kMQJYgajfUyg-aUFAJ21cJyAhKUcvM1DtFc9kpG401GdGfiOuNA4QoYUhEkq1vLY',
+      dateiArt: 'Skizze',
+      absender: 'Stefan Zolynski, Sachverständiger im Klempnerhandwerk',
+      felder: { kunde: 'Auftraggeber', baustelle: 'Fall', projektNr: 'Aktenzeichen' },
+      // Kopf wie in der Vorlage Layout.docx (Bibliothek Gutachter, 05_Vorlagen)
+      kopf: {
+        logo: 'icons/logo_sv.jpg',
+        zeilen: ['Von der Handwerkskammer Ulm öffentlich bestellter und vereidigter', 'Sachverständiger im Klempnerhandwerk'],
+      },
+    },
+  },
 };

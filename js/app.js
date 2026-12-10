@@ -511,9 +511,19 @@ function bezeichnung() {
   return bereinigen($('skizzenName').value) || bereinigen(ordnerTitel()) || 'Skizze';
 }
 
+const absender = () => bibDaten()?.absender || 'Zolynski Bauflaschnerei GmbH';
+// Beschriftung der Felder im Dialog Blattkopf je Bibliothek
+function kopfDialogBeschriften() {
+  const f = bibDaten()?.felder || {};
+  for (const [id, key, standard] of [['kopfKunde', 'kunde', 'Kunde'], ['kopfBaustelle', 'baustelle', 'Baustelle'], ['kopfProjektNr', 'projektNr', 'Projekt-Nr.']]) {
+    const knoten = $(id)?.parentElement?.firstChild;
+    if (knoten && knoten.nodeType === 3) knoten.textContent = (f[key] || standard) + ' ';
+  }
+}
+
 // Dateiname nach Regel: Art, Bezeichnung, Datum am Ende
 function dateiname(endung, zusatz = '') {
-  return `${CONFIG.dateiArt} ${bezeichnung()}${zusatz} ${heute()}.${endung}`;
+  return `${bibDaten()?.dateiArt || CONFIG.dateiArt} ${bezeichnung()}${zusatz} ${heute()}.${endung}`;
 }
 
 // ---------- Bedienleiste ----------
@@ -599,8 +609,15 @@ function entwurfMerken() {
 let ordnerStapel = []; // Pfad von der Wurzel: [{id,name}]
 let ordnerInhalt = [];
 
+// Bibliothek eines Ordners (z. B. 'gutachter'); ohne Angabe die Bibliothek der Bauflaschnerei
+const bibVon = (o) => (o ? o.bibliothek || bibVon(o.eltern) : '') || '';
+const bibDaten = (o = ordner) => CONFIG.bibliotheken?.[bibVon(o)] || null;
+const lwVon = (o) => bibDaten(o)?.driveId;
+
 function ordnerAnzeigen(o) {
   ordner = o;
+  editor.kopfArtSetzen?.(bibVon(o));
+  kopfDialogBeschriften();
   $('ordnerName').textContent = o ? (ordnerTitel(o) !== o.name ? `${ordnerTitel(o)} / ${o.name}` : o.name) : 'Ordner wählen';
   $('btnOrdner').title = o ? o.pfad : 'Projektordner wählen';
   speicher.schreiben('ordner', o);
@@ -722,12 +739,12 @@ async function dateienErzeugen() {
   kopfAutomatisch();
   await editor.bilderBereit(); // sonst fehlen frisch eingefügte Fotos im Export
   const mitRaster = $('spRaster').checked;
-  const fuss = [bezeichnung(), ordner?.pfad, new Date().toLocaleString('de-DE'), 'Zolynski Bauflaschnerei GmbH'].filter(Boolean).join('  |  ');
+  const fuss = [bezeichnung(), ordner?.pfad, new Date().toLocaleString('de-DE'), absender()].filter(Boolean).join('  |  ');
   const opt = { raster: mitRaster, fusszeile: fuss, kantliste: $('spKantliste').checked && editor.kantliste().length > 0 };
   const seiten = editor.exportSeiten(3508, opt);
   const dateien = [];
   if ($('spPdf').checked) {
-    const info = { titel: bezeichnung(), autor: 'Zolynski Bauflaschnerei GmbH' };
+    const info = { titel: bezeichnung(), autor: absender() };
     let pdf;
     try {
       // Linien und Schrift als Vektor: scharf in jeder Vergrößerung, Text suchbar
@@ -792,7 +809,7 @@ $('spOk').onclick = async () => {
     const ziel = zielOrdner(d);
     try {
       await ordnerIdSichern(ziel);
-      await sp.hochladen(ziel.id, d.name, d.blob);
+      await sp.hochladen(ziel.id, d.name, d.blob, lwVon(ziel));
       ok++;
     } catch (e) {
       const art = fehlerArt(e);
@@ -817,10 +834,10 @@ async function ordnerIdSichern(o) {
   if (o.id) return;
   if (o.eltern) { // Unterordner "Zeichnungen": erst den Projektordner, dann darin suchen oder anlegen
     await ordnerIdSichern(o.eltern);
-    o.id = (await sp.unterordnerSicherstellen(o.eltern.id, o.name)).id;
+    o.id = (await sp.unterordnerSicherstellen(o.eltern.id, o.name, lwVon(o))).id;
     return;
   }
-  o.id = (await sp.ordnerSicherstellen(o.pfad)).id;
+  o.id = (await sp.ordnerSicherstellen(o.pfad, lwVon(o))).id;
   if (o === ordner) speicher.schreiben('ordner', o);
 }
 
@@ -837,28 +854,31 @@ async function uebergabeAnnehmen() {
   const projektNr = (q.get('projektNr') || '').replace(/[^\w\-\/ .]/g, '').slice(0, 30);
   // Angaben aus der Adresse nehmen, damit ein Neuladen nicht noch einmal fragt
   const zeichnung = (q.get('zeichnung') || '').trim().slice(0, 200);
-  for (const k of ['ordner', 'baustelle', 'projektNr', 'zeichnung']) q.delete(k);
+  const bib = q.get('bibliothek') || '';
+  for (const k of ['ordner', 'baustelle', 'projektNr', 'zeichnung', 'bibliothek']) q.delete(k);
   history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
   if (!pfad.length || pfad.length > 12 || pfad.some(t => t === '.' || t === '..' || /[\\:*?"<>|]/.test(t))) { toast('Die Übergabe vom Dashboard enthält keinen gültigen Ordner.'); return; }
+  if (bib && !CONFIG.bibliotheken?.[bib]) { toast('Die Übergabe nennt eine unbekannte Bibliothek.'); return; }
   const ziel = pfad.join('/');
-  const gleicherOrdner = ordner?.pfad === ziel;
+  const gleicherOrdner = ordner?.pfad === ziel && bibVon(ordner) === bib;
+  const neuerOrdner = () => ({ id: null, name: baustelle, pfad: ziel, ...(bib ? { bibliothek: bib } : {}) });
   if (zeichnung && !/[\\/:*?"<>|]/.test(zeichnung)) { // gespeicherte Zeichnung weiterbearbeiten: Ordner setzen, Skizze bleibt bis zum Öffnen
-    if (!gleicherOrdner) ordnerAnzeigen({ id: null, name: baustelle, pfad: ziel });
-    sessionStorage.setItem(WUNSCH, JSON.stringify({ pfad: ziel, name: zeichnung }));
+    if (!gleicherOrdner) ordnerAnzeigen(neuerOrdner());
+    sessionStorage.setItem(WUNSCH, JSON.stringify({ pfad: ziel, name: zeichnung, bib }));
     return;
   }
-  if (!editor.istLeer() && !gleicherOrdner && !(await frage(`Neues Aufmaß für "${baustelle}" beginnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.`, 'Neu beginnen'))) return;
+  if (!editor.istLeer() && !gleicherOrdner && !(await frage(`${bib ? 'Neue Skizze' : 'Neues Aufmaß'} für "${baustelle}" beginnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.`, 'Neu beginnen'))) return;
   if (!gleicherOrdner) {
     editor.leeren();
     $('skizzenName').value = '';
-    ordnerAnzeigen({ id: null, name: baustelle, pfad: ziel });
+    ordnerAnzeigen(neuerOrdner());
   }
-  const k = { ...editor.kopf, ...kopfAusOrdnername(baustelle) };
+  const k = { ...editor.kopf, ...(bib ? { kunde: '', baustelle, projektNr: '' } : kopfAusOrdnername(baustelle)) };
   if (projektNr) k.projektNr = projektNr;
   editor.kopfSetzen(k);
   kopfAutomatisch();
   await entwurfSofort();
-  toast(`Aufmaß für ${baustelle}.`);
+  toast(`${bib ? 'Skizze' : 'Aufmaß'} für ${baustelle}.`);
 }
 
 /** Vom Dashboard gewünschte Zeichnung öffnen, sobald die Anmeldung steht */
@@ -867,16 +887,17 @@ async function wunschOeffnen() {
   try { w = JSON.parse(sessionStorage.getItem(WUNSCH) || 'null'); } catch { /* unlesbar */ }
   if (!w || !sp.istEingerichtet() || !sp.angemeldet()) return;
   sessionStorage.removeItem(WUNSCH);
-  if (!ordner || ordner.pfad !== w.pfad) return;
+  if (!ordner || ordner.pfad !== w.pfad || bibVon(ordner) !== (w.bib || '')) return;
   const datei = `${w.name}.aufmass`;
   try {
     status('Öffne ...');
-    if (!ordner.id) { ordner.id = (await sp.ordnerPerPfad(ordner.pfad)).id; speicher.schreiben('ordner', ordner); }
-    const unter = await sp.unterordnerHolen(ordner.id, ZEICHNUNGEN);
-    let treffer = unter ? (await sp.dateienImOrdner(unter.id, '.aufmass')).find(d => d.name === datei) : null;
-    if (!treffer) treffer = (await sp.dateienImOrdner(ordner.id, '.aufmass')).find(d => d.name === datei); // ältere liegen direkt im Ordner
+    const lw = lwVon(ordner);
+    if (!ordner.id) { ordner.id = (await sp.ordnerPerPfad(ordner.pfad, lw)).id; speicher.schreiben('ordner', ordner); }
+    const unter = await sp.unterordnerHolen(ordner.id, ZEICHNUNGEN, lw);
+    let treffer = unter ? (await sp.dateienImOrdner(unter.id, '.aufmass', lw)).find(d => d.name === datei) : null;
+    if (!treffer) treffer = (await sp.dateienImOrdner(ordner.id, '.aufmass', lw)).find(d => d.name === datei); // ältere liegen direkt im Ordner
     if (!treffer) { toast(`Die Zeichnung "${w.name}" liegt nicht mehr in diesem Ordner.`); return; }
-    await zeichnungUebernehmen(await sp.dateiText(treffer.id), treffer.name);
+    await zeichnungUebernehmen(await sp.dateiText(treffer.id, lw), treffer.name);
   } catch (e) {
     toast('Öffnen fehlgeschlagen: ' + fehlerArt(e).text + '.');
   } finally { warteschlangeAnzeigen(); }
@@ -912,10 +933,10 @@ async function warteschlangeAbarbeiten(alle = false, nurId = null) {
         // kam ein früherer Versuch doch an (Antwort verloren), nicht noch einmal hochladen.
         // Unsere Datei = seit diesem Versuch angelegt, gleicher Name oder von SharePoint umbenannt, gleicher Inhalt.
         await ordnerIdSichern(e.ordner);
-        if (!(e.versuch && await sp.dateiVorhanden(e.ordner.id, e.name, e.blob, e.versuch))) {
+        if (!(e.versuch && await sp.dateiVorhanden(e.ordner.id, e.name, e.blob, e.versuch, lwVon(e.ordner)))) {
           e.versuch = Date.now();
           await speicher.warteschlangeAktualisieren(e);
-          await sp.hochladen(e.ordner.id, e.name, e.blob);
+          await sp.hochladen(e.ordner.id, e.name, e.blob, lwVon(e.ordner));
         }
         await speicher.ausWarteschlange(e.id);
         toast(`Nachgeladen: ${e.name}`);
@@ -1047,14 +1068,15 @@ async function oeffnenDialog() {
   zeile('Lade ...');
   try {
     if (!ordner.id) { // Ordner kam vom Dashboard und existiert vielleicht noch nicht
-      try { ordner.id = (await sp.ordnerPerPfad(ordner.pfad)).id; speicher.schreiben('ordner', ordner); }
+      try { ordner.id = (await sp.ordnerPerPfad(ordner.pfad, lwVon(ordner))).id; speicher.schreiben('ordner', ordner); }
       catch (e) { if (e.status === 404) { if (nr === oeffnenAnfrage) zeile('In diesem Ordner liegt noch keine Zeichnung zum Weiterbearbeiten.'); return; } throw e; }
     }
-    let dateien = await sp.dateienImOrdner(ordner.id, '.aufmass');
+    const lw = lwVon(ordner);
+    let dateien = await sp.dateienImOrdner(ordner.id, '.aufmass', lw);
     // neue Zeichnungen liegen im Unterordner, ältere noch direkt im Projektordner
-    const unter = await sp.unterordnerHolen(ordner.id, ZEICHNUNGEN);
+    const unter = await sp.unterordnerHolen(ordner.id, ZEICHNUNGEN, lw);
     if (unter) {
-      dateien = (await sp.dateienImOrdner(unter.id, '.aufmass')).concat(dateien);
+      dateien = (await sp.dateienImOrdner(unter.id, '.aufmass', lw)).concat(dateien);
       dateien.sort((a, b) => String(b.geaendert).localeCompare(String(a.geaendert)));
     }
     if (nr !== oeffnenAnfrage) return;
@@ -1070,7 +1092,7 @@ async function oeffnenDialog() {
       li.onclick = async () => {
         try {
           status('Öffne ...');
-          const text = await sp.dateiText(d.id);
+          const text = await sp.dateiText(d.id, lw);
           if (await zeichnungUebernehmen(text, d.name)) $('dlgOeffnen').close();
         } catch (e) {
           toast('Öffnen fehlgeschlagen: ' + fehlerArt(e).text + '.');

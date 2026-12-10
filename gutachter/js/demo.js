@@ -13,6 +13,8 @@ lager.set(P + '/2026/Beispiel Abnahme', [d('Stellungnahme Beispiel.pdf', P + '/2
 const F = P + '/2026/Beispiel Flachdach';
 lager.set(F, ['01 Auftrag & Schriftverkehr', '02 Unterlagen & Pläne', '03 Ortstermin Bilder', '04 Aufmaß & Skizzen', '05 Notizen & Diktate', '06 Gutachten', '07 Rechnung'].map(n => o(n, F)));
 lager.set(F + '/01 Auftrag & Schriftverkehr', [d('Vertrag Beispiel.pdf', F + '/01 Auftrag & Schriftverkehr')]);
+lager.set(F + '/04 Aufmaß & Skizzen', [o('Zeichnungen', F + '/04 Aufmaß & Skizzen'), d('Skizze Beispiel Flachdach 2026-12-10.pdf', F + '/04 Aufmaß & Skizzen')]);
+lager.set(F + '/04 Aufmaß & Skizzen/Zeichnungen', [d('Skizze Beispiel Flachdach 2026-12-10.aufmass', F + '/04 Aufmaß & Skizzen/Zeichnungen')]);
 lager.set(G, [o('2026', G)]);
 lager.set(G + '/2026', [o('Beispiel gegen Muster', G + '/2026')]);
 lager.set(G + '/2026/Beispiel gegen Muster', []);
