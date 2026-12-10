@@ -1,7 +1,7 @@
 // Service Worker: hält die App offline verfügbar (Baustelle ohne Netz).
 // Start immer sofort aus dem Speicher. Im Hintergrund holt er die Dateien neu; hat sich etwas
 // geändert, meldet er das der App ("Neue Version, neu laden"). VERSION bei größeren Umbauten hochzählen.
-const VERSION = 'aufmass-v31';
+const VERSION = 'aufmass-v32';
 const DATEIEN = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/editor.js', 'js/formen.js', 'js/details.js', 'js/zuschnitt.js', 'js/handschrift.js', 'js/profile.js', 'js/ziffern.json', 'js/pdf.js', 'js/pdfvektor.js', 'js/graph.js', 'js/speicher.js', 'js/config.js',
