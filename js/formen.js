@@ -2,7 +2,7 @@
 // Aus einer handgezeichneten Punktfolge wird eine saubere Form:
 // Gerade, Linienzug (z. B. Kantteil-Profil), Rechteck, Vieleck, Kreis oder Ellipse.
 
-const WINKEL_FANG_GRAD = 10;     // so nah an 0/45/90 Grad wird eingerastet
+const WINKEL_FANG_GRAD = 7;      // so nah an 0/45/90 Grad wird eingerastet
 const ENDPUNKT_FANG_PX = 22;     // so nah an einem vorhandenen Endpunkt wird angedockt
 
 function abstand(a, b) {
@@ -270,23 +270,7 @@ function istRechterWinkel(a, b, c) {
  * @param {number} massstab Bildschirm-Zoom, damit Toleranzen in Fingerbreite gelten
  * @returns {object} Form ohne Farbe/Stärke: {typ:'linie'|'linienzug'|'vieleck'|'kreis'|'ellipse', ...}
  */
-/** Punkt auf den nächsten Kreuzungspunkt des Rasters legen */
-const aufRaster = (q, r) => [Math.round(q[0] / r) * r, Math.round(q[1] / r) * r];
-/** Ecken auf das Raster legen. Ein angedockter Punkt (fest) bleibt, wo er ist; doppelte Nachbarn entfallen. */
-function eckenAufRaster(punkte, r, fest = []) {
-  const out = [];
-  punkte.forEach((q, i) => {
-    const z = fest.includes(i) ? [q[0], q[1]] : aufRaster(q, r);
-    if (!out.length || abstand(out[out.length - 1], z) > 0.01) out.push(z);
-  });
-  return out;
-}
-
-/**
- * @param raster Kästchengröße in Blatteinheiten; größer 0: Ecken und Enden rasten auf die Kreuzungspunkte ein
- *   (Andocken an vorhandene Endpunkte hat Vorrang, Rundungen, Kreise und Ellipsen bleiben frei).
- */
-export function formErkennen(roh, endpunkte = [], massstab = 1, raster = 0) {
+export function formErkennen(roh, endpunkte = [], massstab = 1) {
   const p = roh.filter((q, i) => i === 0 || abstand(q, roh[i - 1]) > 0.5);
   const fang = ENDPUNKT_FANG_PX / massstab;
   if (p.length < 2) return { typ: 'linienzug', punkte: p.length ? [p[0], p[0]] : [] };
@@ -300,11 +284,6 @@ export function formErkennen(roh, endpunkte = [], massstab = 1, raster = 0) {
   // 1. Gerade: Sehne fast so lang wie der Weg
   if (d / L > 0.92) {
     const s = andocken(a, endpunkte, fang);
-    if (raster > 0) {
-      const zr = andocken(e, endpunkte, fang);
-      const g = eckenAufRaster([s, zr], raster, [s !== a ? 0 : -1, zr !== e ? 1 : -1]);
-      if (g.length === 2) return { typ: 'linie', punkte: g };
-    }
     let z = winkelFangen(s, e);
     z = andocken(z, endpunkte, fang);
     return { typ: 'linie', punkte: [s, z] };
@@ -367,10 +346,6 @@ export function formErkennen(roh, endpunkte = [], massstab = 1, raster = 0) {
         const rest = Math.abs(w - Math.round(w / 90) * 90);
         if (rest <= WINKEL_FANG_GRAD * 1.5) {
           const r = rahmen(ecken);
-          if (raster > 0) {
-            const [o, u] = [aufRaster([r.minX, r.minY], raster), aufRaster([r.maxX, r.maxY], raster)];
-            if (u[0] > o[0] && u[1] > o[1]) Object.assign(r, { minX: o[0], minY: o[1], maxX: u[0], maxY: u[1] });
-          }
           return {
             typ: 'vieleck',
             punkte: [[r.minX, r.minY], [r.maxX, r.minY], [r.maxX, r.maxY], [r.minX, r.maxY]],
@@ -379,11 +354,6 @@ export function formErkennen(roh, endpunkte = [], massstab = 1, raster = 0) {
       }
     }
     if (ecken.length >= 3) {
-      if (raster > 0) {
-        const g = eckenAufRaster(ecken, raster);
-        if (g.length > 1 && abstand(g[0], g[g.length - 1]) < 0.01) g.pop();
-        if (g.length >= 3) return { typ: 'vieleck', punkte: g };
-      }
       return { typ: 'vieleck', punkte: eckenFangen(ecken) };
     }
     return { typ: 'kreis', cx: k.cx, cy: k.cy, r: k.r };
@@ -399,18 +369,9 @@ export function formErkennen(roh, endpunkte = [], massstab = 1, raster = 0) {
     return { typ: 'linienzug', punkte: gef, rund: zug.rund };
   }
   const ecken = zug.punkte;
-  const erster = ecken[0], letzterP = ecken[ecken.length - 1];
   ecken[0] = andocken(ecken[0], endpunkte, fang);
-  let gefangen = null;
-  if (raster > 0) {
-    const ende = andocken(letzterP, endpunkte, fang);
-    const g = eckenAufRaster([...ecken.slice(0, -1), ende], raster, [ecken[0] !== erster ? 0 : -1, ende !== letzterP ? ecken.length - 1 : -1]);
-    if (g.length >= 2) gefangen = g;
-  }
-  if (!gefangen) {
-    gefangen = eckenFangen(ecken);
-    gefangen[gefangen.length - 1] = andocken(gefangen[gefangen.length - 1], endpunkte, fang);
-  }
+  const gefangen = eckenFangen(ecken);
+  gefangen[gefangen.length - 1] = andocken(gefangen[gefangen.length - 1], endpunkte, fang);
   const u = umschlaegeErkennen(gefangen);
   if (u.ohneMass.length) return { typ: 'linienzug', punkte: u.punkte, ohneMass: u.ohneMass };
   return { typ: gefangen.length === 2 ? 'linie' : 'linienzug', punkte: gefangen };
