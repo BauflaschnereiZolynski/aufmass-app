@@ -65,7 +65,16 @@ const merkeZustand = () => localStorage.setItem('dashboard-zustand', JSON.string
 const sicht = (s) => { document.body.dataset.sicht = s; };
 
 const aktBereich = () => bereiche.find(b => b.name === zustand.bereich) || null;
-const ordnerPfad = (ordnerName) => `${CONFIG.wurzel}/${sauber(zustand.bereich)}/${sauber(zustand.baustelle)}/${ordnerName}`;
+const ordnerPfad = (ordnerName) => `${CONFIG.wurzel}/${sauber(zustand.bereich)}/${sauber(zustand.baustelle)}${ordnerName ? '/' + ordnerName : ''}`;
+// Freie Bereiche (Fertigung usw.): echte Ordner aus SharePoint statt 01 bis 08. zustand.ordner ist dort der
+// Weg unterhalb der Mappe ("UWE/Kantteile"), leer = die Mappe selbst.
+const frei = () => (CONFIG.freieBereiche || []).includes(zustand.bereich);
+const aktOrdner = () => (frei() ? zustand.ordner || '' : zustand.ordner);
+const hatOrdner = () => !!zustand.baustelle && (frei() || !!zustand.ordner);
+const ordnerDef = () => (frei()
+  ? { name: (zustand.ordner || '').split('/').pop() || zustand.baustelle, art: 'ordner', frei: true, aktionen: ['foto', 'datei'], text: '' }
+  : CONFIG.ordner.find(x => x.name === zustand.ordner));
+const freiOrdner = {}; // Pfad der Mappe -> Namen der Unterordner
 
 // ---------- Datendatei je Baustelle (baustelle.json im Ordner der Baustelle) ----------
 const DATEI = 'baustelle.json';
@@ -222,6 +231,26 @@ function baustelleZeichnen() {
   infoZeichnen();
   const kacheln = $('kacheln');
   kacheln.replaceChildren();
+  if (frei()) {
+    const mappe = ordnerPfad('');
+    const namen = freiOrdner[mappe];
+    if (!namen) {
+      kacheln.append(el('p', { class: 'grau' }, 'Lade Ordner …'));
+      sp.inhalt(mappe).then(l => { freiOrdner[mappe] = l.filter(d => d.ordner).map(d => d.name).sort((a, b) => a.localeCompare(b, 'de')); })
+        .catch(() => { freiOrdner[mappe] = []; })
+        .then(() => { if (frei() && ordnerPfad('') === mappe) baustelleZeichnen(); });
+    } else {
+      const oben = (zustand.ordner || '').split('/')[0];
+      for (const n of namen) {
+        kacheln.append(el('button', {
+          type: 'button', 'aria-current': n === oben ? 'true' : null,
+          onclick: () => { zustand.ordner = n; baustelleZeichnen(); ordnerZeichnen(); },
+        }, ordnerSymbol(), el('span', {}, n)));
+      }
+    }
+    $('ordnerFeld').hidden = false;
+    return;
+  }
   for (const o of CONFIG.ordner) {
     if (o.nurBuero && !buero) continue; // für Monteure gar nicht vorhanden
     const ansicht = o.art !== 'ordner';
@@ -287,15 +316,15 @@ async function aktDatenLaden() {
   if (b !== zustand.bereich || n !== zustand.baustelle || JSON.stringify(d) === vorher) return;
   const nrAlt = JSON.parse(vorher)?.projektNr || '';
   infoZeichnen();
-  const o = CONFIG.ordner.find(x => x.name === zustand.ordner);
+  const o = ordnerDef();
   if (o && o.art !== 'ordner' && (d?.projektNr || '') !== nrAlt) ordnerZeichnen();
 }
 
 let ordnerLauf = 0; // nur die jüngste Anfrage darf die Dateiliste füllen
 
 async function ordnerZeichnen() {
-  const o = CONFIG.ordner.find(x => x.name === zustand.ordner);
-  if (!o || !zustand.baustelle) { $('ordnerFeld').hidden = true; return; }
+  const o = ordnerDef();
+  if (!o || !hatOrdner()) { $('ordnerFeld').hidden = true; return; }
   const lauf = ++ordnerLauf;
   $('ordnerFeld').hidden = false;
   $('ordnerName').textContent = o.name;
@@ -306,13 +335,24 @@ async function ordnerZeichnen() {
   dateien.replaceChildren(el('p', { class: 'grau' }, 'Lade …'));
   aktionenZeichnen(o);
 
-  let liste = [];
+  let liste = [], unter = [];
   try {
-    if (o.art === 'ordner') {
+    if (o.frei) {
+      const weg = aktOrdner();
+      $('ordnerPfad').textContent = ordnerPfad(weg);
+      const alles = await sp.inhalt(ordnerPfad(weg));
+      unter = alles.filter(d => d.ordner).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+      liste = alles.filter(d => !d.ordner && !(weg === '' && d.name === DATEI));
+      if (!liste.length && !unter.length) { hinweis.textContent = 'Dieser Ordner ist leer.'; hinweis.hidden = false; }
+    } else if (o.art === 'ordner') {
       $('ordnerPfad').textContent = ordnerPfad(o.name);
       liste = (await sp.inhalt(ordnerPfad(o.name))).filter(d => !d.ordner);
       if (!liste.length) { hinweis.textContent = 'Noch leer. Der Ordner entsteht in SharePoint, sobald du hier etwas speicherst.'; hinweis.hidden = false; }
     } else {
+      // Erst die Datendatei (Projekt-Nr.), damit nur einmal gesucht wird
+      const eigeneLauf = o.art === 'auftrag' ? sp.inhalt(ordnerPfad(o.name)).catch(() => []) : Promise.resolve([]);
+      await datenVon(zustand.bereich, zustand.baustelle);
+      if (lauf !== ordnerLauf) return;
       const { begriff, sicher } = suchbegriff(zustand.baustelle, aktNr());
       const quellen = o.art === 'auftrag' ? [CONFIG.auftragOrdner] : CONFIG.belegOrdner;
       $('ordnerPfad').textContent = quellen.join(', ');
@@ -325,7 +365,7 @@ async function ordnerZeichnen() {
         if (!gut.length) throw antworten[0].reason;
         liste = gut.flatMap(a => a.value);
         if (o.art === 'auftrag') { // dazu, was im Ordner der Baustelle selbst liegt (Bestand aus MemoMeister)
-          const eigene = (await sp.inhalt(ordnerPfad(o.name)).catch(() => [])).filter(d => !d.ordner);
+          const eigene = (await eigeneLauf).filter(d => !d.ordner);
           const namen = new Set(eigene.map(d => d.name));
           liste = eigene.concat(liste.filter(d => !namen.has(d.name)));
         }
@@ -345,6 +385,16 @@ async function ordnerZeichnen() {
   if (lauf !== ordnerLauf) return;
   liste.sort((a, b) => String(b.geaendert).localeCompare(String(a.geaendert)));
   dateien.replaceChildren();
+  if (o.frei) {
+    const weg = aktOrdner();
+    const hin = (ziel) => { zustand.ordner = ziel; baustelleZeichnen(); ordnerZeichnen(); };
+    if (weg) dateien.append(el('a', { href: '#', onclick: (e) => { e.preventDefault(); hin(weg.split('/').slice(0, -1).join('/')); } },
+      el('span', { class: 'bild' }, '←'), el('span', {}, 'Zurück'), el('span', { class: 'grau' }, '')));
+    for (const d of unter) {
+      dateien.append(el('a', { href: '#', onclick: (e) => { e.preventDefault(); hin(weg ? weg + '/' + d.name : d.name); } },
+        el('span', { class: 'bild' }, 'ORDN'), el('span', {}, d.name), el('span', { class: 'grau' }, 'Ordner')));
+    }
+  }
   for (const d of liste) {
     const endung = (d.name.split('.').pop() || '').toUpperCase().slice(0, 4);
     const bild = d.bild
@@ -464,8 +514,8 @@ async function speichern(pfad, name, blob) {
 }
 
 async function dateienSpeichern(dateien, namen) {
-  if (!zustand.ordner || !dateien.length) return;
-  const pfad = ordnerPfad(zustand.ordner);
+  if (!hatOrdner() || !dateien.length) return;
+  const pfad = ordnerPfad(aktOrdner());
   let gespeichert = 0, gemerkt = 0;
   try {
     for (let i = 0; i < dateien.length; i++) {
@@ -495,7 +545,7 @@ $('wahlDatei').onchange = (e) => { dateienSpeichern([...e.target.files]); e.targ
 
 function notizDialog() {
   $('notizText').value = '';
-  $('notizZiel').textContent = `${zustand.baustelle}, ${zustand.ordner}`;
+  $('notizZiel').textContent = `${zustand.baustelle}, ${aktOrdner() || 'Mappe'}`;
   $('dlgNotiz').showModal();
 }
 $('dlgNotiz').addEventListener('close', () => {
