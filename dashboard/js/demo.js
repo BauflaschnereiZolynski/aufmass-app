@@ -20,7 +20,8 @@ const o = (name, pfad) => ({ id: name, name, ordner: true, groesse: 0, geaendert
 const d = (name, pfad) => ({ id: name, name, ordner: false, groesse: 1000, geaendert: '2026-11-18T08:00:00Z', url: '#', bild: null, pfad });
 const SERIE = '04_Baustellen/Fertigung/Beispiel Serie';
 lager.set(SERIE, [o('Serienteile', SERIE), o('Kiesleisten', SERIE), d('baustelle.json', SERIE)]);
-lager.set(SERIE + '/Serienteile', [o('Grundbleche', SERIE + '/Serienteile'), d('Zeichnung Serienteil.pdf', SERIE + '/Serienteile')]);
+lager.set(SERIE + '/Serienteile', [o('Grundbleche', SERIE + '/Serienteile'), o('Zeichnungen', SERIE + '/Serienteile'), d('Zeichnung Serienteil.pdf', SERIE + '/Serienteile')]);
+lager.set(SERIE + '/Serienteile/Zeichnungen', [d('Zeichnung Serienteil.aufmass', SERIE + '/Serienteile/Zeichnungen')]);
 lager.set(SERIE + '/Serienteile/Grundbleche', [d('Grundblech 1.pdf', SERIE + '/Serienteile/Grundbleche')]);
 
 export const eigeneJson = async () => LISTE;

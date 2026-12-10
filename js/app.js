@@ -825,7 +825,9 @@ async function ordnerIdSichern(o) {
 }
 
 // ---------- Übergabe vom Dashboard ----------
-// Aufruf: ?ordner=<Pfad ab Bibliothek>&baustelle=<Name>&projektNr=<Nr.>
+// Aufruf: ?ordner=<Pfad ab Bibliothek>&baustelle=<Name>&projektNr=<Nr.>&zeichnung=<Name ohne Endung>
+// Mit zeichnung öffnet die App nach der Anmeldung genau diese gespeicherte Zeichnung zum Weiterbearbeiten.
+const WUNSCH = 'aufmass-zeichnung-oeffnen'; // übersteht die Umleitung zur Anmeldung
 // Setzt Zielordner und Blattkopf. Der Ordner entsteht erst beim Speichern.
 async function uebergabeAnnehmen() {
   const q = new URLSearchParams(location.search);
@@ -834,11 +836,17 @@ async function uebergabeAnnehmen() {
   const baustelle = bereinigen(q.get('baustelle')) || pfad[pfad.length - 1] || '';
   const projektNr = (q.get('projektNr') || '').replace(/[^\w\-\/ .]/g, '').slice(0, 30);
   // Angaben aus der Adresse nehmen, damit ein Neuladen nicht noch einmal fragt
-  for (const k of ['ordner', 'baustelle', 'projektNr']) q.delete(k);
+  const zeichnung = (q.get('zeichnung') || '').trim().slice(0, 200);
+  for (const k of ['ordner', 'baustelle', 'projektNr', 'zeichnung']) q.delete(k);
   history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
   if (!pfad.length || pfad.length > 12 || pfad.some(t => t === '.' || t === '..' || /[\\:*?"<>|]/.test(t))) { toast('Die Übergabe vom Dashboard enthält keinen gültigen Ordner.'); return; }
   const ziel = pfad.join('/');
   const gleicherOrdner = ordner?.pfad === ziel;
+  if (zeichnung && !/[\\/:*?"<>|]/.test(zeichnung)) { // gespeicherte Zeichnung weiterbearbeiten: Ordner setzen, Skizze bleibt bis zum Öffnen
+    if (!gleicherOrdner) ordnerAnzeigen({ id: null, name: baustelle, pfad: ziel });
+    sessionStorage.setItem(WUNSCH, JSON.stringify({ pfad: ziel, name: zeichnung }));
+    return;
+  }
   if (!editor.istLeer() && !gleicherOrdner && !(await frage(`Neues Aufmaß für "${baustelle}" beginnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.`, 'Neu beginnen'))) return;
   if (!gleicherOrdner) {
     editor.leeren();
@@ -851,6 +859,27 @@ async function uebergabeAnnehmen() {
   kopfAutomatisch();
   await entwurfSofort();
   toast(`Aufmaß für ${baustelle}.`);
+}
+
+/** Vom Dashboard gewünschte Zeichnung öffnen, sobald die Anmeldung steht */
+async function wunschOeffnen() {
+  let w = null;
+  try { w = JSON.parse(sessionStorage.getItem(WUNSCH) || 'null'); } catch { /* unlesbar */ }
+  if (!w || !sp.istEingerichtet() || !sp.angemeldet()) return;
+  sessionStorage.removeItem(WUNSCH);
+  if (!ordner || ordner.pfad !== w.pfad) return;
+  const datei = `${w.name}.aufmass`;
+  try {
+    status('Öffne ...');
+    if (!ordner.id) { ordner.id = (await sp.ordnerPerPfad(ordner.pfad)).id; speicher.schreiben('ordner', ordner); }
+    const unter = await sp.unterordnerHolen(ordner.id, ZEICHNUNGEN);
+    let treffer = unter ? (await sp.dateienImOrdner(unter.id, '.aufmass')).find(d => d.name === datei) : null;
+    if (!treffer) treffer = (await sp.dateienImOrdner(ordner.id, '.aufmass')).find(d => d.name === datei); // ältere liegen direkt im Ordner
+    if (!treffer) { toast(`Die Zeichnung "${w.name}" liegt nicht mehr in diesem Ordner.`); return; }
+    await zeichnungUebernehmen(await sp.dateiText(treffer.id), treffer.name);
+  } catch (e) {
+    toast('Öffnen fehlgeschlagen: ' + fehlerArt(e).text + '.');
+  } finally { warteschlangeAnzeigen(); }
 }
 
 // ---------- Warteschlange (noch nicht in SharePoint) ----------
@@ -1101,6 +1130,8 @@ async function entwurfSofort() {
   } catch (e) {
     toast('Anmeldung fehlgeschlagen: ' + e.message);
   }
+  if (sessionStorage.getItem(WUNSCH) && sp.istEingerichtet() && !sp.angemeldet()) toast('Bitte oben rechts anmelden, dann öffnet sich die Zeichnung.');
+  wunschOeffnen();
   kontoAnzeigen();
   kopfAutomatisch();
   profile.abgleichen().catch(() => {});
