@@ -77,7 +77,8 @@ function siehtNachZahlAus(striche, erg) {
   for (const t of erg.teile) {
     const w = t.r.maxX - t.r.minX, h = t.r.maxY - t.r.minY;
     if (h < 0.5 * hoehe) return false; // Ziffern sind etwa gleich hoch
-    if (w > 1.3 * h) return false;     // lange waagrechte Striche sind keine Ziffern
+    // lange waagrechte Striche sind keine Ziffern; die 1 mit langem Aufstrich darf breiter sein
+    if (w > (t.ziffer === '1' ? 1.8 : 1.3) * h) return false;
   }
   // kein Strich darf andere Zeichnung berühren
   const andere = editor.elemente.filter(e => !striche.includes(e) && e.typ !== 'bild' && e.typ !== 'text');
@@ -96,6 +97,46 @@ function siehtNachZahlAus(striche, erg) {
   return true;
 }
 
+// Zahl aus einer Strichgruppe lesen. Gedreht wird nur gelesen, wenn wirklich hochkant geschrieben
+// wurde: mehrere Striche übereinander (Gruppe deutlich höher als breit) oder eine einzelne liegende Ziffer.
+function zahlLesen(klein, pruefStriche) {
+  const g = hs.stricheRahmen(klein);
+  const mitte = [(g.minX + g.maxX) / 2, (g.minY + g.maxY) / 2];
+  const lesen = (dreh) => {
+    const kopie = dreh ? klein.map(st => ({ ...st, punkte: st.punkte.map(q => dreh > 0
+      ? [mitte[0] - (q[1] - mitte[1]), mitte[1] + (q[0] - mitte[0]), q[2]]
+      : [mitte[0] + (q[1] - mitte[1]), mitte[1] - (q[0] - mitte[0]), q[2]]) })) : klein;
+    const e = hs.zahlErkennen(kopie);
+    if (!e || !Number.isFinite(e.wert) || e.wert <= 0) return null;
+    return siehtNachZahlAus(pruefStriche || klein, e) ? e : null;
+  };
+  let erg = lesen(0);
+  const gw = g.maxX - g.minX, gh = g.maxY - g.minY;
+  // hochkant: gedreht stehen mehrere Ziffern nebeneinander (aufrecht lägen sie übereinander)
+  const gedrehtTeile = klein.length >= 2
+    ? hs.inZiffernTeilen(klein.map(st => ({ ...st, punkte: st.punkte.map(q => [mitte[0] - (q[1] - mitte[1]), mitte[1] + (q[0] - mitte[0]), q[2]]) }))).length : 1;
+  const hochkant = (gedrehtTeile >= 2 && gh > 1.25 * gw) || (klein.length === 1 && gw > 1.1 * gh);
+  const nah = editor.schenkelNahe(mitte, Math.max(350, Math.max(gw, gh) * 3));
+  if (nah && hochkant) {
+    const st = schenkelStrecke(nah.el, nah.i);
+    const steil = st?.a && st?.b && Math.abs(st.b[1] - st.a[1]) > Math.abs(st.b[0] - st.a[0]);
+    if (steil) {
+      const hoch = lesen(1), runter = lesen(-1);
+      let gedreht = hoch;
+      if (runter && (!hoch || runter.sicherheit > 1.5 * hoch.sicherheit)) gedreht = runter;
+      if (gedreht && (!erg || gedreht.sicherheit > 1.25 * erg.sicherheit)) erg = gedreht;
+    }
+  }
+  return erg ? { erg, g, mitte } : null;
+}
+
+// Länge in Metern setzen (geschrieben mit m oder Wellenlinie, oder im Fenster getippt)
+function laengeUebernehmen(el, wert) {
+  editor.bauteilAngabeSetzen(el, { laenge: wert });
+  const text = wert.toFixed(2).replace('.', ',');
+  toast(`Länge ${text} m übernommen`, { text: 'Ändern', aktion: () => massDialog({ laengeVon: el, wert: el.laenge }) });
+}
+
 async function handAuswerten(gruppe) {
   const quelle = Array.isArray(gruppe) ? gruppe : neueStriche;
   if (!Array.isArray(gruppe)) neueStriche = [];
@@ -106,68 +147,123 @@ async function handAuswerten(gruppe) {
   // nur kleine Striche (Schrift), große sind Zeichnung
   const klein = striche.filter(s => { const r = hs.stricheRahmen([s]); return r.maxY - r.minY < 450 && r.maxX - r.minX < 450; });
   if (!klein.length || klein.length < striche.length) return;
-  const g = hs.stricheRahmen(klein);
-  const mitte = [(g.minX + g.maxX) / 2, (g.minY + g.maxY) / 2];
-  // Lesen in drei Lagen: aufrecht, von unten nach oben geschrieben (wie in Bauzeichnungen), von oben nach unten
-  const lesen = (dreh) => {
-    const kopie = dreh ? klein.map(st => ({ ...st, punkte: st.punkte.map(q => dreh > 0
-      ? [mitte[0] - (q[1] - mitte[1]), mitte[1] + (q[0] - mitte[0]), q[2]]
-      : [mitte[0] + (q[1] - mitte[1]), mitte[1] - (q[0] - mitte[0]), q[2]]) })) : klein;
-    const e = hs.zahlErkennen(kopie);
-    if (!e || !Number.isFinite(e.wert) || e.wert <= 0) return null;
-    return siehtNachZahlAus(klein, e) ? e : null;
-  };
-  let erg = lesen(0);
-  // gedreht nur neben einem steilen Schenkel und nur, wenn es deutlich besser passt als aufrecht
-  const nah = editor.schenkelNahe(mitte, Math.max(350, Math.max(g.maxX - g.minX, g.maxY - g.minY) * 3));
-  if (nah) {
-    const st = schenkelStrecke(nah.el, nah.i);
-    const steil = st?.a && st?.b && Math.abs(st.b[1] - st.a[1]) > Math.abs(st.b[0] - st.a[0]);
-    if (steil) {
-      const hoch = lesen(1), runter = lesen(-1);
-      let gedreht = hoch;
-      if (runter && (!hoch || runter.sicherheit > 1.5 * hoch.sicherheit)) gedreht = runter;
-      if (gedreht && (!erg || gedreht.sicherheit > 1.25 * erg.sicherheit)) erg = gedreht;
+
+  // Meter-Zeichen allein nachgesetzt (nach einer Pause): die Zahl links davon wird zur Länge
+  if (klein.length === 1 && hs.istMeterZeichen(klein[0])) {
+    const m = hs.stricheRahmen(klein);
+    const alle = new Map(editor.elemente.filter(x => x.sid).map(x => [x.sid, x]));
+    for (const el of editor.elemente) {
+      for (const [i, sids] of Object.entries(el.masseHand || {})) {
+        if (!Array.isArray(sids) || el.masse?.[i] == null) continue;
+        const st = sids.map(id => alle.get(id)).filter(Boolean);
+        if (st.length !== sids.length) continue;
+        const z = hs.stricheRahmen(st), zh = z.maxY - z.minY;
+        const luecke = m.minX - z.maxX;
+        if (luecke < -0.2 * zh || luecke > 1.5 * zh) continue;       // direkt rechts neben der Zahl
+        if (m.maxY < z.minY || m.minY > z.maxY + 0.3 * zh) continue; // auf gleicher Höhe
+        if (!hs.istMeterZeichen(klein[0], zh)) continue;
+        const wert = el.masse[i];
+        editor.schenkelMassSetzen(el, +i, null, false, true);
+        laengeUebernehmen(el, wert);
+        return;
+      }
+    }
+    return; // eine Wellenlinie allein ist kein Maß
+  }
+
+  // Zahl mit Meter-Zeichen dahinter: Länge des Bauteils, kein Schenkelmaß
+  if (klein.length >= 2) {
+    const sortiert = [...klein].sort((a, b) => hs.stricheRahmen([a]).minX - hs.stricheRahmen([b]).minX);
+    const letzter = sortiert[sortiert.length - 1], rest = sortiert.slice(0, -1);
+    const rr = hs.stricheRahmen(rest), lr = hs.stricheRahmen([letzter]);
+    const zh = rr.maxY - rr.minY;
+    if (lr.minX > rr.maxX - 0.15 * (lr.maxX - lr.minX) && hs.istMeterZeichen(letzter, zh)) {
+      const gelesen = zahlLesen(rest, klein);
+      if (gelesen) {
+        const ziel = editor.bauteilNahe(gelesen.mitte, Math.max(900, zh * 8));
+        if (!ziel) return;
+        laengeUebernehmen(ziel, gelesen.erg.wert);
+      }
+      return; // mit Meter-Zeichen nie als Schenkelmaß deuten
     }
   }
-  if (!erg) return;
+
+  const gelesen = zahlLesen(klein);
+  if (!gelesen) return;
+  const { erg, g, mitte } = gelesen;
   const hoehe = Math.max(g.maxX - g.minX, g.maxY - g.minY);
   const ziel = editor.schenkelNahe(mitte, Math.max(350, hoehe * 3));
   if (!ziel) return;
   // Striche kennzeichnen: Radieren der Zahl entfernt auch das Maß
   const sids = klein.map(s => (s.sid = s.sid || 'h' + Math.random().toString(36).slice(2, 9)));
   editor.schenkelMassSetzen(ziel.el, ziel.i, erg.wert, sids, true); // sofort übernehmen, ohne eigenen Zurück-Schritt
+  editor.schenkelMarkieren(ziel.el, ziel.i, 1200); // kurz zeigen, wohin die Zahl ging
   const text = String(erg.wert).replace('.', ',');
   toast(`${text} cm übernommen`, { text: 'Ändern', aktion: () => massDialog({ bauteil: ziel.el, index: ziel.i, wert: ziel.el.masse?.[ziel.i], hand: sids }) });
 }
 
 // ---------- Maße ----------
+// Ziel: { element } Maßlinie, { bauteil, index, wert, hand } Schenkel, { laengeVon, wert } Länge des Teils
 let massZiel = null;
 function massDialog(ziel) {
   massZiel = ziel;
-  const istLinie = !!ziel.element;
-  $('massTitel').textContent = istLinie ? 'Maßlinie (cm)' : 'Maß für diesen Schenkel (cm)';
+  const dlg = $('dlgMass');
+  const istLinie = !!ziel.element, istLaenge = !!ziel.laengeVon, istSchenkel = !istLinie && !istLaenge;
+  $('massTitel').textContent = istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils (m)' : 'Maß für diesen Schenkel (cm)';
+  $('massHinweis').textContent = istLaenge
+    ? 'Länge in Metern, z. B. 18 oder 2,5. Sie steht neben Z und in der Kantliste und zählt nicht zum Zuschnitt.'
+    : 'Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.';
   $('massEingabe').value = istLinie ? (ziel.element.text || '') : (ziel.wert != null ? String(ziel.wert).replace('.', ',') : '');
   $('massLoeschen').style.display = istLinie || ziel.wert != null ? '' : 'none';
-  $('dlgMass').showModal();
+  $('massWahl').hidden = !istSchenkel;
+  dlg.classList.remove('links', 'rechts');
+  if (istSchenkel) {
+    const liste = editor.schenkelVon(ziel.bauteil), nr = liste.indexOf(ziel.index);
+    const bisher = ziel.wert != null ? `bisher ${String(ziel.wert).replace('.', ',')}` : 'noch ohne Maß';
+    $('massWo').textContent = `Schenkel ${nr + 1} von ${liste.length}, ${bisher}`;
+    $('massZurueck').disabled = nr <= 0;
+    $('massVor').disabled = nr < 0 || nr >= liste.length - 1;
+    editor.schenkelMarkieren(ziel.bauteil, ziel.index); // leuchtet, bis das Fenster zugeht
+    // Fenster auf die andere Bildschirmhälfte, damit der Schenkel sichtbar bleibt
+    const ort = editor.schenkelAmBildschirm(ziel.bauteil, ziel.index);
+    if (ort) dlg.classList.add(ort.x < window.innerWidth / 2 ? 'rechts' : 'links');
+  }
+  if (!dlg.open) dlg.showModal();
   setTimeout(() => { $('massEingabe').focus(); $('massEingabe').select(); }, 50);
 }
-$('massOk').onclick = () => {
+const massZu = () => { $('dlgMass').close(); editor.schenkelMarkieren(null); };
+$('dlgMass').addEventListener('close', () => editor.schenkelMarkieren(null));
+// Eingabe des Fensters übernehmen; false = ungültig, Fenster bleibt offen
+function massSpeichern() {
   const t = $('massEingabe').value.trim();
-  if (massZiel.element) editor.massTextSetzen(massZiel.element, t);
-  else {
-    const z = zahlAus(t, true);
-    if (z == null && t) { toast('Keine gültige Zahl. Bitte z. B. 15 oder 2,5 eingeben.'); $('massEingabe').select(); return; }
-    editor.schenkelMassSetzen(massZiel.bauteil, massZiel.index, z, massZiel.hand);
-  }
-  $('dlgMass').close();
-};
+  if (massZiel.element) { editor.massTextSetzen(massZiel.element, t); return true; }
+  const z = zahlAus(t, true);
+  if (z == null && t) { toast('Keine gültige Zahl. Bitte z. B. 15 oder 2,5 eingeben.'); $('massEingabe').select(); return false; }
+  if (massZiel.laengeVon) { editor.bauteilAngabeSetzen(massZiel.laengeVon, { laenge: z > 0 ? z : null }); return true; }
+  const alt = massZiel.bauteil.masse?.[massZiel.index];
+  if (z == null && alt == null) return true;       // leer gelassen: nichts ändern
+  if (z === alt) return true;                       // unverändert
+  editor.schenkelMassSetzen(massZiel.bauteil, massZiel.index, z, z == null ? false : massZiel.hand);
+  return true;
+}
+$('massOk').onclick = () => { if (massSpeichern()) massZu(); };
+// Pfeile: Eingabe übernehmen und zum Schenkel davor oder danach wechseln
+function massWechseln(schritt) {
+  if (!massZiel?.bauteil || !massSpeichern()) return;
+  const el = massZiel.bauteil, liste = editor.schenkelVon(el);
+  const i = liste[liste.indexOf(massZiel.index) + schritt];
+  if (i == null) return;
+  massDialog({ bauteil: el, index: i, wert: el.masse?.[i], hand: el.masseHand?.[i] });
+}
+$('massZurueck').onclick = () => massWechseln(-1);
+$('massVor').onclick = () => massWechseln(1);
 $('massEingabe').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('massOk').click(); } });
-$('massAbbrechen').onclick = () => $('dlgMass').close();
+$('massAbbrechen').onclick = () => massZu();
 $('massLoeschen').onclick = () => {
   if (massZiel.element) { editor.auswahl = [massZiel.element]; editor.auswahlLoeschen(); }
+  else if (massZiel.laengeVon) editor.bauteilAngabeSetzen(massZiel.laengeVon, { laenge: null });
   else editor.schenkelMassSetzen(massZiel.bauteil, massZiel.index, null);
-  $('dlgMass').close();
+  massZu();
 };
 
 // ---------- Bild ----------
@@ -1175,4 +1271,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen };
+window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, handAuswerten };

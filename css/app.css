@@ -139,3 +139,12 @@ table.kant td.z, table.kant th.z { text-align: right; white-space: nowrap; }
 table.kant input { width: 100%; min-width: 60px; padding: 8px; font-size: 15px; border: 1.5px solid #9aa7b6; border-radius: 6px; box-sizing: border-box; }
 table.kant input.kurz { width: 76px; }
 label.haken[hidden] { display: none; }
+
+/* Maßfenster: Schenkel wechseln; das Fenster rückt zur Seite, damit der leuchtende Schenkel sichtbar bleibt */
+.masswahl { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
+.masswahl[hidden] { display: none; }
+.masswahl button { min-width: 52px; min-height: 44px; font-size: 26px; line-height: 1; }
+.masswahl span { flex: 1; text-align: center; font-weight: 600; }
+#dlgMass.links { margin-left: 12px; margin-top: 12px; }
+#dlgMass.rechts { margin-right: 12px; margin-top: 12px; }
+#dlgMass.links::backdrop, #dlgMass.rechts::backdrop { background: rgba(0, 0, 0, 0.12); }
