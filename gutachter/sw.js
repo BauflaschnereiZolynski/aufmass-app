@@ -1,12 +1,12 @@
 // Service Worker: hält das Gutachten-Dashboard ohne Netz startbar.
 // Bei jeder neuen Version VERSION hochzählen.
-const VERSION = 'gutachter-v7';
+const VERSION = 'gutachter-v8';
 const DATEIEN = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/gutachter.css',
   'js/app.js', 'js/graph.js', 'js/config.js', 'js/warteschlange.js', 'js/demo.js',
   'lib/msal-browser.min.js', 'lib/pdf.min.mjs', 'lib/pdf.worker.min.mjs', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(DATEIEN)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(DATEIEN.map(d => new Request(d, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -19,7 +19,9 @@ self.addEventListener('fetch', (e) => {
   // und hat ihren eigenen Service Worker.
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request).then((r) => {
+    // 'no-cache': immer beim Server nachfragen, statt bis zu 10 Minuten alte Dateien des Browsers zu nehmen.
+    // Unveränderte Dateien kommen dabei nicht neu, der Server bestätigt sie nur.
+    fetch(e.request, { cache: 'no-cache' }).then((r) => {
       const kopie = r.clone();
       caches.open(VERSION).then(c => c.put(e.request, kopie));
       return r;
