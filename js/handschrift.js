@@ -164,7 +164,10 @@ export function zahlErkennen(striche) {
   for (const s of striche) {
     const r = rahmen([s]);
     const gross = Math.max(r.maxX - r.minX, r.maxY - r.minY);
-    if (striche.length > 1 && gross < 0.28 * H && r.minY > ganz.minY + 0.55 * H && kommaX == null) kommaX = (r.minX + r.maxX) / 2;
+    // Komma: schmaler, kurzer Strich in der unteren Hälfte, auch wenn er kräftig geschrieben ist
+    const istKomma = striche.length > 1 && kommaX == null && r.minY > ganz.minY + 0.5 * H
+      && (gross < 0.28 * H || (r.maxY - r.minY < 0.5 * H && r.maxX - r.minX < 0.3 * H));
+    if (istKomma) kommaX = (r.minX + r.maxX) / 2;
     else ziffernStriche.push(s);
   }
   const teile = inZiffernTeilen(ziffernStriche);
@@ -173,9 +176,35 @@ export function zahlErkennen(striche) {
   for (const t of teile) {
     if (kommaX != null && !kommaGesetzt && (t.r.minX + t.r.maxX) / 2 > kommaX && text) { text += ','; kommaGesetzt = true; }
     const e = zifferErkennen(t.striche);
+    t.ziffer = String(e.ziffer);
     text += e.ziffer; p *= e.p; minP = Math.min(minP, e.p);
   }
   return { wert: parseFloat(text.replace(',', '.')), text, sicherheit: p, minP, teile, rahmen: ganz };
+}
+
+// Meter-Zeichen hinter einer Zahl: ein "m" oder nur eine kleine Wellenlinie.
+// Wellig = die Höhe wechselt mindestens zweimal deutlich die Richtung; dazu breiter als hoch
+// oder deutlich niedriger als die Ziffern (zHoehe), damit keine 8 oder 3 als Welle gilt.
+export function istMeterZeichen(strich, zHoehe = 0) {
+  const r = rahmen([strich]);
+  const w = r.maxX - r.minX, h = r.maxY - r.minY;
+  if (w < 12 || h < 4) return false;
+  if (!(w >= 1.2 * h || (zHoehe && h <= 0.65 * zHoehe))) return false;
+  if (zHoehe && (h > 1.1 * zHoehe || w > 3.5 * zHoehe)) return false;
+  const schwelle = Math.max(2, 0.22 * h);
+  const y0 = strich.punkte[0][1];
+  let wechsel = 0, richtung = 0, extrem = y0;
+  for (const q of strich.punkte) {
+    const y = q[1];
+    if (richtung === 0) {
+      if (Math.abs(y - y0) > schwelle) { richtung = y > y0 ? 1 : -1; extrem = y; }
+    } else if (richtung === 1) {
+      if (y > extrem) extrem = y;
+      else if (extrem - y > schwelle) { richtung = -1; wechsel++; extrem = y; }
+    } else if (y < extrem) extrem = y;
+    else if (y - extrem > schwelle) { richtung = 1; wechsel++; extrem = y; }
+  }
+  return wechsel >= 2;
 }
 
 export { rahmen as stricheRahmen };

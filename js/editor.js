@@ -10,6 +10,7 @@ const KANTLISTE_ZEILEN = 18; // Zeilen je Seite
 
 const HAND_AUSBLENDEN_MS = 5000; // blaue Kontrollwerte so lange nach vollständigem Z sichtbar
 const FINGER_TIPP_MS = 300, FINGER_TIPP_PX = 10;
+const STIFT_TIPP_MS = 350, STIFT_TIPP_PX = 8;
 
 // Blatt: A4 quer, 1 Einheit = 0,1 mm
 export const BLATT_BREITE = 2970;
@@ -266,14 +267,14 @@ export class Editor {
       return;
     }
     const ziel = this.werkzeug !== 'hand' && this.werkzeug !== 'radierer' ? this._tippZiel(p) : null;
-    if (ziel && (ziel.handLabel || ziel.zTipp)) {
+    if (ziel && (ziel.handLabel || ziel.zTipp || ziel.lTipp)) {
       this.aktuell = { id: e.pointerId, ...ziel };
       return;
     }
     if (this.werkzeug === 'form') {
       this.aktuell = { id: e.pointerId, form: true, a: p, b: p };
     } else if (this.werkzeug === 'stift' || this.werkzeug === 'korrektur') {
-      this.aktuell = { id: e.pointerId, punkte: [[p[0], p[1], druck]], typFinger: e.pointerType === 'touch', stift: e.pointerType === 'pen' };
+      this.aktuell = { id: e.pointerId, punkte: [[p[0], p[1], druck]], typFinger: e.pointerType === 'touch', stift: e.pointerType === 'pen', t0: Date.now(), sx: e.clientX, sy: e.clientY };
     } else if (this.werkzeug === 'radierer') {
       // Tippen löscht das ganze Element, Reiben radiert bei Freihandstrichen nur die berührte Stelle
       this.aktuell = { id: e.pointerId, radieren: true, geloescht: false, start: p, bewegt: false };
@@ -375,6 +376,16 @@ export class Editor {
     this.aktuell = null;
     if (abbruch) { this.zeichnen(); return; }
 
+    // Kurzer Tipp mit Stift (oder zeichnendem Finger) auf einen Schenkel: Maß eingeben statt Punkt setzen
+    if (a.punkte && a.punkte.length && Date.now() - a.t0 < STIFT_TIPP_MS
+        && Math.hypot(e.clientX - a.sx, e.clientY - a.sy) <= STIFT_TIPP_PX && this._tippWeg(a.punkte) <= STIFT_TIPP_PX / this.view.s) {
+      const t = this._schenkelBei(a.punkte[0]);
+      if (t) {
+        this.hooks.onMassAnfrage?.({ bauteil: t.el, index: t.i, wert: t.el.masse?.[t.i], hand: t.el.masseHand?.[t.i] });
+        this.zeichnen();
+        return;
+      }
+    }
     if (a.punkte && a.punkte.length) {
       const st = STAERKEN[this.staerke];
       if (this.werkzeug === 'korrektur') {
@@ -405,9 +416,9 @@ export class Editor {
       } else if (this.formTyp === 'mass') {
         // Antippen eines Schenkels: Maß direkt eingeben
         const t = this._schenkelBei(a.a);
-        if (t) this.hooks.onMassAnfrage?.({ bauteil: t.el, index: t.i, wert: t.el.masse?.[t.i] });
+        if (t) this.hooks.onMassAnfrage?.({ bauteil: t.el, index: t.i, wert: t.el.masse?.[t.i], hand: t.el.masseHand?.[t.i] });
       }
-    } else if (a.handLabel || a.zTipp || a.kopfTipp) {
+    } else if (a.handLabel || a.zTipp || a.lTipp || a.kopfTipp) {
       this._tippAusfuehren(a);
     }
     this.zeichnen();
@@ -421,6 +432,8 @@ export class Editor {
     const imRahmen = (l) => p[0] > l.minX - tol && p[0] < l.maxX + tol && p[1] > l.minY - tol && p[1] < l.maxY + tol;
     const hl = (this._handLabels || []).find(imRahmen);
     if (hl) return { handLabel: hl };
+    const ll = (this._lLabels || []).find(imRahmen);
+    if (ll) return { lTipp: ll };
     const zl = (this._zLabels || []).find(imRahmen);
     if (zl) return { zTipp: zl };
     return null;
@@ -430,6 +443,8 @@ export class Editor {
       const { el, i, versteckt } = a.handLabel;
       if (versteckt) this.handWerteZeigen(el);
       else this.hooks.onMassAnfrage?.({ bauteil: el, index: i, wert: el.masse?.[i], hand: el.masseHand?.[i] });
+    } else if (a.lTipp) {
+      this.hooks.onMassAnfrage?.({ laengeVon: a.lTipp.el, wert: a.lTipp.el.laenge });
     } else if (a.zTipp) {
       this.handWerteZeigen(a.zTipp.el);
     } else if (a.kopfTipp) {
@@ -805,31 +820,82 @@ export class Editor {
     for (let k = 1; k < pts.length; k++) d = Math.min(d, abstandPunktStrecke(p, pts[k - 1], pts[k]));
     return d;
   }
+  _tippWeg(punkte) {
+    let w = 0;
+    for (const q of punkte) w = Math.max(w, Math.hypot(q[0] - punkte[0][0], q[1] - punkte[0][1]));
+    return w;
+  }
+  // Schenkel unter p: der nächstliegende innerhalb der Tipp-Toleranz (oberstes Bauteil zuerst)
   _schenkelBei(p) {
     const tol = Math.max(20 / this.view.s, 10);
     for (let k = this.elemente.length - 1; k >= 0; k--) {
       const el = this.elemente[k];
       if (!istBauteil(el)) continue;
+      let best = null;
       for (const i of schenkelListe(el)) {
-        if (this._schenkelAbstand(el, i, p) < tol + el.breite / 2) return { el, i };
+        const d = this._schenkelAbstand(el, i, p);
+        if (d < tol + el.breite / 2 && (!best || d < best.d)) best = { el, i, d };
       }
+      if (best) return best;
     }
     return null;
   }
-  // nächster Schenkel eines Bauteils zu Punkt p (für handschriftliche Maße)
+  // Schenkel, zu dem eine daneben geschriebene Zahl gehört: der nächstliegende. Bei fast gleichem
+  // Abstand (kleine Profile, Umschlag) entscheidet die Nähe zur Schenkelmitte; ein schon bemaßter
+  // Schenkel verliert nur bei annähernd gleicher Lage gegen einen freien.
   schenkelNahe(p, maxAbstand) {
     let best = null;
     for (const el of this.elemente) {
       if (!istBauteil(el)) continue;
       for (const i of schenkelListe(el)) {
         const d = this._schenkelAbstand(el, i, p);
-        // freie Schenkel leicht bevorzugen
-        const wertung = d * (el.masse?.[i] != null ? 1.5 : 1);
-        if (d < maxAbstand && (!best || wertung < best.wertung)) best = { el, i, d, wertung };
+        if (d >= maxAbstand) continue;
+        const st = schenkelStrecke(el, i);
+        const dm = st?.m ? Math.hypot(p[0] - st.m[0], p[1] - st.m[1]) : d;
+        const wertung = (d + 0.5 * dm) * (el.masse?.[i] != null ? 1.15 : 1);
+        if (!best || wertung < best.wertung) best = { el, i, d, wertung };
       }
     }
     return best;
   }
+  // nächstes Bauteil zu p (für die geschriebene Länge)
+  bauteilNahe(p, maxAbstand) {
+    return this.schenkelNahe(p, maxAbstand)?.el || null;
+  }
+
+  // Schenkel hervorheben (nur am Bildschirm): dauerhaft, solange das Maßfenster offen ist, oder kurz als Blinken
+  schenkelMarkieren(el, i, ms = 0) {
+    clearTimeout(this._markTimer);
+    this._mark = el ? { el, i } : null;
+    if (el && ms) this._markTimer = setTimeout(() => { this._mark = null; this.zeichnen(); }, ms);
+    this.zeichnen();
+  }
+  _markZeichnen(ctx) {
+    const m = this._mark;
+    if (!m || !this.elemente.includes(m.el)) return;
+    const s = schenkelStrecke(m.el, m.i);
+    if (!s?.a || !s?.b) return;
+    const pts = s.bogen ? zugDicht([s.a, s.m, s.b], [1]) : [s.a, s.b];
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(255,145,0,0.55)';
+    ctx.lineWidth = m.el.breite + Math.max(14, 14 / this.view.s);
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (const q of pts.slice(1)) ctx.lineTo(q[0], q[1]);
+    ctx.stroke();
+    ctx.strokeStyle = '#ff6d00';
+    ctx.lineWidth = m.el.breite;
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Lage eines Schenkels auf dem Bildschirm (für die Platzierung des Maßfensters)
+  schenkelAmBildschirm(el, i) {
+    const s = schenkelStrecke(el, i);
+    if (!s?.m) return null;
+    const r = this.canvas.getBoundingClientRect();
+    return { x: r.left + s.m[0] * this.view.s + this.view.ox, y: r.top + s.m[1] * this.view.s + this.view.oy };
+  }
+  schenkelVon(el) { return schenkelListe(el); }
 
   /** Angaben eines Kantteils für die Kantliste: {name, stueck, laenge (m)} */
   bauteilAngabeSetzen(el, angabe) {
@@ -967,6 +1033,7 @@ export class Editor {
   // Eingetippte Maße an den Schenkeln und Z neben dem Bauteil
   _zuschnittZeichnen(ctx) {
     this._zLabels = [];
+    this._lLabels = [];
     // Positionsnummern wie in der Kantliste, sobald es mehr als ein bemaßtes Teil gibt
     const liste = kantliste(this.elemente);
     const pos = new Map(liste.length > 1 ? liste.map(k => [k.el, k.pos]) : []);
@@ -998,11 +1065,19 @@ export class Editor {
       ctx.font = `bold ${gr + 6}px sans-serif`;
       ctx.textBaseline = 'top';
       const text = (pos.has(el) ? `Pos. ${pos.get(el)}   ` : '') + (z.fehlend ? `Z = ? (${z.fehlend} ${z.fehlend === 1 ? 'Maß fehlt' : 'Maße fehlen'})` : `Z = ${zahlText(z.summe)} cm`);
-      if (z.fehlend) ctx.fillStyle = '#8a8f98';
-      const tw = ctx.measureText(text).width;
+      // Länge des Teils in Metern steht hinter Z (zählt nicht zum Zuschnitt)
+      const lText = el.laenge > 0 ? `L = ${el.laenge.toFixed(2).replace('.', ',')} m` : '';
+      const zw = ctx.measureText(text).width, abstand = lText ? ctx.measureText('    ').width : 0;
+      const tw = zw + abstand + (lText ? ctx.measureText(lText).width : 0);
       const [zx, zy] = this._zPlatz(el, r, tw, gr + 6);
+      if (z.fehlend) ctx.fillStyle = '#8a8f98';
       ctx.fillText(text, zx, zy);
-      (this._zLabels ||= []).push({ minX: zx - 10, maxX: zx + 10 + tw, minY: zy - 10, maxY: zy + gr + 16, el });
+      (this._zLabels ||= []).push({ minX: zx - 10, maxX: zx + 10 + zw, minY: zy - 10, maxY: zy + gr + 16, el });
+      if (lText) {
+        ctx.fillStyle = el.farbe;
+        ctx.fillText(lText, zx + zw + abstand, zy);
+        this._lLabels.push({ minX: zx + zw + abstand - 10, maxX: zx + tw + 10, minY: zy - 10, maxY: zy + gr + 16, el });
+      }
       ctx.restore();
     }
   }
@@ -1367,7 +1442,7 @@ export class Editor {
     for (const el of this.elemente) if (el.typ === 'bild' && drin(el)) this._element(ctx, el);
     for (const el of this.elemente) if (el.typ !== 'bild' && drin(el)) this._element(ctx, el);
     this._zuschnittZeichnen(ctx);
-    if (bildschirm) this._handWerteZeichnen(ctx);
+    if (bildschirm) { this._handWerteZeichnen(ctx); this._markZeichnen(ctx); }
   }
 
   // Kontrolle: gelesenen Wert klein in Blau neben die Handschrift (nur auf dem Bildschirm)

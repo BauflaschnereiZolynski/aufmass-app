@@ -131,6 +131,76 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(await ed(() => window.aufmassApp.editor.elemente[0].masse?.[0]), 15, 'Maß am senkrechten Schenkel');
   });
 
+  await test('Stift-Tipp auf Schenkel: Maßfenster, Schenkel leuchtet, Pfeile wechseln den Schenkel', async () => {
+    await leeren();
+    await ed(() => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 900], [1200, 900], [1200, 0]], farbe: '#111111', breite: 8 }]));
+    await p.keyboard.press('Escape'); await p.click('[data-wz=stift]');
+    const el = await ed(() => window.aufmassApp.editor.elemente[0].punkte);
+    const m = [(el[0][0] + el[1][0]) / 2, (el[0][1] + el[1][1]) / 2];
+    await p.mouse.click(...await S(...m));
+    await p.waitForSelector('#dlgMass[open]');
+    wahr((await p.textContent('#massWo')).startsWith('Schenkel 1 von 3'), 'Anzeige: ' + await p.textContent('#massWo'));
+    gleich(await ed(() => window.aufmassApp.editor._mark?.i), 0, 'leuchtender Schenkel');
+    gleich(await ed(() => window.aufmassApp.editor.elemente.length), 1, 'kein Punkt gezeichnet');
+    await p.fill('#massEingabe', '1,8'); await p.click('#massVor');
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].masse?.[0]), 1.8, 'Maß nach Pfeil');
+    wahr((await p.textContent('#massWo')).startsWith('Schenkel 2 von 3'), 'Anzeige nach Pfeil: ' + await p.textContent('#massWo'));
+    gleich(await ed(() => window.aufmassApp.editor._mark?.i), 1, 'leuchtender Schenkel nach Pfeil');
+    await p.fill('#massEingabe', '20'); await p.click('#massOk');
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].masse), { 0: 1.8, 1: 20 }, 'Maße');
+    gleich(await ed(() => window.aufmassApp.editor._mark), null, 'Leuchten aus nach dem Schließen');
+    await p.mouse.click(...await S(...m));
+    await p.waitForSelector('#dlgMass[open]');
+    wahr((await p.textContent('#massWo')).includes('bisher 1,8'), 'bisheriger Wert: ' + await p.textContent('#massWo'));
+    await p.click('#massAbbrechen');
+  });
+
+  await test('Handschrift: kräftiges Komma wird erkannt, waagrecht Geschriebenes nie gedreht gelesen', async () => {
+    await leeren();
+    await ed(() => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 900], [1200, 900]], farbe: '#111111', breite: 8 }]));
+    await p.keyboard.press('Escape'); await p.click('[data-wz=stift]');
+    const el = await ed(() => window.aufmassApp.editor.elemente[0].punkte);
+    const h = 110, x0 = el[0][0] - 330, y0 = (el[0][1] + el[1][1]) / 2 - h / 2;
+    for (const st of Z['2']) await strich(st.map(([u, w]) => [x0 + u * h, y0 + w * h]));
+    await strich([[x0 + h * 0.82, y0 + h * 0.72], [x0 + h * 0.78, y0 + h * 1.1]]); // Komma mit 38 % der Zifferhöhe
+    for (const st of Z['5']) await strich(st.map(([u, w]) => [x0 + h + u * h, y0 + w * h]));
+    await p.waitForTimeout(1500);
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].masse?.[0]), 2.5, 'Maß am senkrechten Schenkel');
+  });
+
+  await test('Länge: Zahl mit m oder Wellenlinie wird Länge in Metern, nicht Schenkelmaß', async () => {
+    await leeren();
+    await ed(() => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 900], [1200, 900]], farbe: '#111111', breite: 8 }]));
+    await p.keyboard.press('Escape'); await p.click('[data-wz=stift]');
+    const el = await ed(() => window.aufmassApp.editor.elemente[0].punkte);
+    const h = 110, x0 = el[2][0] + 150, y0 = el[0][1] + 300;
+    const welle = (x, y, b, a) => Array.from({ length: 25 }, (_, i) => [x + b * i / 24, y - a * Math.sin(i / 24 * 4 * Math.PI)]);
+    await schreibe('15', x0, y0, h);
+    await strich(welle(x0 + h * 1.75, y0 + h * 0.8, h * 0.8, h * 0.14), 1);
+    await p.waitForTimeout(1500);
+    gleich(await ed(() => { const e = window.aufmassApp.editor.elemente[0]; return [e.laenge, e.masse || {}]; }), [15, {}], 'Länge mit Wellenlinie');
+    // Wellenlinie erst nach einer Pause: die schon übernommene Zahl wandert vom Schenkel zur Länge
+    await ed(() => window.aufmassApp.editor.bauteilAngabeSetzen(window.aufmassApp.editor.elemente[0], { laenge: null }));
+    const y1 = y0 + 300;
+    await schreibe('3', x0, y1, h);
+    await p.waitForTimeout(1500);
+    wahr(await ed(() => Object.values(window.aufmassApp.editor.elemente[0].masse || {}).includes(3)), '3 zuerst als Schenkelmaß');
+    await strich(welle(x0 + h * 0.9, y1 + h * 0.8, h * 0.8, h * 0.14), 1);
+    await p.waitForTimeout(1500);
+    gleich(await ed(() => { const e = window.aufmassApp.editor.elemente[0]; return [e.laenge, e.masse || {}]; }), [3, {}], 'Länge nach Pause');
+    // L steht neben Z und lässt sich antippen
+    await ed(() => { const e = window.aufmassApp.editor; e.schenkelMassSetzen(e.elemente[0], 0, 10); e.schenkelMassSetzen(e.elemente[0], 1, 12); });
+    await p.waitForTimeout(200);
+    const l = await ed(() => { const q = window.aufmassApp.editor._lLabels[0]; return q && [(q.minX + q.maxX) / 2, (q.minY + q.maxY) / 2]; });
+    wahr(l, 'L-Beschriftung fehlt');
+    await p.mouse.click(...await S(...l));
+    await p.waitForSelector('#dlgMass[open]');
+    gleich(await p.textContent('#massTitel'), 'Länge des Teils (m)', 'Fenstertitel');
+    await p.fill('#massEingabe', '4,5'); await p.click('#massOk');
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].laenge), 4.5, 'Länge getippt');
+    wahr(nahe((await zuschnitt()).summe, 22), 'Z ohne Länge');
+  });
+
   await test('Radierer: Reiben trennt einen Freihandstrich, Tippen löscht ihn ganz', async () => {
     await leeren();
     await p.click('[data-wz=stift]');

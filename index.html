@@ -205,8 +205,13 @@
 <!-- Dialog: Maß -->
 <dialog id="dlgMass" class="dlg">
   <h2 id="massTitel">Maß</h2>
+  <div id="massWahl" class="masswahl">
+    <button id="massZurueck" aria-label="Schenkel davor">‹</button>
+    <span id="massWo"></span>
+    <button id="massVor" aria-label="Schenkel danach">›</button>
+  </div>
   <input id="massEingabe" class="filter gross" inputmode="decimal" autocomplete="off" placeholder="z. B. 150">
-  <p class="hinweis">Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.</p>
+  <p id="massHinweis" class="hinweis">Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.</p>
   <div class="knoepfe">
     <button id="massLoeschen" class="warn">Entfernen</button>
     <span class="luecke"></span>
