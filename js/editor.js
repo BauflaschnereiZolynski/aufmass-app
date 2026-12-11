@@ -381,7 +381,11 @@ export class Editor {
         && Math.hypot(e.clientX - a.sx, e.clientY - a.sy) <= STIFT_TIPP_PX && this._tippWeg(a.punkte) <= STIFT_TIPP_PX / this.view.s) {
       const t = this._schenkelBei(a.punkte[0]);
       if (t) {
-        this.hooks.onMassAnfrage?.({ bauteil: t.el, index: t.i, wert: t.el.masse?.[t.i], hand: t.el.masseHand?.[t.i] });
+        // erster Tipp wählt den Schenkel (er leuchtet, die nächste geschriebene Zahl geht dorthin),
+        // zweiter Tipp auf denselben Schenkel öffnet das Maßfenster
+        const w = this.gewaehlterSchenkel();
+        if (w && w.el === t.el && w.i === t.i) this.hooks.onMassAnfrage?.({ bauteil: t.el, index: t.i, wert: t.el.masse?.[t.i], hand: t.el.masseHand?.[t.i] });
+        else this.schenkelWaehlen(t.el, t.i);
         this.zeichnen();
         return;
       }
@@ -869,6 +873,15 @@ export class Editor {
     this._mark = el ? { el, i } : null;
     if (el && ms) this._markTimer = setTimeout(() => { this._mark = null; this.zeichnen(); }, ms);
     this.zeichnen();
+  }
+  // Gewählter Schenkel: leuchtet, bis eine Zahl für ihn erkannt ist oder ein anderer gewählt wird
+  schenkelWaehlen(el, i) {
+    this._wahl = el ? { el, i } : null;
+    this.schenkelMarkieren(el || null, i);
+  }
+  gewaehlterSchenkel() {
+    const w = this._wahl;
+    return w && this.elemente.includes(w.el) && schenkelListe(w.el).includes(w.i) ? w : null;
   }
   _markZeichnen(ctx) {
     const m = this._mark;
