@@ -99,7 +99,7 @@ function siehtNachZahlAus(striche, erg) {
 
 // Zahl aus einer Strichgruppe lesen. Gedreht wird nur gelesen, wenn wirklich hochkant geschrieben
 // wurde: mehrere Striche übereinander (Gruppe deutlich höher als breit) oder eine einzelne liegende Ziffer.
-function zahlLesen(klein, pruefStriche) {
+function zahlLesen(klein, pruefStriche, vorgabe) {
   const g = hs.stricheRahmen(klein);
   const mitte = [(g.minX + g.maxX) / 2, (g.minY + g.maxY) / 2];
   const lesen = (dreh) => {
@@ -116,7 +116,7 @@ function zahlLesen(klein, pruefStriche) {
   const gedrehtTeile = klein.length >= 2
     ? hs.inZiffernTeilen(klein.map(st => ({ ...st, punkte: st.punkte.map(q => [mitte[0] - (q[1] - mitte[1]), mitte[1] + (q[0] - mitte[0]), q[2]]) }))).length : 1;
   const hochkant = (gedrehtTeile >= 2 && gh > 1.25 * gw) || (klein.length === 1 && gw > 1.1 * gh);
-  const nah = editor.schenkelNahe(mitte, Math.max(350, Math.max(gw, gh) * 3));
+  const nah = vorgabe || editor.schenkelNahe(mitte, Math.max(350, Math.max(gw, gh) * 3));
   if (nah && hochkant) {
     const st = schenkelStrecke(nah.el, nah.i);
     const steil = st?.a && st?.b && Math.abs(st.b[1] - st.a[1]) > Math.abs(st.b[0] - st.a[0]);
@@ -180,7 +180,7 @@ async function handAuswerten(gruppe) {
     if (lr.minX > rr.maxX - 0.15 * (lr.maxX - lr.minX) && hs.istMeterZeichen(letzter, zh)) {
       const gelesen = zahlLesen(rest, klein);
       if (gelesen) {
-        const ziel = editor.bauteilNahe(gelesen.mitte, Math.max(900, zh * 8));
+        const ziel = editor.gewaehlterSchenkel()?.el || editor.bauteilNahe(gelesen.mitte, Math.max(900, zh * 8));
         if (!ziel) return;
         laengeUebernehmen(ziel, gelesen.erg.wert);
       }
@@ -188,16 +188,19 @@ async function handAuswerten(gruppe) {
     }
   }
 
-  const gelesen = zahlLesen(klein);
+  // Ist ein Schenkel angetippt (er leuchtet), geht die Zahl dorthin, egal wo sie steht
+  const wahl = editor.gewaehlterSchenkel();
+  const gelesen = zahlLesen(klein, null, wahl);
   if (!gelesen) return;
   const { erg, g, mitte } = gelesen;
   const hoehe = Math.max(g.maxX - g.minX, g.maxY - g.minY);
-  const ziel = editor.schenkelNahe(mitte, Math.max(350, hoehe * 3));
+  const ziel = wahl || editor.schenkelNahe(mitte, Math.max(350, hoehe * 3));
   if (!ziel) return;
   // Striche kennzeichnen: Radieren der Zahl entfernt auch das Maß
   const sids = klein.map(s => (s.sid = s.sid || 'h' + Math.random().toString(36).slice(2, 9)));
   editor.schenkelMassSetzen(ziel.el, ziel.i, erg.wert, sids, true); // sofort übernehmen, ohne eigenen Zurück-Schritt
-  editor.schenkelMarkieren(ziel.el, ziel.i, 1200); // kurz zeigen, wohin die Zahl ging
+  if (wahl) editor.schenkelWaehlen(null);           // Zahl erkannt: Leuchten aus
+  else editor.schenkelMarkieren(ziel.el, ziel.i, 1200); // kurz zeigen, wohin die Zahl ging
   const text = String(erg.wert).replace('.', ',');
   toast(`${text} cm übernommen`, { text: 'Ändern', aktion: () => massDialog({ bauteil: ziel.el, index: ziel.i, wert: ziel.el.masse?.[ziel.i], hand: sids }) });
 }
@@ -231,8 +234,8 @@ function massDialog(ziel) {
   if (!dlg.open) dlg.showModal();
   setTimeout(() => { $('massEingabe').focus(); $('massEingabe').select(); }, 50);
 }
-const massZu = () => { $('dlgMass').close(); editor.schenkelMarkieren(null); };
-$('dlgMass').addEventListener('close', () => editor.schenkelMarkieren(null));
+const massZu = () => { $('dlgMass').close(); editor.schenkelWaehlen(null); };
+$('dlgMass').addEventListener('close', () => editor.schenkelWaehlen(null));
 // Eingabe des Fensters übernehmen; false = ungültig, Fenster bleibt offen
 function massSpeichern() {
   const t = $('massEingabe').value.trim();
