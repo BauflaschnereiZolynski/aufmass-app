@@ -188,17 +188,21 @@ export async function dateiVorhanden(ordnerId, dateiname, blob, seit = 0, lw) {
   return false;
 }
 
-/** Datei in Ordner hochladen; bei gleichem Namen legt SharePoint "Name 1.pdf" an */
-export async function hochladen(ordnerId, dateiname, blob, lw) {
+/**
+ * Datei in Ordner hochladen; bei gleichem Namen legt SharePoint "Name 1.pdf" an.
+ * ersetzen: die vorhandene Datei gleichen Namens wird überschrieben (SharePoint behält den alten Stand im Versionsverlauf).
+ */
+export async function hochladen(ordnerId, dateiname, blob, lw, ersetzen = false) {
   const d = lw || CONFIG.driveId;
-  const pfad = `/drives/${d}/items/${ordnerId}:/${encodeURIComponent(dateiname)}:/content?@microsoft.graph.conflictBehavior=rename`;
+  const konflikt = ersetzen ? 'replace' : 'rename';
+  const pfad = `/drives/${d}/items/${ordnerId}:/${encodeURIComponent(dateiname)}:/content?@microsoft.graph.conflictBehavior=${konflikt}`;
   if (blob.size < 3.5 * 1024 * 1024) {
     return graph(pfad, { method: 'PUT', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
   }
   // große Dateien: Upload-Sitzung in Stücken
   const s = await graph(`/drives/${d}/items/${ordnerId}:/${encodeURIComponent(dateiname)}:/createUploadSession`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'rename' } }),
+    body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': konflikt } }),
   });
   const stueck = 320 * 1024 * 10;
   let ergebnis = null;

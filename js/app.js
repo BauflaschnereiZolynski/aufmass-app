@@ -383,7 +383,7 @@ function kantlisteZeigen() {
     : 'Noch kein bemaßtes Kantteil. Sobald ein Teil ein Maß hat, erscheint es hier.';
   if (liste.length) {
     const kopf = t.insertRow();
-    for (const [text, kl] of [['Pos.', ''], ['Bezeichnung', ''], ['Schenkel cm', ''], ['Zuschnitt cm', 'z'], ['Stück', ''], ['Länge m', ''], ['Fläche m²', 'z']]) {
+    for (const [text, kl] of [['Pos.', ''], ['Skizze', ''], ['Bezeichnung', ''], ['Schenkel cm', ''], ['Zuschnitt cm', 'z'], ['Stück', ''], ['Länge m', ''], ['Fläche m²', 'z']]) {
       const th = document.createElement('th'); th.textContent = text; th.className = kl; kopf.append(th);
     }
   }
@@ -397,6 +397,7 @@ function kantlisteZeigen() {
   for (const k of liste) {
     const z = t.insertRow();
     z.insertCell().textContent = k.pos;
+    const bild = z.insertCell(); bild.className = 'skizze'; bild.append(editor.skizzeBild(k.el));
     z.insertCell().append(feld(k.name, 'Kantteil', false, (v) => editor.bauteilAngabeSetzen(k.el, { name: v.slice(0, 60) })));
     z.insertCell().textContent = k.schenkel.map(w => (w == null ? '?' : String(w).replace('.', ','))).join(' / ');
     const zz = z.insertCell(); zz.className = 'z'; zz.textContent = k.z == null ? `? (${k.fehlend} fehlt)` : String(k.z).replace('.', ',');
@@ -621,7 +622,16 @@ function kopfDialogBeschriften() {
 }
 
 // Dateiname nach Regel: Art, Bezeichnung, Datum am Ende
+// Geöffnete Zeichnung: Speichern überschreibt genau diese Dateien (Name ohne Endung), auch an einem anderen Tag
+let geoeffnet = null;
+function geoeffnetSetzen(basis) {
+  geoeffnet = basis || null;
+  speicher.schreiben('geoeffnet', geoeffnet);
+}
+speicher.lesen('geoeffnet').then(v => { if (typeof v === 'string' && v) geoeffnet = v; }).catch(() => {});
+
 function dateiname(endung, zusatz = '') {
+  if (geoeffnet) return `${geoeffnet}${zusatz}.${endung}`;
   return `${bibDaten()?.dateiArt || CONFIG.dateiArt} ${bezeichnung()}${zusatz} ${heute()}.${endung}`;
 }
 
@@ -649,6 +659,7 @@ $('btnEinpassen').onclick = () => editor.einpassen();
 $('btnNeu').onclick = async () => {
   if (!editor.istLeer() && !(await frage('Neue Skizze beginnen? Die aktuelle Zeichnung wird geleert. Mit "Zurück" lässt sie sich wiederholen.', 'Neu beginnen'))) return;
   editor.leeren();
+  geoeffnetSetzen(null);
   $('skizzenName').value = '';
   kopfAutomatisch({ neu: true });
   entwurfMerken();
@@ -902,17 +913,18 @@ $('spOk').onclick = async () => {
   if (!dateien.length) return;
   $('dlgSpeichern').close();
   status('Speichere ...');
+  const ersetzen = !!geoeffnet; // geöffnete Zeichnung: gleiche Dateien überschreiben
   let ok = 0, wartet = 0, braucht = 0, grund = '';
   for (const d of dateien) {
     const versuch = Date.now();
     const ziel = zielOrdner(d);
     try {
       await ordnerIdSichern(ziel);
-      await sp.hochladen(ziel.id, d.name, d.blob, lwVon(ziel));
+      await sp.hochladen(ziel.id, d.name, d.blob, lwVon(ziel), ersetzen);
       ok++;
     } catch (e) {
       const art = fehlerArt(e);
-      await speicher.inWarteschlange({ ordner: ziel, name: d.name, blob: d.blob, zeit: Date.now(), versuch, versuche: 1, fehler: art.text, dauerhaft: art.dauerhaft, roh: e.message });
+      await speicher.inWarteschlange({ ordner: ziel, name: d.name, blob: d.blob, ersetzen, zeit: Date.now(), versuch, versuche: 1, fehler: art.text, dauerhaft: art.dauerhaft, roh: e.message });
       wartet++;
       if (art.dauerhaft) braucht++;
       grund = art.text;
@@ -924,7 +936,7 @@ $('spOk').onclick = async () => {
   } else if (wartet) {
     toast(`${ok} gespeichert, ${wartet} warten (${grund}). Die App lädt sie von selbst nach.`, { text: 'Ansehen', aktion: warteDialog });
   } else {
-    toast(`Gespeichert in ${ordner.name}.`, { text: 'Neue Skizze', aktion: () => { editor.leeren(); $('skizzenName').value = ''; entwurfMerken(); } });
+    toast(`Gespeichert in ${ordner.name}.`, { text: 'Neue Skizze', aktion: () => { editor.leeren(); geoeffnetSetzen(null); $('skizzenName').value = ''; entwurfMerken(); } });
   }
 };
 
@@ -969,6 +981,7 @@ async function uebergabeAnnehmen() {
   if (!editor.istLeer() && !gleicherOrdner && !(await frage(`${bib ? 'Neue Skizze' : 'Neues Aufmaß'} für "${baustelle}" beginnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.`, 'Neu beginnen'))) return;
   if (!gleicherOrdner) {
     editor.leeren();
+    geoeffnetSetzen(null);
     $('skizzenName').value = '';
     ordnerAnzeigen(neuerOrdner());
   }
@@ -1035,7 +1048,7 @@ async function warteschlangeAbarbeiten(alle = false, nurId = null) {
         if (!(e.versuch && await sp.dateiVorhanden(e.ordner.id, e.name, e.blob, e.versuch, lwVon(e.ordner)))) {
           e.versuch = Date.now();
           await speicher.warteschlangeAktualisieren(e);
-          await sp.hochladen(e.ordner.id, e.name, e.blob, lwVon(e.ordner));
+          await sp.hochladen(e.ordner.id, e.name, e.blob, lwVon(e.ordner), !!e.ersetzen);
         }
         await speicher.ausWarteschlange(e.id);
         toast(`Nachgeladen: ${e.name}`);
@@ -1143,6 +1156,7 @@ async function zeichnungUebernehmen(text, dateiName) {
   if (!daten || !Array.isArray(daten.elemente)) { toast('Die Datei ist keine Aufmaß-Zeichnung.'); return false; }
   if (!editor.istLeer() && !await frage('Die aktuelle Skizze wird durch die geöffnete Zeichnung ersetzt. Nicht Gespeichertes geht verloren.', 'Öffnen')) return false;
   editor.laden(daten);
+  geoeffnetSetzen(/\.aufmass$/i.test(dateiName || '') ? dateiName.replace(/\.aufmass$/i, '').replace(/[\\/:*?"<>|#%\n\r\t]+/g, ' ').trim() : null);
   $('skizzenName').value = inhalt?.name || '';
   editor.einpassen?.();
   knoepfeAktualisieren();

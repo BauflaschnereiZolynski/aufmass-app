@@ -6,7 +6,8 @@ import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } fr
 import { istBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste } from './zuschnitt.js';
 import { CONFIG } from './config.js';
 
-const KANTLISTE_ZEILEN = 18; // Zeilen je Seite
+const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
+const KANTLISTE_ZEILE = 230; // Zeilenhöhe
 
 const HAND_AUSBLENDEN_MS = 5000; // blaue Kontrollwerte so lange nach vollständigem Z sichtbar
 const FINGER_TIPP_MS = 300, FINGER_TIPP_PX = 10;
@@ -920,13 +921,66 @@ export class Editor {
   }
 
   kantliste() { return kantliste(this.elemente); }
+
+  /**
+   * Kleine Abbildung eines Kantteils mit den Maßen an den Schenkeln, eingepasst in das Feld
+   * (x, y, w, h). Für die Kantliste im PDF (Canvas- oder PDF-Kontext) und im Fenster.
+   */
+  skizzeZeichnen(ctx, el, x, y, w, h, schrift = 30) {
+    const f = bauteilForm(el);
+    const pts = f.rund?.length ? zugDicht(f.punkte, f.rund) : f.punkte;
+    if (!pts || pts.length < 2) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const q of pts) { minX = Math.min(minX, q[0]); maxX = Math.max(maxX, q[0]); minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]); }
+    const rand = schrift * 1.9; // Platz für die Maße rundherum
+    const k = Math.min((w - 2 * rand) / Math.max(1, maxX - minX), (h - 2 * rand) / Math.max(1, maxY - minY));
+    const ox = x + w / 2 - (minX + maxX) / 2 * k, oy = y + h / 2 - (minY + maxY) / 2 * k;
+    const T = (q) => [ox + q[0] * k, oy + q[1] * k];
+    ctx.save();
+    ctx.strokeStyle = '#111111'; ctx.lineWidth = Math.max(2, schrift / 8); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    pts.forEach((q, i) => { const t = T(q); if (i) ctx.lineTo(t[0], t[1]); else ctx.moveTo(t[0], t[1]); });
+    ctx.stroke();
+    // Maße: neben der Schenkelmitte, nach außen (weg von der Mitte des Teils) versetzt
+    const z = zuschnitt(el, this.elemente);
+    const mitte = [x + w / 2, y + h / 2];
+    ctx.fillStyle = '#1f3a5f'; ctx.font = `${schrift}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const i of schenkelListe(el)) {
+      if (z.werte[i] == null) continue;
+      const st = schenkelStrecke(el, i);
+      if (!st?.a || !st?.b) continue;
+      const a = T(st.a), b = T(st.b), m = T(st.m);
+      let nx = -(b[1] - a[1]), ny = b[0] - a[0];
+      const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+      if ((m[0] - mitte[0]) * nx + (m[1] - mitte[1]) * ny < 0) { nx = -nx; ny = -ny; }
+      const text = zahlText(z.werte[i]);
+      const tw = ctx.measureText(text).width;
+      const ab = schrift * 0.75 + Math.abs(nx) * tw / 2;
+      // im Feld halten, damit kein Maß am Rand abgeschnitten wird
+      const tx = Math.min(Math.max(m[0] + nx * ab, x + tw / 2 + 2), x + w - tw / 2 - 2);
+      const ty = Math.min(Math.max(m[1] + ny * ab, y + schrift * 0.6), y + h - schrift * 0.6);
+      ctx.fillText(text, tx, ty);
+    }
+    ctx.restore();
+  }
+  /** Skizze als kleines Bild (Canvas) für das Kantliste-Fenster */
+  skizzeBild(el, breite = 116, hoehe = 92) {
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const c = document.createElement('canvas');
+    c.width = breite * dpr; c.height = hoehe * dpr;
+    c.style.width = breite + 'px'; c.style.height = hoehe + 'px';
+    const ctx = c.getContext('2d');
+    ctx.scale(dpr, dpr);
+    this.skizzeZeichnen(ctx, el, 0, 0, breite, hoehe, 12);
+    return c;
+  }
   kantlisteSeiten() { return Math.ceil(this.kantliste().length / KANTLISTE_ZEILEN); }
 
   // Eine Seite der Kantliste (Tabelle) zeichnen; nr ab 0
   _kantlisteZeichnen(ctx, nr) {
     const liste = this.kantliste();
     const zeilen = liste.slice(nr * KANTLISTE_ZEILEN, (nr + 1) * KANTLISTE_ZEILEN);
-    const X = { pos: 90, name: 230, schenkel: 800, z: 1960, stueck: 2190, laenge: 2470, flaeche: 2880 };
+    const X = { pos: 90, skizze: 190, name: 560, schenkel: 1010, z: 1960, stueck: 2190, laenge: 2470, flaeche: 2880 };
     let y = KOPF_HOEHE + 60;
     ctx.save();
     ctx.textBaseline = 'top'; ctx.textAlign = 'left';
@@ -936,7 +990,7 @@ export class Editor {
     y += 120;
     const kopfzeile = (t, x, rechts) => { ctx.textAlign = rechts ? 'right' : 'left'; ctx.fillText(t, x, y); };
     ctx.fillStyle = '#6b7380'; ctx.font = 'bold 36px sans-serif';
-    kopfzeile('Pos.', X.pos); kopfzeile('Bezeichnung', X.name); kopfzeile('Schenkel in cm', X.schenkel);
+    kopfzeile('Pos.', X.pos); kopfzeile('Skizze', X.skizze); kopfzeile('Bezeichnung', X.name); kopfzeile('Schenkel in cm', X.schenkel);
     kopfzeile('Zuschnitt cm', X.z, true); kopfzeile('Stück', X.stueck, true); kopfzeile('Länge m', X.laenge, true); kopfzeile('Fläche m²', X.flaeche, true);
     y += 56;
     const linie = (staerke, farbe) => { ctx.strokeStyle = farbe; ctx.lineWidth = staerke; ctx.beginPath(); ctx.moveTo(70, y); ctx.lineTo(BLATT_BREITE - 70, y); ctx.stroke(); };
@@ -944,7 +998,10 @@ export class Editor {
     const kuerzen = (t, breite) => { while (t && ctx.measureText(t).width > breite) t = t.slice(0, -2) + '…'; return t; };
     ctx.font = '44px sans-serif';
     for (const k of zeilen) {
-      y += 18;
+      const oben = y;
+      this.skizzeZeichnen(ctx, k.el, X.skizze, oben + 10, X.name - X.skizze - 40, KANTLISTE_ZEILE - 20);
+      ctx.font = '44px sans-serif'; ctx.textBaseline = 'top';
+      y += (KANTLISTE_ZEILE - 44) / 2;
       ctx.fillStyle = '#111111'; ctx.textAlign = 'left';
       ctx.fillText(String(k.pos), X.pos, y);
       ctx.fillText(kuerzen(k.name || 'Kantteil', X.schenkel - X.name - 30), X.name, y);
@@ -954,7 +1011,7 @@ export class Editor {
       ctx.fillText(String(k.stueck), X.stueck, y);
       ctx.fillText(k.laenge == null ? '' : zahlText(k.laenge), X.laenge, y);
       ctx.fillText(k.flaeche == null ? '' : zahlText(k.flaeche.toFixed(2)), X.flaeche, y);
-      y += 62;
+      y = oben + KANTLISTE_ZEILE;
       linie(2, '#c9d1db');
     }
     if ((nr + 1) * KANTLISTE_ZEILEN >= liste.length) {
