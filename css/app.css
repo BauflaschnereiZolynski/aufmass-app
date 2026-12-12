@@ -148,3 +148,6 @@ label.haken[hidden] { display: none; }
 #dlgMass.links { margin-left: 12px; margin-top: 12px; }
 #dlgMass.rechts { margin-right: 12px; margin-top: 12px; }
 #dlgMass.links::backdrop, #dlgMass.rechts::backdrop { background: rgba(0, 0, 0, 0.12); }
+
+table.kant td.skizze { padding: 2px 6px; }
+table.kant td.skizze canvas { display: block; }

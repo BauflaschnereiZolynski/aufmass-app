@@ -329,6 +329,27 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(!(await p.isVisible('#dlgOeffnen')), 'Fenster blieb offen');
   });
 
+  await test('Speichern nach dem Öffnen ersetzt die geöffneten Dateien, neue Skizze bekommt wieder einen neuen Namen', async () => {
+    const namen = () => ed(async () => (await window.aufmassApp.dateienErzeugen()).map(d => d.name).sort());
+    await p.click('#btnSpeichern');
+    gleich(await namen(), ['aufmass_test.aufmass', 'aufmass_test.pdf'], 'Namen nach dem Öffnen');
+    await p.click('#spAbbrechen');
+    const aufrufe = await ed(async () => {
+      const g = await import('./js/graph.js');
+      const text = g.hochladen.toString();
+      return [/conflictBehavior=\$\{konflikt\}/.test(text), /ersetzen \? 'replace' : 'rename'/.test(text)];
+    });
+    gleich(aufrufe, [true, true], 'Hochladen kennt Ersetzen');
+    await p.click('#btnNeu'); await p.click('#frageJa').catch(() => {});
+    await p.waitForTimeout(200);
+    await ed(() => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 600], [800, 600]], farbe: '#111111', breite: 8 }]));
+    await p.keyboard.press('Escape');
+    await p.fill('#skizzenName', 'Test Dachrinne');
+    const neu = await namen();
+    gleich(neu.length, 2, 'Anzahl Dateien der neuen Skizze');
+    for (const n of neu) wahr(/ \d{4}-\d{2}-\d{2}\.(pdf|aufmass)$/.test(n), 'Name ohne Datum: ' + n);
+  });
+
   await test('Öffnen: fremde Datei wird abgelehnt, Skizze bleibt', async () => {
     const n = await ed(() => window.aufmassApp.editor.elemente.length);
     await p.click('#btnOeffnen');
@@ -391,8 +412,22 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     const k = await ed(() => window.aufmassApp.editor.kantliste().map(x => [x.pos, x.name, x.z, x.stueck, x.laenge, x.flaeche, x.fehlend]));
     gleich(k, [[1, 'Traufstreifen', 50, 3, 2.5, 3.75, 0], [2, '', null, 1, null, null, 1]], 'Kantliste');
     wahr(/3,75 m²/.test(await p.textContent('#kantSumme')), 'Summe fehlt: ' + await p.textContent('#kantSumme'));
+    // Skizze je Zeile: Bild mit Strichen
+    const farbig = await ed(() => [...document.querySelectorAll('#kantTabelle td.skizze canvas')].map(c => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+      return n > 50;
+    }));
+    gleich(farbig, [true, true], 'Skizze in jeder Zeile');
     await p.click('#kantZu');
     gleich(await ed(() => window.aufmassApp.editor.exportAnzahl({ kantliste: true })), 2, 'Seiten mit Kantliste');
+    // 7 Teile: die Kantliste braucht eine zweite Seite (6 Zeilen je Seite)
+    const seiten = await ed(() => {
+      const e = window.aufmassApp.editor, n = e.elemente.length;
+      for (let i = 0; i < 5; i++) { e.elemente.push({ typ: 'linienzug', punkte: [[300 + i * 200, 1500], [300 + i * 200, 1700], [400 + i * 200, 1700]], farbe: '#111111', breite: 8, masse: { 0: 5, 1: 3 } }); }
+      const s = e.kantlisteSeiten(); e.elemente.length = n; return s;
+    });
+    gleich(seiten, 2, 'Seiten der Kantliste bei 7 Teilen');
   });
 
   await test('PDF als Vektor: echte Schrift, Bild eingebettet, Kantliste als zweite Seite', async () => {
