@@ -260,6 +260,19 @@ export async function verschieben(id, zielPfad, nameFn) {
   throw new SpFehler(409, 'Name im Zielordner schon vergeben');
 }
 
+/** Textdatei aus der Bibliothek lesen (Notizen); null, wenn es sie nicht gibt oder kein Zugriff besteht. */
+export async function textLesen(pfad) {
+  let el;
+  try {
+    el = await graph(wurzel(pfad));
+  } catch (e) {
+    if (e instanceof SpFehler) return null;
+    throw e;
+  }
+  const r = await fetch(el['@microsoft.graph.downloadUrl'], { cache: 'no-store' });
+  return r.ok ? r.text() : null;
+}
+
 /** JSON-Datei aus der Bibliothek lesen; null, wenn es sie nicht gibt oder kein Zugriff besteht. */
 export async function jsonLesen(pfad) {
   let el;

@@ -32,6 +32,21 @@ lager.set(MUSTER + '/03 Baustellen Bilder', [musterFoto('Foto Beispiel 1.jpg', '
   musterFoto('Foto Beispiel 2.jpg', '2026-12-10T08:02:00Z', '#8a5a3a', '#b8693a'), musterFoto('Foto Beispiel 3.jpg', '2026-12-08T15:40:00Z', '#3f4a57', '#62707f')]);
 if (!lager.has(MUSTER + '/04 Aufmaß')) lager.set(MUSTER + '/04 Aufmaß', [d('Aufmass Beispiel Bv. Muster 2026-12-09.pdf', MUSTER + '/04 Aufmaß')]);
 
+// Notizen einer Beispiel-Baustelle (für den Verlauf im Ordner 05 Notizen)
+const musterNotiz = (name, zeit, text) => ({ id: name, name, ordner: false, groesse: 200, geaendert: zeit, url: '#', bild: null, pfad: MUSTER + '/05 Notizen', text });
+lager.set(MUSTER + '/05 Notizen', [
+  musterNotiz('Notiz Beispiel Bv. Muster 0715 2026-12-10.txt', '2026-12-10T06:15:00Z', 'Notiz Beispiel Bv. Muster\n10.12.2026, 07:15:02, Marvin Beispiel\n\nBaustelle eingerichtet.\n'),
+  musterNotiz('Notiz Beispiel Bv. Muster 0830 2026-12-10.txt', '2026-12-10T07:30:00Z', 'Notiz Beispiel Bv. Muster\n10.12.2026, 08:30:11, Marvin Beispiel\n\nDachanschluss aufgenommen. Traufe Nordseite fehlt noch, Blech ist bestellt.\n'),
+  musterNotiz('Notiz Beispiel Bv. Muster 1320 2026-12-09.txt', '2026-12-09T12:20:00Z', 'Notiz Beispiel Bv. Muster\n9.12.2026, 13:20:40, Stefan Beispiel\n\nMateriallieferung eingetroffen.\n'),
+  d('Diktat Beispiel 2026-12-08.pdf', MUSTER + '/05 Notizen')]);
+export async function textLesen(pfad) {
+  const i = pfad.lastIndexOf('/');
+  const e = (lager.get(pfad.slice(0, i)) || []).find(x => x.name === pfad.slice(i + 1));
+  if (!e) return null;
+  if (typeof e.text === 'string') return e.text;
+  try { return await (await fetch(e.url)).text(); } catch { return null; }
+}
+
 export const eigeneJson = async () => LISTE;
 export const darfLesen = async () => true;
 export const gesperrt = () => false;

@@ -45,6 +45,7 @@
     <div class="spaltenkopf"><button id="btnListe" class="listeklapp" type="button" aria-expanded="true" aria-label="Liste schmal oder breit" title="Liste schmal oder breit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="bereichName"></h2><span id="bereichAnzahl" class="grau"></span>
       <button id="btnMappe" class="knopf" type="button" hidden>Neu</button>
       <button id="btnNaehe" class="knopf" type="button" aria-pressed="false" title="Nach Entfernung zu deinem Standort sortieren">In der Nähe</button></div>
+    <div id="listeFilter" class="listefilter"></div>
     <div id="listeBaustellen" class="liste"></div>
   </section>
   <main class="spalte inhalt">
@@ -66,6 +67,18 @@
     </div>
   </main>
 </div>
+
+<dialog id="dlgFoto">
+  <form method="dialog">
+    <h2>Was zeigt das Foto?</h2>
+    <div id="fotoKat" class="katwahl"></div>
+    <label class="grau" for="fotoText">Beschreibung (freiwillig)</label>
+    <input id="fotoText" class="wahl" type="text" maxlength="30" autocomplete="off" placeholder="z. B. Traufe Nordseite">
+    <div class="aktionen rechts">
+      <button id="fotoOhne" type="button">Ohne Kategorie</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="dlgNotiz">
   <form method="dialog">
