@@ -222,7 +222,7 @@ function bereicheZeichnen() {
   for (const b of bereiche) {
     liste.append(el('button', {
       type: 'button', 'aria-current': b.name === zustand.bereich ? 'true' : null,
-      onclick: () => { zustand.bereich = b.name; zustand.baustelle = null; zustand.ordner = null; zustand.naehe = null; merkeZustand(); allesZeichnen(); sicht('baustellen'); },
+      onclick: () => { zustand.bereich = b.name; zustand.baustelle = null; zustand.ordner = null; zustand.naehe = null; merkeZustand(); listeSchmal(false); allesZeichnen(); sicht('baustellen'); },
     }, el('span', { class: 'name' }, b.name), el('span', { class: 'grau' }, String(b.baustellen.length))));
   }
   if (!bereiche.length) liste.append(el('p', { class: 'hinweis' }, `Keine ${W.viele} gefunden.`));
@@ -260,8 +260,8 @@ function baustellenZeichnen() {
     const ortNr = el('span', { class: 'grau ortnr' }, karteOrtNr(p));
     const kurz = el('span', { class: 'kurz', hidden: '' });
     const zeile = el('button', {
-      type: 'button', class: 'karte', 'aria-current': p.name === zustand.baustelle && p.bereich === zustand.bereich ? 'true' : null,
-      onclick: () => { zustand.bereich = p.bereich; zustand.baustelle = p.name; zustand.ordner = null; merkeZustand(); linksZu(true); allesZeichnen(); sicht('ordner'); },
+      type: 'button', class: 'karte', title: p.name, 'aria-current': p.name === zustand.baustelle && p.bereich === zustand.bereich ? 'true' : null,
+      onclick: () => { zustand.bereich = p.bereich; zustand.baustelle = p.name; zustand.ordner = null; merkeZustand(); linksZu(true); listeSchmal(true); allesZeichnen(); sicht('ordner'); },
     }, bild, el('span', { class: 'ktext' }, el('span', { class: 'name' }, p.name), ortNr, unter ? el('span', { class: 'grau' }, unter) : null, kurz));
     karteFuellen(p, { bild, ortNr, kurz });
     karteBeobachten(zeile, p, { bild, ortNr, kurz });
@@ -1089,7 +1089,7 @@ $('mappeOk').onclick = async () => {
     try { localStorage.setItem(`${SCHL}-liste`, JSON.stringify({ bereiche, buero })); } catch { /* Speicher voll */ }
     const neu = bereiche.find(b => b.name === bereich)?.baustellen.find(p => sauber(p.name) === name || p.pfad === pfad);
     zustand.bereich = bereich; zustand.baustelle = neu ? neu.name : null; zustand.ordner = null; merkeZustand();
-    if (neu) linksZu(true);
+    if (neu) { linksZu(true); listeSchmal(true); }
     $('dlgMappe').close();
     allesZeichnen();
     if (neu) sicht('ordner');
@@ -1103,6 +1103,13 @@ $('mappeOk').onclick = async () => {
 
 // Bereichsspalte links: klappt zu, sobald eine Mappe offen ist; ein Tipp auf den Streifen holt sie zurück
 function linksZu(zu) { document.body.dataset.links = zu ? 'zu' : 'auf'; }
+// Liste der Baustellen: schmal (nur Vorschaubild und kurzer Name), solange eine Baustelle geöffnet ist
+function listeSchmal(schmal) {
+  document.body.dataset.liste = schmal ? 'schmal' : 'voll';
+  $('btnListe').setAttribute('aria-expanded', schmal ? 'false' : 'true');
+  if (schmal) requestAnimationFrame(() => document.querySelector('#listeBaustellen [aria-current="true"]')?.scrollIntoView({ block: 'nearest' }));
+}
+$('btnListe').onclick = () => listeSchmal(document.body.dataset.liste !== 'schmal');
 $('btnLinks').onclick = (e) => { e.stopPropagation(); linksZu(document.body.dataset.links !== 'zu'); };
 document.querySelector('.bereiche').addEventListener('click', () => { if (document.body.dataset.links === 'zu') linksZu(false); });
 
@@ -1422,7 +1429,7 @@ $('fotosZu').onclick = () => $('dlgFotos').close();
 $('suche').addEventListener('input', (e) => {
   zustand.filter = e.target.value.trim();
   baustellenZeichnen();
-  if (zustand.filter) sicht('baustellen');
+  if (zustand.filter) { listeSchmal(false); sicht('baustellen'); }
 });
 $('btnNaehe').onclick = naeheUmschalten;
 $('btnZurueck').onclick = () => sicht(document.body.dataset.sicht === 'ordner' ? 'baustellen' : 'bereiche');
@@ -1462,7 +1469,7 @@ async function start() {
     if (b) { zustand.bereich = b.name; if (b.baustellen.some(p => p.name === alt.baustelle)) zustand.baustelle = alt.baustelle; }
   } catch { /* alter Stand unlesbar */ }
   if (!zustand.bereich && bereiche.length) zustand.bereich = bereiche[0].name;
-  linksZu(!!zustand.baustelle);
+  linksZu(!!zustand.baustelle); listeSchmal(!!zustand.baustelle);
   allesZeichnen();
   sicht(zustand.baustelle ? 'ordner' : zustand.bereich ? 'baustellen' : 'bereiche');
   await wartenZeigen();
