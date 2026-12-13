@@ -1,5 +1,8 @@
 /* Gutachten-Dashboard: eigene Farbe, sonst wie das Baustellen-Dashboard (css/app.css) */
-:root { --dunkel:#23403a; --blau:#1f6f5c; --blau-hell:#e0f0eb; }
+:root { --dunkel:#1c2b28; --blau:#1f6f5c; --blau-hell:#e0f0eb; --kopf:#23403a; }
+/* Kopf des Sachverständigen (Bild aus Layout.docx, wie in der Zeichen-App) */
+.kopf .logo { height: 46px; padding: 4px 8px; }
+@media (max-width: 900px) { .kopf .logo { height: 36px; } }
 .liste button[aria-current="true"] { color: #154a3d; }
 #btnNaehe { display: none; }
 .fallinfo { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 2px; }

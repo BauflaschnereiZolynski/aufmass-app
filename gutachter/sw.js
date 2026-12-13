@@ -1,9 +1,11 @@
 // Service Worker: hält das Gutachten-Dashboard ohne Netz startbar.
 // Bei jeder neuen Version VERSION hochzählen.
-const VERSION = 'gutachter-v8';
+const VERSION = 'gutachter-v9';
 const DATEIEN = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/gutachter.css',
   'js/app.js', 'js/graph.js', 'js/config.js', 'js/warteschlange.js', 'js/demo.js',
-  'lib/msal-browser.min.js', 'lib/pdf.min.mjs', 'lib/pdf.worker.min.mjs', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'lib/msal-browser.min.js', 'lib/pdf.min.mjs', 'lib/pdf.worker.min.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo_sv.jpg',
+  'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-600-normal.woff2',
+  'fonts/barlow-semi-condensed-latin-600-normal.woff2', 'fonts/barlow-semi-condensed-latin-700-normal.woff2'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(DATEIEN.map(d => new Request(d, { cache: 'reload' })))).then(() => self.skipWaiting()));

@@ -24,6 +24,14 @@ lager.set(SERIE + '/Serienteile', [o('Grundbleche', SERIE + '/Serienteile'), o('
 lager.set(SERIE + '/Serienteile/Zeichnungen', [d('Zeichnung Serienteil.aufmass', SERIE + '/Serienteile/Zeichnungen')]);
 lager.set(SERIE + '/Serienteile/Grundbleche', [d('Grundblech 1.pdf', SERIE + '/Serienteile/Grundbleche')]);
 
+// Fotos und Aufmaß einer Beispiel-Baustelle (für die Karten mit Vorschaubild und Kurzinfo)
+const MUSTER = '04_Baustellen/Laufende Projekte/Beispiel Bv. Muster';
+const dach = (f1, f2) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#b9c8d8"/><path d="M0 120V70l70-40 90 50v40z" fill="${f1}"/><path d="M70 30l90 50v40H70z" fill="${f2}"/></svg>`);
+const musterFoto = (name, zeit, f1, f2) => ({ id: name, name, ordner: false, groesse: 1000, geaendert: zeit, url: '#', bild: dach(f1, f2), pfad: MUSTER + '/03 Baustellen Bilder' });
+lager.set(MUSTER + '/03 Baustellen Bilder', [musterFoto('Foto Beispiel 1.jpg', '2026-12-09T10:14:00Z', '#5b6675', '#7d8794'),
+  musterFoto('Foto Beispiel 2.jpg', '2026-12-10T08:02:00Z', '#8a5a3a', '#b8693a'), musterFoto('Foto Beispiel 3.jpg', '2026-12-08T15:40:00Z', '#3f4a57', '#62707f')]);
+if (!lager.has(MUSTER + '/04 Aufmaß')) lager.set(MUSTER + '/04 Aufmaß', [d('Aufmass Beispiel Bv. Muster 2026-12-09.pdf', MUSTER + '/04 Aufmaß')]);
+
 export const eigeneJson = async () => LISTE;
 export const darfLesen = async () => true;
 export const gesperrt = () => false;
