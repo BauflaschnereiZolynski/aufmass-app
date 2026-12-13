@@ -255,14 +255,111 @@ function baustellenZeichnen() {
   for (const p of treffer) {
     const km = zustand.naehe ? (p.km === null ? 'ohne Standort' : `${p.km < 10 ? p.km.toFixed(1).replace('.', ',') : Math.round(p.km)} km`) : '';
     const unter = [km, f ? p.bereich : (!km && p.seit ? 'seit ' + datumDe(p.seit) : (!km && p.zusatz) || '')].filter(Boolean).join(', ');
+    // Karte: Vorschaubild, Name, Ort und Projekt-Nr., Kurzinfo (Fotos, Aufmaße) wird nachgeladen
+    const bild = el('span', { class: 'kbild' }, ordnerSymbol());
+    const ortNr = el('span', { class: 'grau ortnr' }, karteOrtNr(p));
+    const kurz = el('span', { class: 'kurz', hidden: '' });
     const zeile = el('button', {
-      type: 'button', 'aria-current': p.name === zustand.baustelle && p.bereich === zustand.bereich ? 'true' : null,
+      type: 'button', class: 'karte', 'aria-current': p.name === zustand.baustelle && p.bereich === zustand.bereich ? 'true' : null,
       onclick: () => { zustand.bereich = p.bereich; zustand.baustelle = p.name; zustand.ordner = null; merkeZustand(); linksZu(true); allesZeichnen(); sicht('ordner'); },
-    }, el('span', { class: 'name' }, p.name), unter ? el('span', { class: 'grau' }, unter) : null);
+    }, bild, el('span', { class: 'ktext' }, el('span', { class: 'name' }, p.name), ortNr, unter ? el('span', { class: 'grau' }, unter) : null, kurz));
+    karteFuellen(p, { bild, ortNr, kurz });
+    karteBeobachten(zeile, p, { bild, ortNr, kurz });
     if (buero) langDruck(zeile, () => mappeLoeschen(p)); // lange drücken: Mappe löschen (nur Büro)
     liste.append(zeile);
   }
   if (!treffer.length) liste.append(el('p', { class: 'hinweis' }, f ? `Kein Treffer.` : `Keine ${W.viele} in diesem Bereich.`));
+}
+
+// ---------- Karten der Baustellen: Vorschaubild und Kurzinfo ----------
+// Je Baustelle: neuestes Foto aus "03 Baustellen Bilder", Zahl der Fotos und der Aufmaße.
+// Geladen wird erst, wenn die Karte sichtbar ist, höchstens drei Abfragen gleichzeitig.
+// Die Zahlen bleiben im Gerät gemerkt (localStorage), die Bildadresse gilt nur für diese Sitzung.
+const KARTEN_KEY = (CONFIG.modus === 'gutachter' ? 'gutachter' : 'dashboard') + '-karten';
+let kartenInfo = {};
+try { kartenInfo = JSON.parse(localStorage.getItem(KARTEN_KEY) || '{}') || {}; } catch { kartenInfo = {}; }
+const kartenBild = new Map();   // Mappenpfad -> Adresse des Vorschaubilds
+const kartenFrisch = new Set(); // in dieser Sitzung schon geladen
+const kartenWarten = [];
+let kartenLaeuft = 0;
+const karteMitInfo = (p) => !GUT && !CONFIG.alleFrei && !(CONFIG.freieBereiche || []).includes(p.bereich);
+function karteOrtNr(p) {
+  if (GUT) return '';
+  const d = daten[datenPfad(p.bereich, p.name)];
+  const nr = d?.projektNr || projektNr(p.name);
+  return [d?.adresse?.ort, nr && !p.name.includes(nr) ? nr : ''].filter(Boolean).join(' · ');
+}
+function karteFuellen(p, teile) {
+  const pfad = mappePfad(p.bereich, p.name);
+  teile.ortNr.textContent = karteOrtNr(p);
+  teile.ortNr.hidden = !teile.ortNr.textContent;
+  const url = kartenBild.get(pfad);
+  if (url && !teile.bild.querySelector('img')) {
+    const img = el('img', { src: url, alt: '', loading: 'lazy' });
+    img.onerror = () => img.remove();
+    teile.bild.append(img);
+  }
+  const i = kartenInfo[pfad];
+  const text = i ? [i.fotos ? `${i.fotos} ${i.fotos === 1 ? 'Foto' : 'Fotos'}` : '', i.aufmass ? `${i.aufmass} ${i.aufmass === 1 ? 'Aufmaß' : 'Aufmaße'}` : ''].filter(Boolean).join(' · ') : '';
+  teile.kurz.textContent = text;
+  teile.kurz.hidden = !text;
+}
+async function karteLaden(p) {
+  const pfad = mappePfad(p.bereich, p.name);
+  if (kartenFrisch.has(pfad)) return;
+  kartenFrisch.add(pfad);
+  try {
+    await datenVon(p.bereich, p.name);
+    const bilder = (await sp.inhalt(`${pfad}/03 Baustellen Bilder`)).filter(d => !d.ordner && istBild(d));
+    const neu = bilder.sort((a, b) => String(b.geaendert).localeCompare(String(a.geaendert)))[0];
+    if (neu?.bild) kartenBild.set(pfad, neu.bild);
+    const aufmass = (await sp.inhalt(`${pfad}/04 Aufmaß`)).filter(d => !d.ordner && /\.pdf$/i.test(d.name)).length;
+    kartenInfo[pfad] = { fotos: bilder.length, aufmass };
+    try { localStorage.setItem(KARTEN_KEY, JSON.stringify(kartenInfo)); } catch { /* Speicher voll: nur für diese Sitzung */ }
+  } catch { kartenFrisch.delete(pfad); /* ohne Netz oder ohne Recht: Karte bleibt, wie sie ist */ }
+}
+function kartenWeiter() {
+  while (kartenLaeuft < 3 && kartenWarten.length) {
+    const { p, teile } = kartenWarten.shift();
+    kartenLaeuft++;
+    karteLaden(p).then(() => { if (teile.kurz.isConnected) karteFuellen(p, teile); }).finally(() => { kartenLaeuft--; kartenWeiter(); });
+  }
+}
+const kartenSicht = 'IntersectionObserver' in window ? new IntersectionObserver((treffer) => {
+  for (const t of treffer) {
+    if (!t.isIntersecting) continue;
+    kartenSicht.unobserve(t.target);
+    const k = t.target._karte;
+    if (k) { kartenWarten.push(k); kartenWeiter(); }
+  }
+}, { rootMargin: '200px' }) : null;
+function karteBeobachten(zeile, p, teile) {
+  if (!karteMitInfo(p) || !kartenSicht || kartenFrisch.has(mappePfad(p.bereich, p.name))) return;
+  zeile._karte = { p, teile };
+  kartenSicht.observe(zeile);
+}
+
+// Farbe und Symbol je Ordner 01 bis 08 der Baustelle; alle anderen Ordner: Ordner-Symbol in Grau
+const ORDNER_BILD = {
+  '01': ['#303F70', 'M8 4h8l3 3v13H5V4zM9 11h6M9 15h6'],
+  '02': ['#2F7A6B', 'M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14'],
+  '03': ['#B8693A', 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM9 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM21 16l-5-5-8 8'],
+  '04': ['#7A4E9A', 'M3 17 17 3l4 4L7 21zM14 6l2 2M11 9l2 2M8 12l2 2'],
+  '05': ['#8A7A2F', 'M5 4h14v11l-5 5H5zM14 20v-5h5M8 9h8M8 12h5'],
+  '06': ['#3B6FA8', 'M3 8l9-4 9 4-9 4zM3 8v8l9 4 9-4V8M12 12v8'],
+  '07': ['#9A3D4E', 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6'],
+  '08': ['#4F6B3A', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6'],
+};
+function kachelBild(name, fest) {
+  const art = fest ? ORDNER_BILD[String(name).slice(0, 2)] : null;
+  const s = el('span', { class: 'symbol' }, art ? symbol(art[1]) : ordnerSymbol());
+  return { s, farbe: art ? art[0] : '#647089' };
+}
+function kachel(name, eigenschaften, fest, ...mehr) {
+  const { s, farbe } = kachelBild(name, fest);
+  const b = el('button', eigenschaften, s, el('span', {}, name), ...mehr);
+  b.style.setProperty('--f', farbe);
+  return b;
 }
 
 function ordnerSymbol() {
@@ -297,16 +394,16 @@ function baustelleZeichnen() {
     } else {
       const oben = (zustand.ordner || '').split('/')[0];
       for (const n of namen) {
-        kacheln.append(el('button', {
+        kacheln.append(kachel(n, {
           type: 'button', 'aria-current': n === oben ? 'true' : null,
           onclick: () => { zustand.ordner = n; baustelleZeichnen(); ordnerZeichnen(); },
-        }, ordnerSymbol(), el('span', {}, n)));
+        }, false));
       }
       // Gutachten: Die vorgesehenen Ordner der Art (privat, Gericht) auf Knopfdruck anlegen
       const fehlend = sollOrdner().filter(n => !namen.includes(n));
       if (fehlend.length) {
-        kacheln.append(el('button', { type: 'button', class: 'ansicht', onclick: () => ordnerAnlegen(fehlend) },
-          ordnerSymbol(), el('span', {}, namen.length ? `${fehlend.length} fehlende Ordner anlegen` : 'Ordner anlegen')));
+        kacheln.append(kachel(namen.length ? `${fehlend.length} fehlende Ordner anlegen` : 'Ordner anlegen',
+          { type: 'button', class: 'ansicht', onclick: () => ordnerAnlegen(fehlend) }, false));
       }
     }
     $('ordnerFeld').hidden = false;
@@ -315,10 +412,10 @@ function baustelleZeichnen() {
   for (const o of CONFIG.ordner) {
     if (o.nurBuero && !buero) continue; // für Monteure gar nicht vorhanden
     const ansicht = o.art === 'belege'; // 01 hat inzwischen einen echten Ordner und sieht aus wie die anderen
-    kacheln.append(el('button', {
+    kacheln.append(kachel(o.name, {
       type: 'button', class: ansicht ? 'ansicht' : '', 'aria-current': o.name === zustand.ordner ? 'true' : null,
       onclick: () => { zustand.ordner = o.name; baustelleZeichnen(); ordnerZeichnen(); },
-    }, ordnerSymbol(), el('span', {}, o.name), ansicht ? el('span', { class: 'marke' }, o.nurBuero ? 'NUR BÜRO' : 'ANSICHT') : null));
+    }, true, ansicht ? el('span', { class: 'marke' }, o.nurBuero ? 'NUR BÜRO' : 'ANSICHT') : null));
   }
   $('ordnerFeld').hidden = !zustand.ordner;
 }

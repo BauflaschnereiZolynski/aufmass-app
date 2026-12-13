@@ -163,3 +163,57 @@ dialog.bildschau { width: 100vw; height: 100vh; max-width: none; max-height: non
 /* v17: Ordner-Symbol statt Kürzel, PDF im Betrachter */
 .dateien .ordnerbild { background: var(--blau-hell); }
 .dateien .ordnerbild svg { width: 46%; height: auto; fill: var(--blau); fill-opacity: .18; stroke: var(--blau); stroke-width: 1.4; stroke-linejoin: round; }
+
+/* ---------- v19: neues Erscheinungsbild (Entwurf A, Stefan 13.12.2026) ----------
+   Firmenblau #303F70 aus dem Logo, Schrift Barlow (liegt in fonts/, nichts wird von außen geladen),
+   Baustellen als Karten mit Vorschaubild, Ordner-Kacheln mit Farbe und Symbol. */
+@font-face { font-family: Barlow; font-weight: 400; font-display: swap; src: url(../fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 500; font-display: swap; src: url(../fonts/barlow-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600 700; font-display: swap; src: url(../fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: swap; src: url(../fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; font-display: swap; src: url(../fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2"); }
+:root { --dunkel: #1B2233; --blau: #303F70; --blau-hell: #E4E9F6; --rand: #DCE1EA; --grau: #647089; --grund: #F2F4F8; --kopf: #303F70;
+  --f-titel: "Barlow Semi Condensed", "Arial Narrow", Arial, sans-serif; --f-text: Barlow, system-ui, "Segoe UI", Roboto, sans-serif; }
+body { font-family: var(--f-text); font-size: 16px; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--blau); outline-offset: 2px; }
+.kopf { background: var(--kopf); min-height: 64px; gap: 14px; }
+.kopf .logo { height: 44px; }
+.kopf .marke strong { font: 700 22px/1 var(--f-titel); letter-spacing: .02em; text-transform: uppercase; }
+.kopf .marke span { color: rgba(255, 255, 255, .78); margin-top: 3px; }
+.kopf input { background: rgba(255, 255, 255, .14); color: #fff; border-radius: 10px; }
+.kopf input::placeholder { color: rgba(255, 255, 255, .72); }
+.kopf input:focus-visible { outline-color: #fff; }
+.chip { background: #fff; color: var(--blau); }
+.konto { background: rgba(255, 255, 255, .16); }
+.klein { letter-spacing: .1em; font-weight: 600; }
+.spaltenkopf h2, .feldkopf h2, dialog h2 { font: 700 21px/1.1 var(--f-titel); }
+.inhalt h1 { font: 700 32px/1.08 var(--f-titel); text-wrap: balance; }
+.liste button { border-radius: 10px; font-size: 16px; }
+.bereiche .liste button[aria-current="true"] { color: var(--blau); box-shadow: inset 4px 0 0 var(--blau); }
+
+/* Baustellen als Karten */
+.baustellen .liste { gap: 10px; padding: 2px 12px 14px; }
+.baustellen .liste button.karte { flex-direction: row; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--rand); border-radius: 14px; }
+.baustellen .liste button.karte[aria-current="true"] { border-color: var(--blau); box-shadow: 0 0 0 2px var(--blau); }
+.karte .kbild { flex: none; width: 84px; height: 64px; border-radius: 9px; background: var(--grund); display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+.karte .kbild svg { width: 30px; height: 24px; fill: none; stroke: #A7B0C0; stroke-width: 1.8; stroke-linejoin: round; }
+.karte .kbild img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.karte .ktext { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.karte .name { font-weight: 600; overflow-wrap: anywhere; }
+.karte .kurz { margin-top: 3px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--blau-hell); color: var(--blau); }
+
+/* Ordner-Kacheln mit Farbe und Symbol */
+.kacheln { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.kacheln button { position: relative; overflow: hidden; gap: 10px; min-height: 116px; padding: 14px 14px 14px 18px; border: 1px solid var(--rand); border-radius: 14px; font-size: 16px; line-height: 1.2; }
+.kacheln button::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--f, var(--blau)); }
+.kacheln .symbol { width: 42px; height: 42px; border-radius: 11px; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--f, var(--blau)) 15%, #fff); color: var(--f, var(--blau)); }
+.kacheln button .symbol svg { width: 24px; height: 24px; margin: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.kacheln button[aria-current="true"] { background: #fff; border-color: var(--f, var(--blau)); box-shadow: 0 0 0 2px var(--f, var(--blau)); }
+.kacheln button.ansicht .symbol svg { stroke-dasharray: none; }
+
+/* Knöpfe: einheitliche Höhe, Hauptaktion blau */
+.aktionen button, dialog button, .haupt, .knopf { min-height: 46px; border-radius: 10px; font-size: 15px; font-weight: 600; border-color: var(--rand); }
+.spaltenkopf .knopf { min-height: 40px; }
+.feld { border-radius: 14px; }
+.dateien a { border-radius: 10px; font-size: 14px; }
+.kacheln .marke { letter-spacing: .04em; }
