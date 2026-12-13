@@ -48,6 +48,12 @@ export async function ordnerSichern(pfad) {
   return pfad;
 }
 export const verschieben = async () => {};
+export async function textLesen(pfad) {
+  const i = pfad.lastIndexOf('/');
+  const e = (lager.get(pfad.slice(0, i)) || []).find(x => x.name === pfad.slice(i + 1));
+  if (!e) return null;
+  try { return await (await fetch(e.url)).text(); } catch { return null; }
+}
 export const jsonLesen = async (pfad) => DATEN.get(pfad) || null;
 export const jsonSchreiben = async (pfad, daten) => { DATEN.set(pfad, daten); };
 

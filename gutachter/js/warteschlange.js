@@ -27,4 +27,6 @@ async function tx(modus, fn) {
 
 export const merken = (auftrag) => tx('readwrite', s => s.add({ ...auftrag, seit: Date.now() }));
 export const alle = () => tx('readonly', s => s.getAll());
+/** Auftrag mit geändertem Stand zurückschreiben (z. B. Fehler des letzten Versuchs) */
+export const aendern = (auftrag) => tx('readwrite', s => s.put(auftrag));
 export const entfernen = (id) => tx('readwrite', s => s.delete(id));

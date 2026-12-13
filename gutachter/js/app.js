@@ -63,7 +63,13 @@ function melden(text, dauer = 4000) {
 // ---------- Zustand ----------
 let bereiche = [];      // [{name, baustellen: [{name, seit}]}]
 let buero = false;      // darf Belege sehen
-const zustand = { bereich: null, baustelle: null, ordner: null, filter: '', naehe: null };
+const zustand = { bereich: null, baustelle: null, ordner: null, filter: '', naehe: null, lfilter: 'alle', sort: 'standard' };
+try { zustand.sort = localStorage.getItem(`${SCHL}-sort`) === 'aenderung' ? 'aenderung' : 'standard'; } catch { /* ohne Speicher: Standard */ }
+// Favoriten merkt sich das Gerät (Pfad der Mappe)
+const FAV_KEY = `${SCHL}-favoriten`;
+let favoriten = new Set();
+try { favoriten = new Set(JSON.parse(localStorage.getItem(FAV_KEY) || '[]')); } catch { favoriten = new Set(); }
+const STERN = 'M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z';
 
 const merkeZustand = () => localStorage.setItem(`${SCHL}-zustand`, JSON.stringify({ bereich: zustand.bereich, baustelle: zustand.baustelle }));
 const sicht = (s) => { document.body.dataset.sicht = s; };
@@ -252,6 +258,23 @@ function baustellenZeichnen() {
     }
     treffer.sort((x, y) => (x.km ?? 1e9) - (y.km ?? 1e9));
   }
+  // Filter (Favoriten, heute geändert) und Sortierung nach letzter Änderung
+  const alleTreffer = treffer;
+  const zuletzt = (p) => kartenInfo[mappePfad(p.bereich, p.name)]?.zuletzt || '';
+  const brauchtStand = zustand.lfilter === 'heute' || (zustand.sort === 'aenderung' && !zustand.naehe);
+  if (zustand.lfilter === 'favoriten') treffer = treffer.filter(p => favoriten.has(mappePfad(p.bereich, p.name)));
+  if (zustand.lfilter === 'heute') {
+    const heute = new Date().toDateString();
+    treffer = treffer.filter(p => zuletzt(p) && new Date(zuletzt(p)).toDateString() === heute);
+  }
+  if (zustand.sort === 'aenderung' && !zustand.naehe) treffer = [...treffer].sort((x, y) => zuletzt(y).localeCompare(zuletzt(x)));
+  if (zustand.lfilter !== 'alle') $('bereichAnzahl').textContent = `${treffer.length} von ${alleTreffer.length}`;
+  listeFilterZeichnen();
+  const laedt = brauchtStand && kartenAlleLaden(alleTreffer);
+  if (!treffer.length && zustand.lfilter !== 'alle') {
+    liste.append(el('p', { class: 'hinweis' }, laedt ? 'Lade …'
+      : zustand.lfilter === 'favoriten' ? 'Noch keine Favoriten. Tippe auf den Stern einer Karte.' : 'Heute wurde hier noch nichts geändert.'));
+  }
   for (const p of treffer) {
     const km = zustand.naehe ? (p.km === null ? 'ohne Standort' : `${p.km < 10 ? p.km.toFixed(1).replace('.', ',') : Math.round(p.km)} km`) : '';
     const unter = [km, f ? p.bereich : (!km && p.seit ? 'seit ' + datumDe(p.seit) : (!km && p.zusatz) || '')].filter(Boolean).join(', ');
@@ -263,12 +286,25 @@ function baustellenZeichnen() {
       type: 'button', class: 'karte', title: p.name, 'aria-current': p.name === zustand.baustelle && p.bereich === zustand.bereich ? 'true' : null,
       onclick: () => { zustand.bereich = p.bereich; zustand.baustelle = p.name; zustand.ordner = null; merkeZustand(); linksZu(true); listeSchmal(true); allesZeichnen(); sicht('ordner'); },
     }, bild, el('span', { class: 'ktext' }, el('span', { class: 'name' }, p.name), ortNr, unter ? el('span', { class: 'grau' }, unter) : null, kurz));
+    const mp = mappePfad(p.bereich, p.name), fav = favoriten.has(mp);
+    const stern = el('span', { class: 'stern' + (fav ? ' an' : ''), role: 'button', tabindex: '0', 'aria-pressed': fav ? 'true' : 'false',
+      'aria-label': fav ? 'Favorit entfernen' : 'Als Favorit merken', title: fav ? 'Favorit entfernen' : 'Als Favorit merken' }, symbol(STERN));
+    const sternTipp = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (favoriten.has(mp)) favoriten.delete(mp); else favoriten.add(mp);
+      try { localStorage.setItem(FAV_KEY, JSON.stringify([...favoriten])); } catch { /* Speicher voll: gilt nur für diese Sitzung */ }
+      baustellenZeichnen();
+    };
+    stern.addEventListener('click', sternTipp);
+    stern.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') sternTipp(e); });
+    stern.addEventListener('pointerdown', (e) => e.stopPropagation()); // kein langes Drücken auf dem Stern
+    zeile.append(stern);
     karteFuellen(p, { bild, ortNr, kurz });
     karteBeobachten(zeile, p, { bild, ortNr, kurz });
     if (buero) langDruck(zeile, () => mappeLoeschen(p)); // lange drücken: Mappe löschen (nur Büro)
     liste.append(zeile);
   }
-  if (!treffer.length) liste.append(el('p', { class: 'hinweis' }, f ? `Kein Treffer.` : `Keine ${W.viele} in diesem Bereich.`));
+  if (!treffer.length && zustand.lfilter === 'alle') liste.append(el('p', { class: 'hinweis' }, f ? `Kein Treffer.` : `Keine ${W.viele} in diesem Bereich.`));
 }
 
 // ---------- Karten der Baustellen: Vorschaubild und Kurzinfo ----------
@@ -280,6 +316,30 @@ let kartenInfo = {};
 try { kartenInfo = JSON.parse(localStorage.getItem(KARTEN_KEY) || '{}') || {}; } catch { kartenInfo = {}; }
 const kartenBild = new Map();   // Mappenpfad -> Adresse des Vorschaubilds
 const kartenFrisch = new Set(); // in dieser Sitzung schon geladen
+const kartenVersucht = new Set(); // schon einmal versucht (auch ohne Erfolg): kein Dauerlauf ohne Netz
+let kartenAlleLaeuft = false;
+/** Stand aller Karten der Liste holen (für "Heute geändert" und die Sortierung). true, solange geladen wird. */
+function kartenAlleLaden(liste) {
+  const offen = liste.filter(p => !kartenVersucht.has(mappePfad(p.bereich, p.name)));
+  if (kartenAlleLaeuft) return true;
+  if (!offen.length) return false;
+  kartenAlleLaeuft = true;
+  let i = 0;
+  Promise.all([0, 1, 2].map(async () => { while (i < offen.length) await karteLaden(offen[i++]); }))
+    .finally(() => { kartenAlleLaeuft = false; baustellenZeichnen(); });
+  return true;
+}
+function listeFilterZeichnen() {
+  const feld = $('listeFilter');
+  const chip = (wert, text) => el('button', { type: 'button', class: 'fchip', 'aria-pressed': zustand.lfilter === wert ? 'true' : 'false',
+    onclick: () => { zustand.lfilter = wert; baustellenZeichnen(); } }, text);
+  feld.replaceChildren(chip('alle', 'Alle'), chip('favoriten', 'Favoriten'), chip('heute', 'Heute geändert'),
+    el('button', { type: 'button', class: 'fsort', title: 'Sortierung wechseln', onclick: () => {
+      zustand.sort = zustand.sort === 'aenderung' ? 'standard' : 'aenderung';
+      try { localStorage.setItem(`${SCHL}-sort`, zustand.sort); } catch { /* nur für diese Sitzung */ }
+      baustellenZeichnen();
+    } }, zustand.sort === 'aenderung' ? 'Sortiert: letzte Änderung' : 'Sortiert: Standard'));
+}
 const kartenWarten = [];
 let kartenLaeuft = 0;
 const karteMitInfo = (p) => !GUT && !CONFIG.alleFrei && !(CONFIG.freieBereiche || []).includes(p.bereich);
@@ -304,17 +364,27 @@ function karteFuellen(p, teile) {
   teile.kurz.textContent = text;
   teile.kurz.hidden = !text;
 }
+const neuestes = (...listen) => listen.flat().reduce((m, d) => (String(d.geaendert || '') > m ? String(d.geaendert) : m), '');
 async function karteLaden(p) {
   const pfad = mappePfad(p.bereich, p.name);
   if (kartenFrisch.has(pfad)) return;
   kartenFrisch.add(pfad);
+  kartenVersucht.add(pfad);
   try {
+    if (!karteMitInfo(p)) { // freie Bereiche und Gutachten: nur die letzte Änderung der obersten Ebene
+      kartenInfo[pfad] = { zuletzt: neuestes(await sp.inhalt(pfad)) };
+      try { localStorage.setItem(KARTEN_KEY, JSON.stringify(kartenInfo)); } catch { /* nur für diese Sitzung */ }
+      return;
+    }
     await datenVon(p.bereich, p.name);
     const bilder = (await sp.inhalt(`${pfad}/03 Baustellen Bilder`)).filter(d => !d.ordner && istBild(d));
     const neu = bilder.sort((a, b) => String(b.geaendert).localeCompare(String(a.geaendert)))[0];
     if (neu?.bild) kartenBild.set(pfad, neu.bild);
-    const aufmass = (await sp.inhalt(`${pfad}/04 Aufmaß`)).filter(d => !d.ordner && /\.pdf$/i.test(d.name)).length;
-    kartenInfo[pfad] = { fotos: bilder.length, aufmass };
+    const masse = (await sp.inhalt(`${pfad}/04 Aufmaß`)).filter(d => !d.ordner);
+    const aufmass = masse.filter(d => /\.pdf$/i.test(d.name)).length;
+    const notizen = (await sp.inhalt(`${pfad}/05 Notizen`)).filter(d => !d.ordner);
+    // letzte Änderung: neueste Datei aus Fotos, Aufmaß und Notizen
+    kartenInfo[pfad] = { fotos: bilder.length, aufmass, zuletzt: neuestes(bilder, masse, notizen) };
     try { localStorage.setItem(KARTEN_KEY, JSON.stringify(kartenInfo)); } catch { /* Speicher voll: nur für diese Sitzung */ }
   } catch { kartenFrisch.delete(pfad); /* ohne Netz oder ohne Recht: Karte bleibt, wie sie ist */ }
 }
@@ -617,6 +687,13 @@ async function ordnerZeichnen() {
   }
   if (lauf !== ordnerLauf) return;
   liste.sort((a, b) => String(b.geaendert).localeCompare(String(a.geaendert)));
+  // Wartende Uploads dieses Ordners (liegen noch auf dem Gerät)
+  let wartend = [];
+  if (o.frei || o.art === 'ordner') {
+    try { wartend = (await warten.alle()).filter(a => a.pfad === ordnerPfad(aktOrdner())); } catch { wartend = []; }
+    if (lauf !== ordnerLauf) return;
+  }
+  wartUrls.splice(0).forEach(u => URL.revokeObjectURL(u));
   dateien.replaceChildren();
   if (o.frei) {
     const weg = aktOrdner();
@@ -648,13 +725,63 @@ async function ordnerZeichnen() {
       dateien.append(zeile);
     }
   }
-  for (const d of liste) {
+  // Bilderordner: Filter nach Kategorie, sobald es Fotos mit Kategorie gibt
+  let zeigen = liste;
+  const istFotoOrdner = !GUT && !o.frei && o.name === CONFIG.fotoOrdner;
+  if (istFotoOrdner) {
+    const vorhanden = FOTO_KAT.filter(k => liste.some(d => fotoKat(d.name)?.kat === k));
+    const ohne = liste.some(d => !fotoKat(d.name));
+    if (fotoFilter && fotoFilter !== 'ohne' && !vorhanden.includes(fotoFilter)) fotoFilter = '';
+    if (vorhanden.length) {
+      const chip = (wert, text) => el('button', { type: 'button', class: 'fchip', 'aria-pressed': fotoFilter === wert ? 'true' : 'false',
+        onclick: () => { fotoFilter = wert; ordnerZeichnen(); } }, text);
+      dateien.append(el('div', { class: 'katfilter' }, chip('', 'Alle'), ...vorhanden.map(k => chip(k, k)), ohne ? chip('ohne', 'Ohne Kategorie') : null));
+      if (fotoFilter) zeigen = liste.filter(d => (fotoFilter === 'ohne' ? !fotoKat(d.name) : fotoKat(d.name)?.kat === fotoFilter));
+    }
+  }
+  // Wartende und fehlgeschlagene Uploads zuerst
+  for (const a of wartend) {
+    const eigen = a.konto === kontoId();
+    let bild = el('span', { class: 'bild' }, (a.name.split('.').pop() || '').toUpperCase().slice(0, 4));
+    if (a.blob?.type?.startsWith('image/')) { const u = URL.createObjectURL(a.blob); wartUrls.push(u); bild = el('img', { class: 'bild', src: u, alt: '' }); }
+    const stand = !eigen ? 'anderes Konto' : a.fehler ? 'Fehler' : 'wartet';
+    const zeile = el('a', { class: 'wart' + (a.fehler && eigen ? ' fehler' : ''), title: a.fehler ? `Letzter Versuch: ${a.fehler}` : 'Liegt auf dem Gerät, noch nicht in SharePoint' },
+      bild, el('span', {}, a.name), el('span', { class: 'stand' }, stand));
+    if (eigen && !DEMO) zeile.append(el('button', { type: 'button', class: 'weiter', onclick: () => {
+      if (!navigator.onLine) melden('Noch kein Netz. Die Datei bleibt auf dem Gerät gemerkt.'); else wartendeHochladen();
+    } }, 'Erneut versuchen'));
+    dateien.append(zeile);
+  }
+  // Notizen als Verlauf (Zeitleiste), solange nicht ausgewählt wird
+  const notizen = auswahl ? [] : zeigen.filter(d => /^Notiz .*\.txt$/i.test(d.name));
+  if (notizen.length) {
+    zeigen = zeigen.filter(d => !notizen.includes(d));
+    const verlauf = el('div', { class: 'verlauf' });
+    let tag = '';
+    for (const d of notizen) {
+      const m = d.name.match(/ (\d{2})(\d{2}) (\d{4})-(\d{2})-(\d{2})\.txt$/i);
+      const wann = m ? { tag: `${m[5]}.${m[4]}.${m[3]}`, zeit: `${m[1]}:${m[2]}` }
+        : { tag: datumDe(d.geaendert), zeit: new Date(d.geaendert).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) };
+      if (wann.tag !== tag) { tag = wann.tag; verlauf.append(el('h3', { class: 'vtag' }, tag)); }
+      const text = el('p', { class: 'vtext' }, 'Lade …'), wer = el('span', { class: 'grau' }, '');
+      const zeile = el('div', { class: 'vz', role: 'button', tabindex: '0', title: 'Antippen: ganze Notiz zeigen' }, el('b', {}, wann.zeit), el('div', {}, text, wer));
+      const auf = () => zeile.classList.toggle('offen');
+      zeile.addEventListener('click', auf);
+      zeile.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); auf(); } });
+      langDruck(zeile, () => lang(d, zeile));
+      notizInhalt(d).then(n => { text.textContent = n.text || '(leer)'; wer.textContent = n.wer; });
+      verlauf.append(zeile);
+    }
+    dateien.append(verlauf);
+  }
+  for (const d of zeigen) {
     const endung = (d.name.split('.').pop() || '').toUpperCase().slice(0, 4);
     const bild = d.bild
       ? el('img', { class: 'bild', src: d.bild, alt: '', loading: 'lazy' })
       : el('span', { class: 'bild' }, endung);
-    const zeile = el('a', { href: d.url, target: '_blank', rel: 'noopener', class: auswahl?.ids.has(d.id) ? 'gewaehlt' : '' },
-      bild, el('span', {}, d.name), el('span', { class: 'grau' }, datumDe(d.geaendert)));
+    const kat = istFotoOrdner ? fotoKat(d.name) : null;
+    const zeile = el('a', { href: d.url, target: '_blank', rel: 'noopener', title: d.name, class: auswahl?.ids.has(d.id) ? 'gewaehlt' : '' },
+      bild, kat ? el('span', {}, el('span', { class: 'katmarke' }, kat.kat), kat.text ? ' ' + kat.text : '') : el('span', {}, d.name), el('span', { class: 'grau' }, datumDe(d.geaendert)));
     zeile.addEventListener('click', (e) => {
       if (auswahl) {
         e.preventDefault();
@@ -690,6 +817,23 @@ function langDruck(zeile, fn) {
 }
 
 let gezeigt = { liste: [], unter: [], pfad: '', ordner: null }; // was die Dateiliste gerade zeigt
+let fotoFilter = '';       // Kategorie im Bilderordner ('' = alle, 'ohne' = ohne Kategorie)
+const wartUrls = [];       // Vorschau-Adressen wartender Fotos, werden beim nächsten Zeichnen freigegeben
+const notizCache = new Map();
+/** Text und Verfasser einer Notiz (Kopf: Titel, dann "Datum, Uhrzeit, Name", Leerzeile, Text) */
+function notizInhalt(d) {
+  const key = `${d.id}|${d.geaendert}`;
+  if (!notizCache.has(key)) {
+    notizCache.set(key, sp.textLesen(`${d.pfad}/${d.name}`).then((roh) => {
+      if (roh == null) return { text: 'Text nicht lesbar.', wer: '' };
+      const t = roh.replace(/\r/g, '').trim();
+      const m = t.match(/^Notiz [^\n]*\n([^\n]*)\n\n([\s\S]*)$/);
+      if (!m) return { text: t, wer: '' };
+      return { text: m[2].trim(), wer: m[1].split(',').slice(2).join(',').trim() };
+    }).catch(() => { notizCache.delete(key); return { text: 'Text nicht lesbar (kein Netz?).', wer: '' }; }));
+  }
+  return notizCache.get(key);
+}
 let auswahl = null;                                  // {pfad, ids} solange "Auswählen" läuft
 const istBild = (d) => !!d.bild && /\.(jpe?g|png|gif|webp|heic|bmp)$/i.test(d.name);
 
@@ -1225,20 +1369,21 @@ async function speichern(pfad, name, blob) {
     await sp.hochladen(pfad, name, blob);
     return 'gespeichert';
   } catch (e) {
-    if (!ohneNetz(e)) throw e;
-    await warten.merken({ pfad, name, blob, konto: kontoId() });
-    return 'gemerkt';
+    if (sp.gesperrt(e)) throw e; // kein Schreibrecht: ein neuer Versuch hilft nicht
+    // ohne Netz oder anderer Fehler: Datei bleibt auf dem Gerät, im Ordner steht "wartet" bzw. "Fehler"
+    await warten.merken({ pfad, name, blob, konto: kontoId(), ...(ohneNetz(e) ? {} : { fehler: e.message || String(e) }) });
+    return ohneNetz(e) ? 'gemerkt' : 'fehler';
   }
 }
 
 async function dateienSpeichern(dateien, namen) {
   if (!hatOrdner() || !dateien.length) return;
   const pfad = ordnerPfad(aktOrdner());
-  let gespeichert = 0, gemerkt = 0;
+  let gespeichert = 0, gemerkt = 0, fehler = 0;
   try {
     for (let i = 0; i < dateien.length; i++) {
       const art = await speichern(pfad, sauber(namen ? namen(dateien[i], i) : dateien[i].name), dateien[i]);
-      if (art === 'gespeichert') gespeichert++; else gemerkt++;
+      if (art === 'gespeichert') gespeichert++; else if (art === 'fehler') fehler++; else gemerkt++;
     }
   } catch (e) {
     melden(sp.gesperrt(e) ? 'Kein Schreibrecht in diesem Ordner.' : `Speichern fehlgeschlagen: ${e.message}`, 7000);
@@ -1246,18 +1391,48 @@ async function dateienSpeichern(dateien, namen) {
   } finally {
     wartenZeigen();
   }
-  melden(gemerkt ? `${gemerkt} ohne Netz gemerkt, wird später hochgeladen.` : `${gespeichert} gespeichert.`);
+  melden(fehler ? `${fehler} nicht hochgeladen. Die Datei bleibt auf dem Gerät und steht im Ordner mit "Fehler".`
+    : gemerkt ? `${gemerkt} ohne Netz gemerkt, wird später hochgeladen.` : `${gespeichert} gespeichert.`, fehler ? 7000 : undefined);
   ordnerZeichnen();
 }
 
-function fotoName(datei, i) {
+// Fotokategorien stehen im Dateinamen, zwischen Baustelle und Uhrzeit: "Foto <Baustelle> Mangel Riss im Blech 083000 2026-12-14.jpg"
+const FOTO_KAT = ['Vorher', 'Fortschritt', 'Nachher', 'Mangel', 'Aufmaß', 'Sonstiges'];
+const FOTO_KAT_RE = new RegExp(` (${FOTO_KAT.join('|')})(?: (.+?))? \\d{6}(?:-\\d+)? \\d{4}-\\d{2}-\\d{2}\\.\\w+$`);
+/** Kategorie und Beschreibung aus dem Namen eines Fotos; null bei Fotos ohne Kategorie */
+export function fotoKat(name) {
+  const m = String(name).normalize('NFC').match(FOTO_KAT_RE);
+  return m ? { kat: m[1], text: m[2] || '' } : null;
+}
+function fotoName(datei, i, kat = '', text = '') {
   const endung = (datei.name.split('.').pop() || 'jpg').toLowerCase();
   const d = new Date();
-  // Datum steht am Ende des Namens
-  return `Foto ${zustand.baustelle} ${uhrzeit(d)}${i ? '-' + i : ''} ${datumHeute(d)}.${endung}`;
+  // Datum steht am Ende des Namens. Mit Kategorie wird die Baustelle gekürzt, damit Uhrzeit und Datum nie abgeschnitten werden.
+  const zusatz = kat ? ` ${kat}${text ? ' ' + sauber(text).slice(0, 30) : ''}` : '';
+  const baustelle = kat ? sauber(zustand.baustelle).slice(0, 45) : zustand.baustelle;
+  return `Foto ${baustelle}${zusatz} ${uhrzeit(d)}${i ? '-' + i : ''} ${datumHeute(d)}.${endung}`;
 }
 
-$('wahlFoto').onchange = (e) => { dateienSpeichern([...e.target.files], fotoName); e.target.value = ''; };
+// Nach der Aufnahme im Bilderordner: Kategorie wählen (ein Tipp). Schließen ohne Wahl speichert ohne Kategorie.
+let fotoOffen = null;
+function fotoFertig(kat) {
+  const dateien = fotoOffen;
+  fotoOffen = null;
+  if ($('dlgFoto').open) $('dlgFoto').close();
+  if (dateien) dateienSpeichern(dateien, (datei, i) => fotoName(datei, i, kat, kat ? $('fotoText').value.trim() : ''));
+}
+$('fotoKat').replaceChildren(...FOTO_KAT.map(k => el('button', { type: 'button', class: 'haupt', onclick: () => fotoFertig(k) }, k)));
+$('fotoOhne').onclick = () => fotoFertig('');
+$('dlgFoto').addEventListener('close', () => fotoFertig(''));
+$('wahlFoto').onchange = (e) => {
+  const dateien = [...e.target.files];
+  e.target.value = '';
+  if (!dateien.length) return;
+  if (GUT || frei() || aktOrdner() !== CONFIG.fotoOrdner) { dateienSpeichern(dateien, fotoName); return; }
+  fotoOffen = dateien;
+  $('fotoText').value = '';
+  $('dlgFoto').showModal();
+};
 $('wahlGalerie').onchange = (e) => { dateienSpeichern([...e.target.files]); e.target.value = ''; };
 $('wahlDatei').onchange = (e) => { dateienSpeichern([...e.target.files]); e.target.value = ''; };
 
@@ -1319,13 +1494,15 @@ async function wartendeHochladen() {
       } catch (e) {
         if (ohneNetz(e)) break;
         console.warn('Upload aus der Warteschlange fehlgeschlagen', a.name, e);
+        try { await warten.aendern({ ...a, fehler: e.message || String(e) }); } catch { /* Stand bleibt "wartet" */ }
       }
     }
   } finally {
     laeuft = false;
     await wartenZeigen();
   }
-  if (fertig) { melden(`${fertig} gemerkte ${fertig === 1 ? 'Datei' : 'Dateien'} hochgeladen.`); ordnerZeichnen(); }
+  if (fertig) melden(`${fertig} gemerkte ${fertig === 1 ? 'Datei' : 'Dateien'} hochgeladen.`);
+  ordnerZeichnen(); // Stand der wartenden Dateien im Ordner neu zeigen
 }
 window.addEventListener('online', wartendeHochladen);
 $('btnWarten').onclick = () => {
