@@ -1,11 +1,11 @@
 // Aufmaß-App: verbindet Zeichenfläche, Bedienleiste und SharePoint.
 
 import { Editor, STAERKEN } from './editor.js';
-import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg } from './details.js';
+import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor } from './details.js';
 import { zahlAus, schenkelStrecke } from './zuschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
-import { zugZuSchenkeln, schenkelZuZug } from './winkel.js';
+import { zugZuSchenkeln, schenkelZuZug, zuegeVerbinden } from './winkel.js';
 import { pdfAusCanvas } from './pdf.js';
 import { pdfVektor } from './pdfvektor.js';
 import { CONFIG } from './config.js';
@@ -364,8 +364,7 @@ function detailsAufbauen() {
 }
 function detailEinfuegen(d) {
   const teile = detailTeile(d);
-  const gross = Math.max(...teile.flatMap(t => t.punkte).flat());
-  const f = Math.max(2, 400 / gross); // Maßstab etwa 1:5 auf dem Blatt, kleine Teile größer
+  const f = vorlageFaktor(d); // eigene Vorlagen in der gezeichneten Größe, Standarddetails etwa 1:5
   // Baugruppe: alle Teile kommen zusammen aufs Blatt und sind gemeinsam markiert, jedes bleibt ein eigenes Kantteil
   editor.einfuegen(teile.map(t => ({
     typ: t.punkte.length > 2 ? 'linienzug' : 'linie', punkte: t.punkte.map(p => [p[0] * f, p[1] * f]), farbe: editor.farbe, breite: STAERKEN[editor.staerke],
@@ -428,6 +427,7 @@ $('kantZu').onclick = () => $('dlgKantliste').close();
 // ---------- Eigene Standardprofile ----------
 let profilZiel = null; // null = neu aus Markierung, sonst vorhandene Vorlage (eigen) oder festes Standarddetail (Kopie)
 const vorlagenTeile = () => editor.auswahl.filter(el => (el.typ === 'linienzug' || el.typ === 'linie') && !el.bogen);
+const vorlagenAnzahl = () => { const a = vorlagenTeile(), g = a.filter(el => !el.rund?.length); return a.length - g.length + zuegeVerbinden(g.map(el => ({ punkte: el.punkte, ohneMass: el.ohneMass }))).length; };
 function profilDialog(vorhanden = null) {
   profilZiel = vorhanden;
   const kopie = vorhanden && !vorhanden.eigen;
@@ -436,7 +436,7 @@ function profilDialog(vorhanden = null) {
   sel.value = vorhanden?.typ || DETAIL_TYPEN[0];
   $('profilGruppeNeu').value = ''; $('profilGruppeNeu').hidden = true;
   $('profilName').value = kopie ? `${vorhanden.name} eigen` : (vorhanden?.name || '');
-  $('profilTitel').textContent = kopie ? 'Als eigene Vorlage kopieren' : vorhanden ? 'Eigene Vorlage' : (vorlagenTeile().length > 1 ? `Vorlage aus ${vorlagenTeile().length} Teilen speichern` : 'Als Vorlage speichern');
+  $('profilTitel').textContent = kopie ? 'Als eigene Vorlage kopieren' : vorhanden ? 'Eigene Vorlage' : (vorlagenAnzahl() > 1 ? `Vorlage aus ${vorlagenAnzahl()} Teilen speichern` : 'Als Vorlage speichern');
   $('profilEntfernen').style.display = vorhanden && !kopie ? '' : 'none';
   $('profilForm').style.display = vorhanden && !kopie ? '' : 'none';
   $('dlgProfil').showModal();
@@ -459,10 +459,18 @@ $('profilOk').onclick = async () => {
   if (profilZiel?.eigen) online = await profile.aendern(profilZiel.id, { name, typ });
   else {
     // neu aus der Markierung (ein Teil oder Baugruppe) oder Kopie eines festen Standarddetails
-    const roh = profilZiel ? detailTeile(profilZiel) : vorlagenTeile().map(el => ({ punkte: el.punkte, ohneMass: el.ohneMass, rund: el.rund }));
+    let roh, groesse;
+    if (profilZiel) { roh = detailTeile(profilZiel); groesse = profile.teileGroesse(roh) * vorlageFaktor(profilZiel); }
+    else {
+      // zusammenhängende gerade Linien werden ein Teil, der Rest bleibt eine Baugruppe aus getrennten Teilen
+      const alle = vorlagenTeile(), gerade = alle.filter(el => !el.rund?.length);
+      roh = [...zuegeVerbinden(gerade.map(el => ({ punkte: el.punkte, ohneMass: el.ohneMass }))).map(z => ({ punkte: z.punkte, ohneMass: z.ohneMass, rund: [] })),
+        ...alle.filter(el => el.rund?.length).map(el => ({ punkte: el.punkte, ohneMass: el.ohneMass, rund: el.rund }))];
+      if (roh.length) groesse = profile.teileGroesse(roh);
+    }
     if (!roh.length) return;
     const teile = profile.teileNormieren(roh);
-    online = await profile.anlegen({ name, typ, punkte: teile[0].punkte, ohneMass: teile[0].ohneMass, rund: teile[0].rund, teile, von: erstellerName() });
+    online = await profile.anlegen({ name, typ, punkte: teile[0].punkte, ohneMass: teile[0].ohneMass, rund: teile[0].rund, teile, groesse, von: erstellerName() });
   }
   toast(online ? `Vorlage „${name}“ gespeichert, in SharePoint abgelegt.` : `Vorlage „${name}“ auf diesem Gerät gespeichert. SharePoint folgt nach der Anmeldung.`);
 };
@@ -485,7 +493,7 @@ function winkelDialog(ziel) {
   } else {
     // Vorlage in Blattgröße rechnen (wie beim Einfügen), damit der Spalt eines Umschlags stimmt
     const roh = detailTeile(ziel.profil);
-    const f = Math.max(2, 400 / Math.max(...roh.flatMap(t => t.punkte).flat()));
+    const f = vorlageFaktor(ziel.profil);
     teile = roh.map(t => (t.rund.length ? { fest: { punkte: t.punkte.map(p => [p[0] * f, p[1] * f]), ohneMass: t.ohneMass, rund: t.rund } }
       : zugZuSchenkeln(t.punkte.map(p => [p[0] * f, p[1] * f]), t.ohneMass)));
     if (teile.every(t => t.fest)) { toast('Diese Vorlage besteht nur aus Rundungen. Die Tabelle gibt es nur für gerade Schenkel.'); return; }
@@ -555,8 +563,9 @@ $('winkelOk').onclick = async () => {
   $('dlgWinkel').close();
   if (!w) return;
   if (w.el) { editor.schenkelTabelleSetzen(w.el, w.teile[0].schenkel); editor.zeichnen(); return; }
-  const teile = profile.teileNormieren(w.teile.map(winkelZug));
-  const online = await profile.formErsetzen(w.profil.id, { punkte: teile[0].punkte, ohneMass: teile[0].ohneMass, rund: teile[0].rund, teile });
+  const blatt = w.teile.map(winkelZug);
+  const teile = profile.teileNormieren(blatt);
+  const online = await profile.formErsetzen(w.profil.id, { punkte: teile[0].punkte, ohneMass: teile[0].ohneMass, rund: teile[0].rund, teile, groesse: profile.teileGroesse(blatt) });
   toast(online ? `Vorlage „${w.profil.name}“ geändert, in SharePoint abgelegt.` : `Vorlage „${w.profil.name}“ auf diesem Gerät geändert. SharePoint folgt nach der Anmeldung.`);
 };
 $('profilEntfernen').onclick = async () => {
@@ -649,6 +658,7 @@ function auswahlLeisteZeigen(r) {
   $('auswahlArt').hidden = r.kantteil == null;
   $('auswahlArt').textContent = r.kantteil ? 'Als Skizze' : 'Als Kantteil';
   $('auswahlWinkel').hidden = !r.tabelle;
+  $('auswahlVerbinden').hidden = !r.verbindbar;
   l.hidden = false;
   const flaeche = $('blatt').getBoundingClientRect();
   const lw = l.offsetWidth || 300, lh = l.offsetHeight || 52;
@@ -666,6 +676,11 @@ $('auswahlArt').onclick = () => {
   if (war == null) return;
   editor.auswahlKantteilSetzen(!war);
   toast(war ? 'Gilt jetzt als Skizze: kein Zuschnitt, nicht in der Kantliste.' : 'Gilt jetzt als Kantteil.');
+};
+$('auswahlVerbinden').onclick = () => {
+  const n = editor.auswahlVerbinden();
+  toast(n ? 'Verbunden: Die Linien sind jetzt ein Kantteil.' : 'Die markierten Linien berühren sich an den Enden nicht. Nichts geändert.');
+  editor.zeichnen();
 };
 $('auswahlWinkel').onclick = () => { if (editor.auswahl.length === 1) winkelDialog({ el: editor.auswahl[0] }); };
 $('auswahlKopieren').onclick = () => editor.auswahlKopieren();

@@ -59,11 +59,12 @@ async function sichern() {
   try { return await abgleichen(); } catch { return false; }
 }
 
-export async function anlegen({ name, typ, punkte, ohneMass, rund, teile, von }) {
+export async function anlegen({ name, typ, punkte, ohneMass, rund, teile, groesse, von }) {
   const jetzt = Date.now();
   const id = 'p' + jetzt.toString(36) + Math.random().toString(36).slice(2, 6);
   const p = { id, name, typ, punkte, ohneMass: ohneMass || [], erstellt: jetzt, geaendert: jetzt, von: von || '' };
   if (rund?.length) p.rund = rund;
+  if (groesse > 0) p.groesse = Math.round(groesse * 10) / 10; // Größe auf dem Blatt beim Speichern: so kommt die Vorlage wieder
   if (teile?.length > 1) p.teile = teile; // Baugruppe: punkte/ohneMass oben sind das erste Teil (für ältere App-Stände)
   profile.push(p);
   return sichern();
@@ -78,7 +79,8 @@ export async function formErsetzen(id, form) {
   if (!alt) return false;
   const jetzt = Date.now();
   const neu = { ...alt, id: 'p' + jetzt.toString(36) + Math.random().toString(36).slice(2, 6), geaendert: jetzt, ersetzt: id };
-  delete neu.teile; delete neu.rund;
+  delete neu.teile; delete neu.rund; delete neu.groesse;
+  if (form.groesse > 0) neu.groesse = Math.round(form.groesse * 10) / 10;
   neu.punkte = form.punkte; neu.ohneMass = form.ohneMass || [];
   if (form.rund?.length) neu.rund = form.rund;
   if (form.teile?.length > 1) neu.teile = form.teile;
@@ -114,4 +116,11 @@ export function teileNormieren(teile) {
     punkte: t.punkte.map(p => [Math.round((p[0] - minX) * f * 10) / 10, Math.round((p[1] - minY) * f * 10) / 10]),
     ohneMass: [...(t.ohneMass || [])], rund: [...(t.rund || [])],
   }));
+}
+
+/** Größte Ausdehnung mehrerer Teile (Blatteinheiten) */
+export function teileGroesse(teile) {
+  const alle = teile.flatMap(t => t.punkte);
+  const xs = alle.map(p => p[0]), ys = alle.map(p => p[1]);
+  return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) || 1;
 }

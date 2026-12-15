@@ -352,7 +352,7 @@ function zugStreng(p, massstab) {
  * @param streng true (Raster eingeschaltet): Gerade und offene Züge bestehen nur aus geraden Schenkeln,
  *   die nahe 0/45/90 Grad einrasten; Rundungen nur, wenn deutlich rund gezeichnet. false: frei wie bisher (Einrasten nur nahe 0/45/90, Rundungen möglich).
  */
-export function formErkennen(roh, endpunkte = [], massstab = 1, streng = false) {
+function formRoh(roh, endpunkte = [], massstab = 1, streng = false) {
   const p = roh.filter((q, i) => i === 0 || abstand(q, roh[i - 1]) > 0.5);
   const fang = ENDPUNKT_FANG_PX / massstab;
   if (p.length < 2) return { typ: 'linienzug', punkte: p.length ? [p[0], p[0]] : [] };
@@ -526,4 +526,34 @@ export function endpunkteVon(el) {
   }
   if (el.typ === 'vieleck') return el.punkte.slice();
   return [];
+}
+
+/**
+ * Zwei Umschläge hintereinander, der zweite nach innen (zurück zwischen die beiden ersten Bleche): Der erste Spalt
+ * muss doppelt so breit sein wie der zweite, sonst läge das innere Blech genau auf dem ersten Schenkel.
+ * Ändert nur, wo es nötig ist; alles hinter dem ersten Verbinder rückt entsprechend ab.
+ */
+export function umschlagLuft(punkte, ohneMass = []) {
+  const P = punkte.map(q => [q[0], q[1]]);
+  const ohne = [...ohneMass].sort((x, y) => x - y);
+  for (const i of ohne) {
+    const j = i + 2;
+    if (!ohne.includes(j) || !P[j + 1]) continue;
+    const v1 = [P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]], v2 = [P[j + 1][0] - P[j][0], P[j + 1][1] - P[j][1]];
+    const l1 = Math.hypot(v1[0], v1[1]), l2 = Math.hypot(v2[0], v2[1]);
+    if (!l1 || !l2 || v1[0] * v2[0] + v1[1] * v2[1] >= 0) continue; // zweiter Umschlag nach außen: liegt frei
+    if (Math.max(l1, l2) >= 1.5 * Math.min(l1, l2)) continue; // Spalte schon deutlich verschieden: nichts liegt aufeinander
+    // Das längere der beiden äußeren Bleche liegt außen, sein Spalt wird doppelt so breit wie der innere
+    const aussenZuerst = (i === 0 ? 0 : Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])) >= (P[j + 2] ? Math.hypot(P[j + 2][0] - P[j + 1][0], P[j + 2][1] - P[j + 1][1]) : 0);
+    const [ab, v, l, innen] = aussenZuerst ? [i, v1, l1, l2] : [j, v2, l2, l1];
+    const mehr = (2 * innen - l) / l;
+    for (let k = ab + 1; k < P.length; k++) { P[k][0] += v[0] * mehr; P[k][1] += v[1] * mehr; }
+  }
+  return P;
+}
+
+export function formErkennen(...a) {
+  const f = formRoh(...a);
+  if (f && f.typ === 'linienzug' && f.ohneMass?.length > 1) f.punkte = umschlagLuft(f.punkte, f.ohneMass);
+  return f;
 }

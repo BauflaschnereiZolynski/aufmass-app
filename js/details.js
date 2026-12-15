@@ -59,3 +59,21 @@ export function detailSvg(d) {
   const zug = (t) => `<polyline points="${t.punkte.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="currentColor" stroke-width="${sw.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
   return `<svg viewBox="${-rand} ${-rand} ${w + 2 * rand} ${h + 2 * rand}" preserveAspectRatio="xMidYMid meet">${teile.map(zug).join('')}</svg>`;
 }
+
+/**
+ * Faktor von den Punkten der Vorlage auf das Blatt. Eigene Vorlagen kommen in der Größe, in der sie gezeichnet
+ * wurden (d.groesse = größte Ausdehnung in Blatteinheiten). Ältere eigene Vorlagen ohne diese Angabe: aus dem Spalt
+ * eines Umschlags zurückgerechnet (auf dem Blatt immer spalt Einheiten). Sonst etwa 1:5, kleine Teile größer.
+ */
+export function vorlageFaktor(d, spalt = 18) {
+  const teile = detailTeile(d);
+  const gross = Math.max(...teile.flatMap(t => t.punkte).flat()) || 1;
+  if (d.groesse > 0) return d.groesse / gross;
+  if (d.punkte || d.teile) {
+    const verb = [];
+    for (const t of teile) for (const i of t.ohneMass) if (t.punkte[i + 1]) verb.push(Math.hypot(t.punkte[i + 1][0] - t.punkte[i][0], t.punkte[i + 1][1] - t.punkte[i][1]));
+    const kurz = Math.min(...verb);
+    if (verb.length && kurz > 0) return spalt / kurz;
+  }
+  return Math.max(2, 400 / gross);
+}

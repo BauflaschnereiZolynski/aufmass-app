@@ -620,6 +620,72 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.click('#profilAbbrechen');
   });
 
+  await test('Verbinden: Linien, die am Ende übereinander liegen, werden ein Kantteil; getrennte bleiben getrennt', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const m = await import('./js/zuschnitt.js');
+      const e = window.aufmassApp.editor;
+      e.einfuegen([
+        { typ: 'linienzug', punkte: [[1000, 1000], [1600, 1000], [1600, 1036], [1500, 1036]], ohneMass: [1], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[1420, 1018], [1290, 1018], [1290, 1035], [1580, 1035]], ohneMass: [1], farbe: '#111111', breite: 8 },
+        { typ: 'linie', punkte: [[400, 1500], [700, 1500]], farbe: '#111111', breite: 8 },
+      ]);
+      e.schenkelMassSetzen(e.elemente[0], 0, 12);
+      e._auswahlMelden();
+      const knopf = !document.getElementById('auswahlVerbinden').hidden;
+      const weg = e.auswahlVerbinden();
+      const el = e.elemente.find(x => x.punkte.length > 4);
+      const z = m.zuschnitt(el, e.elemente);
+      const nochmal = e.auswahlVerbinden();
+      return { knopf, weg, n: e.elemente.length, punkte: el.punkte.length, ohne: el.ohneMass, schenkel: m.schenkelListe(el).length, werte: Object.values(z.werte), gerade: el.punkte[3][1] === el.punkte[2][1], nochmal };
+    });
+    gleich(r, { knopf: true, weg: 1, n: 2, punkte: 6, ohne: [1, 3], schenkel: 3, werte: [12], gerade: true, nochmal: 0 }, 'Verbinden');
+  });
+
+  await test('Vorlage: zusammenhängende Linien werden ein Teil, kommt in Originalgröße zurück, Spalt bleibt beim Vergrößern', async () => {
+    await leeren();
+    await ed(() => {
+      window.aufmassApp.editor.einfuegen([
+        { typ: 'linienzug', punkte: [[1000, 1000], [1142, 1000], [1142, 1036], [1120, 1036]], ohneMass: [1], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[1100, 1018], [1070, 1018], [1070, 1036], [1135, 1036]], ohneMass: [1], farbe: '#111111', breite: 8 },
+      ]);
+    });
+    await p.click('#btnDetails');
+    await p.click('#btnProfilSpeichern');
+    gleich(await p.locator('#profilTitel').textContent(), 'Als Vorlage speichern', 'Titel (ein Teil, keine Baugruppe)');
+    await p.fill('#profilName', 'Teststeckleiste');
+    await p.click('#profilOk');
+    await leeren();
+    await p.click('#btnDetails');
+    await p.locator('#detailListe button.eigen', { hasText: 'Teststeckleiste' }).click();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor, el = e.elemente[0], q = el.punkte;
+      const breite = Math.max(...q.map(x => x[0])) - Math.min(...q.map(x => x[0]));
+      const spalt = (i) => Math.round(Math.hypot(q[i + 1][0] - q[i][0], q[i + 1][1] - q[i][1]));
+      const vor = { n: e.elemente.length, punkte: q.length, breite: Math.round(breite), spalte: el.ohneMass.map(spalt) };
+      // an der Ecke auf das Dreifache ziehen
+      const rahmen = e.auswahlRahmen(), a = { skalieren: 'se', rahmen, orig: e.auswahl.map(x => JSON.parse(JSON.stringify(x))) };
+      e._skalieren(a, [rahmen.minX + 3 * (rahmen.maxX - rahmen.minX), rahmen.minY + 3 * (rahmen.maxY - rahmen.minY)]);
+      e._spaltHalten(a.orig);
+      const q2 = e.elemente[0].punkte;
+      const sp2 = e.elemente[0].ohneMass.map(i => Math.round(Math.hypot(q2[i + 1][0] - q2[i][0], q2[i + 1][1] - q2[i][1])));
+      return { vor, lang: Math.round(Math.hypot(q2[1][0] - q2[0][0], q2[1][1] - q2[0][1]) / Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) * 10) / 10, sp2 };
+    });
+    gleich(r.vor, { n: 1, punkte: 6, breite: 142, spalte: [36, 18] }, 'eingefügte Vorlage');
+    gleich(r.sp2, [36, 18], 'Spalt nach dem Vergrößern');
+  });
+
+  await test('Korrekturstift: zwei Umschläge hintereinander, der innere liegt frei zwischen den Blechen', async () => {
+    await leeren();
+    await p.click('.wz[data-wz="korrektur"]');
+    await strich([[600, 900], [1500, 900], [1500, 945], [1050, 945], [1050, 915], [1250, 915]], 8);
+    const r = await ed(() => {
+      const el = window.aufmassApp.editor.elemente[0], q = el.punkte;
+      return { typ: el.typ, n: q.length, ohne: el.ohneMass, y: [q[0][1], q[2][1], q[4][1]].map(v => Math.round(v - q[0][1])) };
+    });
+    gleich(r, { typ: 'linienzug', n: 6, ohne: [1, 3], y: [0, 36, 18] }, 'doppelter Umschlag');
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();
