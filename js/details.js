@@ -15,33 +15,47 @@ export const DETAILS = [
   { id: 'F', typ: 'Ortgang', name: 'Ortgangblech', drehung: 270, start: 215, kanten: [[15, 145], [50, 90], [50, 90], [150, -90], [150, -145], [20, 0]] },
   { id: 'D', typ: 'Seitenbleche', name: 'Seitenblech', drehung: 270, start: 125, kanten: [[20, 145], [150, 90], [150, 0]] },
   { id: 'C', typ: 'Seitenbleche', name: 'Seitenblech mit Umschlag', drehung: 270, start: 125, kanten: [[20, 145], [150, 90], [150, 145], [20, 0]] },
-  { id: 'I', typ: 'Mauerabdeckung', name: 'Mauerabdeckung', drehung: 270, start: 210, kanten: [[20, 140], [80, 100], [300, 80], [80, 140], [20, 0]] },
+  { id: 'I', typ: 'Mauerabdeckung', name: 'Mauerabdeckung', drehung: 275, start: 210, kanten: [[20, 140], [80, 100], [300, 80], [80, 140], [20, 0]] },
   { id: 'G', typ: 'Kehle', name: 'Kehlblech', drehung: -70, start: 235, kanten: [[20, -145], [250, -110], [60, 90], [4, 90], [60, -110], [250, -145], [20, 0]] },
 ];
 
 // Punkte in mm, linke obere Ecke bei (0, 0)
 export function detailPunkte(d) {
-  if (d.punkte) { // eigenes Profil: Punkte schon gespeichert
-    const minX = Math.min(...d.punkte.map(p => p[0])), minY = Math.min(...d.punkte.map(p => p[1]));
-    return d.punkte.map(p => [p[0] - minX, p[1] - minY]);
+  return detailTeile(d)[0].punkte;
+}
+
+/**
+ * Alle Teile einer Vorlage: [{punkte, ohneMass, rund}], gemeinsam an die linke obere Ecke gerückt.
+ * Standarddetail und einfaches eigenes Profil haben ein Teil, eine Baugruppe mehrere (d.teile).
+ */
+export function detailTeile(d) {
+  let teile;
+  if (Array.isArray(d.teile) && d.teile.length) teile = d.teile.map(t => ({ punkte: t.punkte, ohneMass: t.ohneMass || [], rund: t.rund || [] }));
+  else if (d.punkte) teile = [{ punkte: d.punkte, ohneMass: d.ohneMass || [], rund: d.rund || [] }];
+  else {
+    let x = 0, y = 0, w = d.start + (d.drehung || 0);
+    const pts = [[0, 0]];
+    for (const [l, dreh] of d.kanten) {
+      const r = w * Math.PI / 180;
+      x += l * Math.cos(r); y += l * Math.sin(r);
+      pts.push([x, y]);
+      w += dreh;
+    }
+    // Falzversatz braucht kein Maß
+    teile = [{ punkte: pts, ohneMass: d.kanten.map((k, i) => (k[0] <= 5 ? i : -1)).filter(i => i >= 0), rund: [] }];
   }
-  let x = 0, y = 0, w = d.start + (d.drehung || 0);
-  const pts = [[0, 0]];
-  for (const [l, dreh] of d.kanten) {
-    const r = w * Math.PI / 180;
-    x += l * Math.cos(r); y += l * Math.sin(r);
-    pts.push([x, y]);
-    w += dreh;
-  }
-  const minX = Math.min(...pts.map(p => p[0])), minY = Math.min(...pts.map(p => p[1]));
-  return pts.map(p => [p[0] - minX, p[1] - minY]);
+  const alle = teile.flatMap(t => t.punkte);
+  const minX = Math.min(...alle.map(p => p[0])), minY = Math.min(...alle.map(p => p[1]));
+  return teile.map(t => ({ ...t, punkte: t.punkte.map(p => [p[0] - minX, p[1] - minY]) }));
 }
 
 // Kleines SVG für die Auswahl
 export function detailSvg(d) {
-  const pts = detailPunkte(d);
+  const teile = detailTeile(d);
+  const pts = teile.flatMap(t => t.punkte);
   const w = Math.max(...pts.map(p => p[0])), h = Math.max(...pts.map(p => p[1]));
   const rand = Math.max(w, h) * 0.08;
   const sw = Math.max(w, h) / 45;
-  return `<svg viewBox="${-rand} ${-rand} ${w + 2 * rand} ${h + 2 * rand}" preserveAspectRatio="xMidYMid meet"><polyline points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="currentColor" stroke-width="${sw.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  const zug = (t) => `<polyline points="${t.punkte.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="currentColor" stroke-width="${sw.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  return `<svg viewBox="${-rand} ${-rand} ${w + 2 * rand} ${h + 2 * rand}" preserveAspectRatio="xMidYMid meet">${teile.map(zug).join('')}</svg>`;
 }

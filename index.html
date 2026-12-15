@@ -79,6 +79,8 @@
   <div id="auswahlLeiste" class="auswahlLeiste" hidden>
     <button id="auswahlDrehen" title="Um 90° im Uhrzeigersinn drehen">90°</button>
     <button id="auswahlKopieren" title="Kopieren">Kopieren</button>
+    <button id="auswahlArt" title="Kantteil (mit Zuschnitt und Kantliste) oder nur Skizze, z. B. Grundriss" hidden>Als Skizze</button>
+    <button id="auswahlWinkel" title="Längen und Winkel der Schenkel ändern, Umschlag kennzeichnen" hidden>Winkel</button>
     <button id="auswahlStil" title="Aktuelle Farbe und Stärke übernehmen">Farbe/Stärke</button>
     <button id="auswahlLoeschen" class="warn" title="Markiertes löschen">Löschen</button>
   </div>
@@ -196,7 +198,7 @@
   <h2>Vorlagen</h2>
   <div id="detailListe" class="detailListe"></div>
   <div class="knoepfe">
-    <button id="btnProfilSpeichern" class="klein">Markiertes Profil als Standard speichern</button>
+    <button id="btnProfilSpeichern" class="klein">Markierte Teile als Vorlage speichern</button>
     <span class="luecke"></span>
     <button id="detailsAbbrechen">Schließen</button>
   </div>
@@ -226,12 +228,33 @@
   <label>Name <input id="profilName" class="filter" autocomplete="off" placeholder="z. B. Ortgangblech Sonder"></label>
   <label>Gruppe <select id="profilGruppe" class="filter"></select></label>
   <input id="profilGruppeNeu" class="filter" autocomplete="off" placeholder="Name der neuen Gruppe" hidden>
-  <p class="hinweis">Liegt in SharePoint unter 10_Vorlagen\Aufmass_App\Eigene_Profile.json und steht so auf jedem Gerät bereit. Langes Drücken auf ein eigenes Profil: ändern oder entfernen.</p>
+  <p class="hinweis">Liegt in SharePoint unter 10_Vorlagen\Aufmass_App\Eigene_Profile.json und steht so auf jedem Gerät bereit. Langes Drücken auf eine Vorlage: ändern, Form bearbeiten oder entfernen. Mehrere markierte Teile werden zusammen als eine Vorlage gespeichert.</p>
   <div class="knoepfe">
     <button id="profilEntfernen" class="warn">Entfernen</button>
+    <button id="profilForm">Form bearbeiten</button>
     <span class="luecke"></span>
     <button id="profilAbbrechen">Abbrechen</button>
     <button id="profilOk" class="primaer">Speichern</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Schenkel (Länge, Winkel, Umschlag) -->
+<dialog id="dlgWinkel" class="dlg gross">
+  <h2 id="winkelTitel">Schenkel bearbeiten</h2>
+  <div id="winkelWahl" class="masswahl" hidden>
+    <button id="winkelZurueck" aria-label="Teil davor">‹</button>
+    <span id="winkelWo"></span>
+    <button id="winkelVor" aria-label="Teil danach">›</button>
+  </div>
+  <div class="winkelInhalt">
+    <div id="winkelBild" class="winkelBild"></div>
+    <table id="winkelTabelle" class="winkelTabelle"></table>
+  </div>
+  <p class="hinweis">Winkel = Winkel zwischen diesem Schenkel und dem davor (90 = rechter Winkel, 180 = gerade weiter). Beim ersten Schenkel steht die Richtung auf dem Blatt (0 = nach rechts, 90 = nach unten). „Seite“ klappt den Knick auf die andere Seite. „Umschlag“ legt den Schenkel um 180° zurück. Die Länge ist die Länge in der Zeichnung in mm, das Maß für den Zuschnitt trägst du wie gewohnt am Schenkel ein.</p>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="winkelAbbrechen">Abbrechen</button>
+    <button id="winkelOk" class="primaer">Übernehmen</button>
   </div>
 </dialog>
 

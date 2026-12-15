@@ -42,6 +42,12 @@ export function projektNr(name) {
   return m ? m[1] : '';
 }
 
+/** Projekt-Nr. aus dem Text eines Streit-Belegs ("Projekt Nr.: 204999") */
+export function projektNrAusText(text) {
+  const m = String(text || '').match(/Projekt[\s-]*Nr\.?\s*:?\s*(20\d{4})(?!\d)/);
+  return m ? m[1] : '';
+}
+
 /** Suchbegriff für die Ansichten: Projekt-Nr., sonst die tragenden Wörter des Namens */
 export function suchbegriff(name, nummer = '') {
   const nr = nummer || projektNr(name);
@@ -599,6 +605,61 @@ async function aktDatenLaden() {
   if (o && o.art !== 'ordner' && (d?.projektNr || '') !== nrAlt) ordnerZeichnen();
 }
 
+// ---------- Projekt-Nr. aus dem Arbeitsauftrag ----------
+// Eine Mappe ohne Projekt-Nr. (von Hand angelegt) bekommt sie aus dem Arbeitsauftrag in den Streit-Belegen:
+// Nennen alle gefundenen Aufträge dieselbe Nummer, wird sie in die Datendatei eingetragen. Bei verschiedenen
+// Nummern entscheidet das Büro über Knöpfe im Hinweis. Ohne Treffer bleibt alles, wie es ist.
+const NR_BELEGE = 6; // so viele Arbeitsaufträge werden höchstens gelesen (neueste zuerst)
+async function belegText(d) {
+  if (typeof d.text === 'string') return d.text; // Beispieldaten
+  const leser = await pdfLaden();
+  const doc = await leser.getDocument({ url: await sp.bildOriginal(d.id) }).promise;
+  try {
+    let text = '';
+    for (let s = 1; s <= Math.min(doc.numPages, 2); s++) text += ' ' + (await (await doc.getPage(s)).getTextContent()).items.map(i => i.str).join(' ');
+    return text;
+  } finally { doc.destroy(); }
+}
+/**
+ * Nummern aus den Belegen: Map(Projekt-Nr. -> {beleg, sicher}). sicher: Der Beleg nennt jedes tragende Wort des
+ * Mappennamens als ganzes Wort in gleicher Schreibweise ("Lang" passt nicht auf "lang"). Nur dann wird ohne Rückfrage eingetragen.
+ */
+export async function nummernAusBelegen(liste, worte = [], lesen = belegText) {
+  const passt = (text) => worte.length > 0 && worte.every(w => new RegExp(`(^|[^A-Za-zÄÖÜäöüß])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-zÄÖÜäöüß])`).test(text));
+  const nummern = new Map();
+  const pdfs = liste.filter(d => /^Arbeitsauftrag.*\.pdf$/i.test(d.name)).sort((a, b) => String(b.geaendert).localeCompare(String(a.geaendert))).slice(0, NR_BELEGE);
+  for (const d of pdfs) {
+    let nr = '', text = '';
+    try { text = await lesen(d); nr = projektNrAusText(text); } catch { /* Beleg nicht lesbar: überspringen */ }
+    if (nr && !nummern.has(nr)) nummern.set(nr, { beleg: d.name, sicher: passt(text) });
+  }
+  return nummern;
+}
+async function projektNrSetzen(bereich, name, nr, beleg) {
+  const pfad = datenPfad(bereich, name), jetzt = new Date().toISOString().slice(0, 19);
+  const alt = (DEMO ? daten[pfad] : await sp.jsonLesen(pfad)) || { version: 1, name, quelle: 'Dashboard', angelegt: jetzt };
+  if (alt.projektNr) return; // inzwischen von anderer Seite eingetragen
+  const neu = { ...alt, projektNr: nr, projektNrQuelle: beleg, geaendert: jetzt };
+  await sp.jsonSchreiben(pfad, neu);
+  daten[pfad] = neu; frisch.add(pfad); datenMerken();
+  melden(`Projekt-Nr. ${nr} aus „${beleg}“ übernommen.`, 6000);
+  if (bereich === zustand.bereich && name === zustand.baustelle) { infoZeichnen(); baustelleZeichnen(); ordnerZeichnen(); }
+}
+async function projektNrNachtragen(liste, bereich, name, lauf) {
+  let nummern;
+  try { nummern = await nummernAusBelegen(liste, suchbegriff(name).begriff.split(' ').filter(Boolean)); } catch { return; }
+  if (lauf !== ordnerLauf || bereich !== zustand.bereich || name !== zustand.baustelle || !nummern.size) return;
+  try {
+    const [[nr, { beleg, sicher }]] = nummern;
+    if (nummern.size === 1 && sicher) { await projektNrSetzen(bereich, name, nr, beleg); return; }
+  } catch (e) { melden(sp.gesperrt(e) ? 'Projekt-Nr. gefunden, aber kein Schreibrecht für die Daten der Baustelle.' : `Projekt-Nr. nicht eingetragen: ${e.message}`, 6000); return; }
+  // mehrere verschiedene Nummern oder Beleg passt nicht sicher zum Namen: Auswahl im Hinweis
+  const hinweis = $('ordnerHinweis');
+  hinweis.append(el('span', { class: 'nrwahl' }, nummern.size > 1 ? ' Die Arbeitsaufträge nennen verschiedene Projekt-Nummern. Welche gilt? ' : ' Ein Arbeitsauftrag nennt eine Projekt-Nr. Antippen übernimmt sie: ',
+    ...[...nummern].map(([nr, { beleg }]) => el('button', { type: 'button', class: 'knopf klein', title: beleg,
+      onclick: () => projektNrSetzen(bereich, name, nr, beleg).catch(e => melden(`Projekt-Nr. nicht eingetragen: ${e.message}`, 6000)) }, nr))));
+}
+
 let ordnerLauf = 0; // nur die jüngste Anfrage darf die Dateiliste füllen
 
 // ---------- Unterordner "Zeichnungen" der Aufmaß-App: bearbeitbare Dateien, im Dashboard unsichtbar ----------
@@ -675,6 +736,8 @@ async function ordnerZeichnen() {
         hinweis.textContent = sicher
           ? `Treffer zur Projekt-Nr. ${begriff}.`
           : `Suchtreffer zu "${begriff}", nicht sicher zugeordnet. Trage die Projekt-Nr. in den Daten der Baustelle ein, dann stimmt die Zuordnung.`;
+        // Mappe ohne Projekt-Nr.: Nummer aus den gefundenen Arbeitsaufträgen lesen (nur Büro, läuft nebenher)
+        if (!sicher && o.art === 'auftrag' && buero && !GUT) projektNrNachtragen(liste, zustand.bereich, zustand.baustelle, lauf);
       }
       hinweis.hidden = false;
     }

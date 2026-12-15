@@ -59,9 +59,31 @@ async function sichern() {
   try { return await abgleichen(); } catch { return false; }
 }
 
-export async function anlegen({ name, typ, punkte, ohneMass, von }) {
+export async function anlegen({ name, typ, punkte, ohneMass, rund, teile, von }) {
   const jetzt = Date.now();
-  profile.push({ id: 'p' + jetzt.toString(36) + Math.random().toString(36).slice(2, 6), name, typ, punkte, ohneMass: ohneMass || [], erstellt: jetzt, geaendert: jetzt, von: von || '' });
+  const id = 'p' + jetzt.toString(36) + Math.random().toString(36).slice(2, 6);
+  const p = { id, name, typ, punkte, ohneMass: ohneMass || [], erstellt: jetzt, geaendert: jetzt, von: von || '' };
+  if (rund?.length) p.rund = rund;
+  if (teile?.length > 1) p.teile = teile; // Baugruppe: punkte/ohneMass oben sind das erste Teil (für ältere App-Stände)
+  profile.push(p);
+  return sichern();
+}
+
+/**
+ * Form einer Vorlage ersetzen: Die alte Fassung bleibt in der Datei stehen (geloescht, ersetztDurch),
+ * die neue bekommt eine eigene Kennung und steht an derselben Stelle der Liste.
+ */
+export async function formErsetzen(id, form) {
+  const alt = profile.find(x => x.id === id);
+  if (!alt) return false;
+  const jetzt = Date.now();
+  const neu = { ...alt, id: 'p' + jetzt.toString(36) + Math.random().toString(36).slice(2, 6), geaendert: jetzt, ersetzt: id };
+  delete neu.teile; delete neu.rund;
+  neu.punkte = form.punkte; neu.ohneMass = form.ohneMass || [];
+  if (form.rund?.length) neu.rund = form.rund;
+  if (form.teile?.length > 1) neu.teile = form.teile;
+  Object.assign(alt, { geloescht: true, ersetztDurch: neu.id, geaendert: jetzt });
+  profile.push(neu);
   return sichern();
 }
 
@@ -78,9 +100,18 @@ export async function entfernen(id) {
 
 // Punkte eines gezeichneten Bauteils auf etwa 300 Einheiten Größe bringen
 export function punkteNormieren(pts) {
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  return teileNormieren([{ punkte: pts }])[0].punkte;
+}
+
+/** Mehrere Teile gemeinsam normieren: Lage und Größe zueinander bleiben erhalten. */
+export function teileNormieren(teile) {
+  const alle = teile.flatMap(t => t.punkte);
+  const xs = alle.map(p => p[0]), ys = alle.map(p => p[1]);
   const minX = Math.min(...xs), minY = Math.min(...ys);
   const gross = Math.max(Math.max(...xs) - minX, Math.max(...ys) - minY) || 1;
   const f = 300 / gross;
-  return pts.map(p => [Math.round((p[0] - minX) * f * 10) / 10, Math.round((p[1] - minY) * f * 10) / 10]);
+  return teile.map(t => ({
+    punkte: t.punkte.map(p => [Math.round((p[0] - minX) * f * 10) / 10, Math.round((p[1] - minY) * f * 10) / 10]),
+    ohneMass: [...(t.ohneMass || [])], rund: [...(t.rund || [])],
+  }));
 }

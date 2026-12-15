@@ -37,9 +37,33 @@ function strichGross(el) {
   return Math.max(maxX - minX, maxY - minY) >= FREIHAND_TEIL_MIN;
 }
 
-export function istBauteil(el) {
+/** Kann dieses Element überhaupt ein Kantteil sein? (Form passt) */
+export function kannBauteil(el) {
   if (el.typ === 'strich') return !el.sid && el.punkte?.length >= 3 && strichGross(el);
   return (el.typ === 'linienzug' || el.typ === 'linie') && !el.bogen && el.punkte?.length >= 2;
+}
+
+// Geschlossener Umriss (Ende trifft auf Anfang): eine Fläche, kein Kantteil
+export function istGeschlossen(el) {
+  const pts = el.punkte;
+  if (!pts || pts.length < 4) return false;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const q of pts) { minX = Math.min(minX, q[0]); maxX = Math.max(maxX, q[0]); minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]); }
+  const diag = Math.hypot(maxX - minX, maxY - minY) || 1;
+  const a = pts[0], b = pts[pts.length - 1];
+  return Math.hypot(a[0] - b[0], a[1] - b[1]) < (el.typ === 'strich' ? 0.12 : 0.06) * diag;
+}
+
+/**
+ * Kantteil oder nur Skizze? el.kantteil (true/false) ist die Wahl von Hand (Schalter in der Markierung).
+ * Ohne Wahl: geschlossene Umrisse sind Skizze (Grundfläche), außer sie tragen schon Maße.
+ */
+export function istBauteil(el) {
+  if (!kannBauteil(el)) return false;
+  if (el.kantteil === false) return false;
+  if (el.kantteil === true) return true;
+  if (el.masse && Object.keys(el.masse).length) return true;
+  return !istGeschlossen(el);
 }
 
 // Schenkel, die ein Maß brauchen (Falzversatz bei Details zählt nicht; ein Bogen ist ein Schenkel)
