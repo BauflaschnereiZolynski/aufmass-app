@@ -42,7 +42,7 @@ export function projektNr(name) {
   return m ? m[1] : '';
 }
 
-/** Projekt-Nr. aus dem Text eines Streit-Belegs ("Projekt Nr.: 205013") */
+/** Projekt-Nr. aus dem Text eines Streit-Belegs ("Projekt Nr.: 204999") */
 export function projektNrAusText(text) {
   const m = String(text || '').match(/Projekt[\s-]*Nr\.?\s*:?\s*(20\d{4})(?!\d)/);
   return m ? m[1] : '';
