@@ -3,7 +3,7 @@
 // Das spätere Dashboard bindet ihn genauso ein wie die App selbst.
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
-import { zugZuSchenkeln, schenkelZuZug } from './winkel.js';
+import { zugZuSchenkeln, schenkelZuZug, zuegeVerbinden } from './winkel.js';
 import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste } from './zuschnitt.js';
 import { CONFIG } from './config.js';
 
@@ -435,6 +435,7 @@ export class Editor {
     } else if (a.lasso) {
       this._lassoAuswerten(a.lasso);
     } else if (a.ziehen || a.skalieren || a.drehen) {
+      if (a.gesichert && a.skalieren) this._spaltHalten(a.orig);
       if (a.gesichert) this._geaendert();
     } else if (a.form) {
       const el = this._formElement(a.a, a.b);
@@ -687,7 +688,7 @@ export class Editor {
     if (!r) { this.hooks.onAuswahl?.(null); return; }
     const v = this.view;
     this.hooks.onAuswahl?.({ x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length,
-      kantteil: this.auswahlKantteil(), tabelle: this.auswahl.length === 1 && !!this.schenkelTabelle(this.auswahl[0]) });
+      kantteil: this.auswahlKantteil(), tabelle: this.auswahl.length === 1 && !!this.schenkelTabelle(this.auswahl[0]), verbindbar: this.auswahlVerbindbar().length >= 2 });
   }
 
   auswahlAufheben() {
@@ -1177,6 +1178,47 @@ export class Editor {
       }
       ctx.restore();
     }
+  }
+
+  // Nach dem Vergrößern oder Verkleinern: Der Spalt eines Umschlags bleibt so breit wie vorher (er ist kein Maß des Teils)
+  _spaltHalten(orig) {
+    this.auswahl.forEach((el, i) => {
+      const vor = orig[i] && this.schenkelTabelle(orig[i]), jetzt = this.schenkelTabelle(el);
+      if (!vor || !jetzt || vor.schenkel.length !== jetzt.schenkel.length || !vor.schenkel.some(s => s.umschlag)) return;
+      jetzt.schenkel.forEach((s, k) => { if (s.umschlag && vor.schenkel[k].umschlag) s.spalt = vor.schenkel[k].spalt; });
+      const z = schenkelZuZug(el.punkte[0], jetzt.schenkel);
+      if (z.punkte.length === el.punkte.length) el.punkte = z.punkte;
+    });
+  }
+
+  // Markierte gerade Linien, die sich an den Enden berühren oder dort übereinander liegen, zu einem Kantteil verschmelzen.
+  // Gibt zurück, wie viele Linien dabei aufgegangen sind (0 = nichts hängt zusammen).
+  auswahlVerbindbar() {
+    return this.auswahl.filter(el => (el.typ === 'linienzug' || el.typ === 'linie') && !el.bogen && !el.rund?.length && el.punkte?.length >= 2);
+  }
+  auswahlVerbinden() {
+    const k = this.auswahlVerbindbar();
+    if (k.length < 2) return 0;
+    const neu = zuegeVerbinden(k.map(el => ({ punkte: el.punkte, ohneMass: el.ohneMass, masse: el.masse, masseHand: el.masseHand })), 20);
+    const weg = k.length - neu.length;
+    if (!weg) return 0;
+    this._sichern();
+    const raus = new Set(), bleibt = [];
+    for (const z of neu) {
+      if (z.quellen.length < 2) continue;
+      // das Teil mit Namen oder Maßen gibt Farbe, Bezeichnung, Stück und Länge vor
+      const teile = z.quellen.map(i => k[i]);
+      const haupt = teile.find(el => el.name) || teile.find(el => el.masse && Object.keys(el.masse).length) || teile[0];
+      Object.assign(haupt, { typ: 'linienzug', punkte: z.punkte, ohneMass: z.ohneMass, masse: z.masse, masseHand: z.masseHand });
+      delete haupt.zOff; delete haupt.detail;
+      for (const el of teile) if (el !== haupt) raus.add(el);
+      bleibt.push(haupt);
+    }
+    this.elemente = this.elemente.filter(el => !raus.has(el));
+    this.auswahl = this.auswahl.filter(el => !raus.has(el));
+    this._auswahlMelden();
+    this._geaendert();
+    return weg;
   }
 
   // ---------- Kantteil oder Skizze, Schenkel als Tabelle ----------

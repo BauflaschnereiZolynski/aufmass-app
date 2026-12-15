@@ -3,7 +3,7 @@
 // Winkel in der Tabelle = Winkel zwischen den beiden Schenkeln (90 = rechter Winkel, 180 = gerade weiter).
 // Ein Umschlag (180° umgelegt) liegt parallel zum Schenkel davor, mit kleinem Spalt.
 
-import { UMSCHLAG_SPALT } from './formen.js';
+import { UMSCHLAG_SPALT, umschlagLuft } from './formen.js';
 
 const GRAD = 180 / Math.PI;
 const norm = (w) => { let x = ((w + 180) % 360 + 360) % 360 - 180; if (x === -180) x = 180; return x; };
@@ -60,5 +60,69 @@ export function schenkelZuZug(start, schenkel, spalt = UMSCHLAG_SPALT) {
     if (s.ohne) ohneMass.push(punkte.length - 1);
     punkte.push([p[0] + Math.cos(r / GRAD) * s.laenge, p[1] + Math.sin(r / GRAD) * s.laenge]);
   });
-  return { punkte: punkte.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]), ohneMass };
+  return { punkte: umschlagLuft(punkte, ohneMass).map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]), ohneMass };
+}
+
+// ---------- Linien zu einem Kantteil verbinden ----------
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const umdrehen = (z) => {
+  const n = z.punkte.length, um = (o) => Object.fromEntries(Object.entries(o || {}).map(([i, w]) => [n - 2 - i, w]));
+  return { ...z, punkte: [...z.punkte].reverse(), ohneMass: (z.ohneMass || []).map(i => n - 2 - i), masse: um(z.masse), masseHand: um(z.masseHand) };
+};
+// B an das Ende von A hängen. versatz: Segment-Nummern von B verschieben sich um diesen Wert.
+function anhaengen(A, B, punkteB, versatz) {
+  const schieben = (o) => Object.fromEntries(Object.entries(o || {}).map(([i, w]) => [+i + versatz, w]));
+  return {
+    ...A, punkte: [...A.punkte, ...punkteB],
+    ohneMass: [...new Set([...(A.ohneMass || []), ...(B.ohneMass || []).map(i => i + versatz)])].sort((x, y) => x - y),
+    masse: { ...schieben(B.masse), ...(A.masse || {}) }, masseHand: { ...schieben(B.masseHand), ...(A.masseHand || {}) },
+    quellen: [...A.quellen, ...B.quellen],
+  };
+}
+/**
+ * Ende von A mit Anfang von B verbinden, wenn sie sich berühren oder die beiden Schenkel dort
+ * in gleicher Richtung übereinander liegen. Sonst null.
+ */
+function fuegen(A, B, tol) {
+  const n = A.punkte.length, a0 = A.punkte[n - 2], a1 = A.punkte[n - 1], b0 = B.punkte[0], b1 = B.punkte[1];
+  const la = dist(a0, a1) || 1, lb = dist(b0, b1) || 1;
+  const da = [(a1[0] - a0[0]) / la, (a1[1] - a0[1]) / la], db = [(b1[0] - b0[0]) / lb, (b1[1] - b0[1]) / lb];
+  const gleich = da[0] * db[0] + da[1] * db[1] > Math.cos(6 * Math.PI / 180);
+  const frei = !(A.ohneMass || []).includes(n - 2) && !(B.ohneMass || []).includes(0); // Verbinder eines Umschlags nie verschmelzen
+  if (gleich && frei) {
+    // in einer Flucht: B beginnt auf dem letzten Schenkel von A (oder kurz dahinter) und läuft in dessen Richtung weiter
+    const t = (b0[0] - a0[0]) * da[0] + (b0[1] - a0[1]) * da[1];
+    const quer = (b0[0] - a0[0]) * -da[1] + (b0[1] - a0[1]) * da[0];
+    const tEnde = (b1[0] - a0[0]) * da[0] + (b1[1] - a0[1]) * da[1];
+    if (Math.abs(quer) <= tol && t >= -tol && t <= la + tol && tEnde > la - tol) {
+      // B quer auf die Linie von A rücken, damit der gemeinsame Schenkel gerade bleibt
+      const v = [quer * da[1], -quer * da[0]];
+      return anhaengen({ ...A, punkte: A.punkte.slice(0, -1) }, B, B.punkte.slice(1).map(p => [p[0] + v[0], p[1] + v[1]]), n - 2);
+    }
+  }
+  if (dist(a1, b0) <= tol) return anhaengen(A, B, B.punkte.slice(1), n - 1); // Knick an der Berührstelle
+  return null;
+}
+/**
+ * Zusammenhängende gerade Linienzüge verschmelzen.
+ * @param {Array<{punkte, ohneMass?, masse?, masseHand?}>} zuege
+ * @returns {Array<{punkte, ohneMass, masse, masseHand, quellen:number[]}>} quellen = Nummern der Ausgangszüge
+ */
+export function zuegeVerbinden(zuege, tol = 20) {
+  let liste = zuege.map((z, i) => ({ punkte: z.punkte.map(p => [p[0], p[1]]), ohneMass: [...(z.ohneMass || [])], masse: { ...(z.masse || {}) }, masseHand: { ...(z.masseHand || {}) }, quellen: [i] }));
+  for (let weiter = true; weiter;) {
+    weiter = false;
+    suche: for (let i = 0; i < liste.length; i++) for (let j = 0; j < liste.length; j++) {
+      if (i === j) continue;
+      for (const [A, B] of [[liste[i], liste[j]], [liste[i], umdrehen(liste[j])], [umdrehen(liste[i]), liste[j]]]) {
+        const neu = fuegen(A, B, tol);
+        if (!neu) continue;
+        liste = liste.filter((_, k) => k !== i && k !== j);
+        liste.push(neu);
+        weiter = true;
+        break suche;
+      }
+    }
+  }
+  return liste.map(z => ({ ...z, punkte: z.punkte.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]) }));
 }
