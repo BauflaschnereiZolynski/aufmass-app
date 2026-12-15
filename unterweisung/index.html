@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#303F70">
+<title>Zolynski Unterweisung</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header class="kopf">
+  <img class="logo" src="icons/logo.svg" alt="Zolynski Bauflaschnerei GmbH">
+  <div class="marke"><strong>Unterweisung</strong><span id="untertitel">Arbeitsschutz</span></div>
+  <span class="luecke"></span>
+  <span id="wer" class="wer" hidden></span>
+  <button id="btnFrage" class="chip hell" type="button" hidden>Frage an Stefan</button>
+  <button id="btnAbmelden" class="chip" type="button" hidden>Abmelden</button>
+</header>
+
+<main id="inhalt">
+
+  <!-- Einmalige Anmeldung des Tablets bei Microsoft -->
+  <section id="sMs" class="karte schmal" hidden>
+    <h1>Tablet einrichten</h1>
+    <p>Das Tablet wird einmal mit einem Microsoft-Konto der Firma angemeldet. Danach wählen die Mitarbeiter nur noch Namen und Passwort.</p>
+    <button id="btnMs" class="haupt" type="button">Mit Microsoft anmelden</button>
+    <a href="?demo=1">Vorschau mit Beispieldaten, ohne Anmeldung</a>
+    <p id="msFehler" class="fehler" hidden></p>
+  </section>
+
+  <!-- Namensauswahl und Passwort -->
+  <section id="sStart" class="karte schmal" hidden>
+    <h1>Wer bist du?</h1>
+    <label for="selName">Name</label>
+    <select id="selName"></select>
+    <label for="pwStart">Passwort</label>
+    <input id="pwStart" type="password" autocomplete="off" autocapitalize="characters">
+    <button id="btnStart" class="haupt" type="button">Weiter</button>
+    <p id="startFehler" class="fehler" hidden></p>
+    <p id="startHinweis" class="grau"></p>
+  </section>
+
+  <!-- Bereich des Mitarbeiters -->
+  <section id="sBereich" hidden>
+    <div class="zeile"><h1 id="bereichTitel"></h1><span id="bereichStand" class="grau"></span></div>
+    <p class="grau">Rot: jetzt fällig. Gelb: bald fällig. Grün: erledigt. Die angehakten Themen gehören zur nächsten Unterweisung.</p>
+    <div id="modulListe" class="modulliste"></div>
+    <div class="aktionen">
+      <button id="btnLos" class="haupt" type="button">Unterweisung starten</button>
+    </div>
+    <h2 class="abstand">Meine Nachweise</h2>
+    <div id="meineNachweise" class="liste"></div>
+  </section>
+
+  <!-- Inhalt eines Moduls -->
+  <section id="sModul" class="karte" hidden>
+    <span id="modulFortschritt" class="grau"></span>
+    <h1 id="modulTitel"></h1>
+    <span id="modulGb" class="grau"></span>
+    <ul id="modulPunkte" class="punkte"></ul>
+    <div class="aktionen">
+      <button id="btnZuFragen" class="haupt" type="button">Gelesen, weiter zu den Fragen</button>
+    </div>
+  </section>
+
+  <!-- Verständnisfrage -->
+  <section id="sFrage" class="karte" hidden>
+    <span id="frageFortschritt" class="grau"></span>
+    <h1 id="frageText"></h1>
+    <div id="antworten" class="antworten"></div>
+    <div id="frageRueck" class="rueck" hidden></div>
+    <div class="aktionen"><button id="btnFrageWeiter" class="haupt" type="button" hidden>Weiter</button></div>
+  </section>
+
+  <!-- Unterschrift des Mitarbeiters -->
+  <section id="sUnterschrift" class="karte" hidden>
+    <h1>Bestätigen und unterschreiben</h1>
+    <div id="zusammenfassung" class="zusammen"></div>
+    <p class="erklaerung">Ich habe die Inhalte gelesen und verstanden, die Verständnisfragen beantwortet und hatte Gelegenheit, Fragen zu stellen. Ich werde die Schutzmaßnahmen einhalten.</p>
+    <canvas id="padMa" class="pad"></canvas>
+    <div class="aktionen">
+      <button id="btnPadMaLeeren" class="knopf" type="button">Neu unterschreiben</button>
+      <button id="btnMaFertig" class="haupt" type="button" disabled>Unterschreiben</button>
+    </div>
+  </section>
+
+  <!-- Abschluss durch den Unterweisenden -->
+  <section id="sUw" class="karte" hidden>
+    <h1>Abschluss durch den Unterweisenden</h1>
+    <p class="grau">Bitte das Tablet an Stefan geben.</p>
+    <div class="zweispaltig">
+      <div><label for="selUw">Unterweisender</label><select id="selUw"></select></div>
+      <div><label for="pwUw">Passwort</label><input id="pwUw" type="password" autocomplete="off" autocapitalize="characters"></div>
+    </div>
+    <div id="uwRueckfragen"></div>
+    <div id="uwPersoenlich"></div>
+    <p class="erklaerung">Ich habe die Unterweisung durchgeführt, die Rückfragen beantwortet und die angehakten Punkte persönlich besprochen.</p>
+    <canvas id="padUw" class="pad"></canvas>
+    <div class="aktionen">
+      <button id="btnPadUwLeeren" class="knopf" type="button">Neu unterschreiben</button>
+      <button id="btnUwFertig" class="haupt" type="button" disabled>Abschließen und speichern</button>
+    </div>
+    <p id="uwFehler" class="fehler" hidden></p>
+  </section>
+
+  <!-- Fertig -->
+  <section id="sFertig" class="karte schmal" hidden>
+    <h1 id="fertigTitel">Gespeichert</h1>
+    <p id="fertigText"></p>
+    <div class="aktionen"><button id="btnFertig" class="haupt" type="button">Fertig</button></div>
+  </section>
+
+  <!-- Verwaltung (nur Unterweisende) -->
+  <section id="sVerwaltung" hidden>
+    <div class="zeile"><h1>Verwaltung</h1><span id="verwStand" class="grau"></span></div>
+    <div id="verwWarten" class="hinweisfeld" hidden></div>
+    <h2 class="abstand">Übersicht</h2>
+    <div class="tabwrap"><table id="matrix" class="matrix"></table></div>
+    <div class="aktionen"><button id="btnNeuePerson" class="knopf" type="button">Person anlegen</button></div>
+    <h2 class="abstand">Letzte Nachweise</h2>
+    <div id="alleNachweise" class="liste"></div>
+  </section>
+
+</main>
+
+<!-- Dialog: Frage an Stefan -->
+<dialog id="dlgFrage">
+  <form method="dialog">
+    <h2>Frage an Stefan</h2>
+    <p class="grau">Schreib deine Frage auf. Stefan beantwortet sie vor dem Abschluss der Unterweisung. Du kannst ihn auch jederzeit direkt fragen.</p>
+    <textarea id="txtFrage" rows="4"></textarea>
+    <div class="aktionen"><button value="abbrechen" class="knopf">Abbrechen</button><button id="btnFrageSpeichern" value="ok" class="haupt">Frage merken</button></div>
+  </form>
+</dialog>
+
+<!-- Dialog: Person bearbeiten -->
+<dialog id="dlgPerson">
+  <form method="dialog" id="formPerson">
+    <h2 id="personTitel">Person</h2>
+    <div class="zweispaltig">
+      <div><label for="pName">Name</label><input id="pName" required></div>
+      <div><label for="pKuerzel">Kürzel</label><input id="pKuerzel" maxlength="4"></div>
+      <div><label for="pOrdner">Ordner in 02_Personal/Mitarbeiter</label><input id="pOrdner"></div>
+      <div><label for="pPasswort">Neues Passwort (leer lassen = unverändert)</label><input id="pPasswort" autocomplete="off"></div>
+    </div>
+    <div class="haken">
+      <label><input type="checkbox" id="pUnter18"> unter 18 Jahre (Wiederholung halbjährlich)</label>
+      <label><input type="checkbox" id="pUw"> Unterweisender (darf abschließen und verwalten)</label>
+      <label><input type="checkbox" id="pAktiv" checked> aktiv (ausgeschiedene Personen nur abhaken, nicht löschen)</label>
+    </div>
+    <h3>Themen dieser Person</h3>
+    <div id="pModule" class="modulwahl"></div>
+    <p id="personFehler" class="fehler" hidden></p>
+    <div class="aktionen"><button value="abbrechen" class="knopf">Abbrechen</button><button id="btnPersonSpeichern" value="ok" class="haupt">Speichern</button></div>
+  </form>
+</dialog>
+
+<div id="meldung" class="meldung" hidden></div>
+
+<script src="lib/msal-browser.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
