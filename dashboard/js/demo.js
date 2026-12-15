@@ -52,10 +52,13 @@ export const darfLesen = async () => true;
 export const gesperrt = () => false;
 export const schonDa = async () => false;
 export const inhalt = async (pfad) => lager.get(pfad) || [];
-export const suchen = async (pfad, begriff) => [{
-  id: 'demo', name: `Beispiel-Beleg ${begriff}.pdf`, ordner: false, groesse: 1000,
-  geaendert: new Date().toISOString(), url: '#', bild: null, pfad,
-}];
+const beleg = (name, pfad, text) => ({ id: name, name, ordner: false, groesse: 1000, geaendert: new Date().toISOString(), url: '#', bild: null, pfad, ...(text ? { text } : {}) });
+export const suchen = async (pfad, begriff) => {
+  // Arbeitsaufträge zu Mappen ohne Projekt-Nr.: Der Beleg nennt die Nummer (eine bei "Halle", zwei verschiedene bei "Anfrage")
+  if (/Arbeitsauftraege/.test(pfad) && /Halle/.test(begriff)) return [beleg('Arbeitsauftrag_900001 Beispiel.pdf', pfad, 'Arbeitsauftrag - Nr: 900001 Beispiel Bv. Halle Projekt Nr.: 204777')];
+  if (/Arbeitsauftraege/.test(pfad) && /Anfrage/.test(begriff)) return [beleg('Arbeitsauftrag_900002 Beispiel.pdf', pfad, 'Projekt Nr.: 204778'), beleg('Arbeitsauftrag_900003 Beispiel.pdf', pfad, 'Projekt Nr.: 204779')];
+  return [beleg(`Beispiel-Beleg ${begriff}.pdf`, pfad)];
+};
 export async function hochladen(pfad, name, blob) {
   const liste = lager.get(pfad) || [];
   liste.push({

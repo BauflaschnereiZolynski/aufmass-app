@@ -3,7 +3,8 @@
 // Das spätere Dashboard bindet ihn genauso ein wie die App selbst.
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
-import { istBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste } from './zuschnitt.js';
+import { zugZuSchenkeln, schenkelZuZug } from './winkel.js';
+import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste } from './zuschnitt.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
@@ -249,6 +250,15 @@ export class Editor {
     }
     // Handballen, während der Stift zeichnet: ignorieren
     if (e.pointerType === 'touch' && this.aktuell && !this.aktuell.typFinger) return;
+    // Finger auf der Zuschnittsanzeige (Z, L): antippen oder an eine andere Stelle ziehen, statt das Blatt zu schieben
+    if (e.pointerType === 'touch' && this._istGeste(e) && this._fingerAnzahl() === 1 && !this.aktuell && this.werkzeug !== 'hand' && this.werkzeug !== 'radierer') {
+      const pz = this._zuDok(e), zz = this._tippZiel(pz);
+      if (zz && (zz.zTipp || zz.lTipp)) {
+        this._fingerTipp = null;
+        this.aktuell = { id: e.pointerId, ...zz, start: pz, typFinger: true };
+        return;
+      }
+    }
     if (this._istGeste(e)) {
       // kurzer Fingertipp ohne Bewegung = Antippen (Kopf, blaue Werte, Z); nur ein Finger, Stift nicht auf dem Blatt
       this._fingerTipp = e.pointerType === 'touch' && this._fingerAnzahl() === 1 && !this.aktuell
@@ -269,7 +279,7 @@ export class Editor {
     }
     const ziel = this.werkzeug !== 'hand' && this.werkzeug !== 'radierer' ? this._tippZiel(p) : null;
     if (ziel && (ziel.handLabel || ziel.zTipp || ziel.lTipp)) {
-      this.aktuell = { id: e.pointerId, ...ziel };
+      this.aktuell = { id: e.pointerId, ...ziel, start: p };
       return;
     }
     if (this.werkzeug === 'form') {
@@ -343,6 +353,19 @@ export class Editor {
       this._skalieren(a, this._zuDok(e));
       this._auswahlMelden();
       this._planen();
+    } else if (a.zTipp || a.lTipp) {
+      // Zuschnittsanzeige verschieben: Lage relativ zum Rahmen des Teils, wandert mit dem Teil mit
+      const p = this._zuDok(e), l = a.zTipp || a.lTipp;
+      if (!a.zGezogen && a.start && Math.hypot(p[0] - a.start[0], p[1] - a.start[1]) > 12 / this.view.s) {
+        this._sichern();
+        a.zGezogen = true;
+        const r = rahmenVon(l.el, this);
+        a.zBasis = [l.zx - r.minX, l.zy - r.minY];
+      }
+      if (a.zGezogen) {
+        l.el.zOff = [Math.round(a.zBasis[0] + p[0] - a.start[0]), Math.round(a.zBasis[1] + p[1] - a.start[1])];
+        this._planen();
+      }
     } else if (a.ziehen) {
       const p = this._zuDok(e);
       const dx = p[0] - a.letzter[0], dy = p[1] - a.letzter[1];
@@ -423,6 +446,8 @@ export class Editor {
         const t = this._schenkelBei(a.a);
         if (t) this.hooks.onMassAnfrage?.({ bauteil: t.el, index: t.i, wert: t.el.masse?.[t.i], hand: t.el.masseHand?.[t.i] });
       }
+    } else if (a.zGezogen) {
+      this._geaendert();
     } else if (a.handLabel || a.zTipp || a.lTipp || a.kopfTipp) {
       this._tippAusfuehren(a);
     }
@@ -661,7 +686,8 @@ export class Editor {
     const r = this.auswahlRahmen();
     if (!r) { this.hooks.onAuswahl?.(null); return; }
     const v = this.view;
-    this.hooks.onAuswahl?.({ x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length });
+    this.hooks.onAuswahl?.({ x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length,
+      kantteil: this.auswahlKantteil(), tabelle: this.auswahl.length === 1 && !!this.schenkelTabelle(this.auswahl[0]) });
   }
 
   auswahlAufheben() {
@@ -1139,17 +1165,57 @@ export class Editor {
       const lText = el.laenge > 0 ? `L = ${el.laenge.toFixed(2).replace('.', ',')} m` : '';
       const zw = ctx.measureText(text).width, abstand = lText ? ctx.measureText('    ').width : 0;
       const tw = zw + abstand + (lText ? ctx.measureText(lText).width : 0);
-      const [zx, zy] = this._zPlatz(el, r, tw, gr + 6);
+      // von Hand verschoben (el.zOff, relativ zum Rahmen des Teils) oder freier Platz neben dem Teil
+      const [zx, zy] = Array.isArray(el.zOff) ? [r.minX + el.zOff[0], r.minY + el.zOff[1]] : this._zPlatz(el, r, tw, gr + 6);
       if (z.fehlend) ctx.fillStyle = '#8a8f98';
       ctx.fillText(text, zx, zy);
-      (this._zLabels ||= []).push({ minX: zx - 10, maxX: zx + 10 + zw, minY: zy - 10, maxY: zy + gr + 16, el });
+      (this._zLabels ||= []).push({ minX: zx - 10, maxX: zx + 10 + zw, minY: zy - 10, maxY: zy + gr + 16, el, zx, zy });
       if (lText) {
         ctx.fillStyle = el.farbe;
         ctx.fillText(lText, zx + zw + abstand, zy);
-        this._lLabels.push({ minX: zx + zw + abstand - 10, maxX: zx + tw + 10, minY: zy - 10, maxY: zy + gr + 16, el });
+        this._lLabels.push({ minX: zx + zw + abstand - 10, maxX: zx + tw + 10, minY: zy - 10, maxY: zy + gr + 16, el, zx, zy });
       }
       ctx.restore();
     }
+  }
+
+  // ---------- Kantteil oder Skizze, Schenkel als Tabelle ----------
+  /** true: alle markierten Linien sind Kantteile, false: mindestens eine ist Skizze, null: nichts Passendes markiert */
+  auswahlKantteil() {
+    const k = this.auswahl.filter(kannBauteil);
+    return k.length ? k.every(istBauteil) : null;
+  }
+  auswahlKantteilSetzen(ja) {
+    const k = this.auswahl.filter(kannBauteil);
+    if (!k.length) return;
+    this._sichern();
+    for (const el of k) el.kantteil = !!ja;
+    this._auswahlMelden();
+    this._geaendert();
+  }
+  /** Schenkel eines geraden Kantteils (Länge, Winkel, Umschlag); null bei Rundungen und anderen Formen */
+  schenkelTabelle(el) {
+    if (!el || (el.typ !== 'linienzug' && el.typ !== 'linie') || el.bogen || el.rund?.length || !(el.punkte?.length >= 2)) return null;
+    return zugZuSchenkeln(el.punkte, el.ohneMass || []);
+  }
+  /** Geänderte Schenkel übernehmen. Die Maße bleiben an ihren Schenkeln (Reihenfolge), auch wenn ein Umschlag dazukommt. */
+  schenkelTabelleSetzen(el, schenkel) {
+    if (!this.schenkelTabelle(el) || !schenkel?.length) return false;
+    const alt = schenkelListe(el);
+    const z = schenkelZuZug(el.punkte[0], schenkel);
+    this._sichern();
+    el.punkte = z.punkte; el.ohneMass = z.ohneMass;
+    el.typ = z.punkte.length > 2 ? 'linienzug' : 'linie';
+    const neu = schenkelListe(el);
+    for (const feld of ['masse', 'masseHand']) {
+      if (!el[feld]) continue;
+      const m = {};
+      alt.forEach((i, k) => { if (el[feld][i] != null && neu[k] != null) m[neu[k]] = el[feld][i]; });
+      el[feld] = m;
+    }
+    this._auswahlMelden();
+    this._geaendert();
+    return true;
   }
 
   // Fertige Elemente (z. B. Standarddetail) in die Mitte der Ansicht setzen und markieren

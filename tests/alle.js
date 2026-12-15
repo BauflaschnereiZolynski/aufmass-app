@@ -472,6 +472,154 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(!r.ueberdeckt, 'Z liegt über dem Kreis');
   });
 
+  await test('Grundriss: geschlossener Umriss ist Skizze, Schalter macht jede Linie zu Skizze oder Kantteil', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const m = await import('./js/zuschnitt.js');
+      const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[300, 500], [1100, 500], [1100, 1000], [300, 1000], [300, 500]], farbe: '#111111', breite: 8 }); // Grundfläche, geschlossen
+      e.elemente.push({ typ: 'linienzug', punkte: [[1500, 500], [1500, 900], [2000, 900]], farbe: '#111111', breite: 8 }); // Profil, offen
+      const vorher = e.elemente.map(m.istBauteil);
+      e.auswahl = [e.elemente[1]]; e.auswahlKantteilSetzen(false);
+      const offenSkizze = m.istBauteil(e.elemente[1]);
+      e.schenkelMassSetzen(e.elemente[1], 0, 15);
+      const liste = e.kantliste().length;
+      e.auswahl = [e.elemente[0]]; e.auswahlKantteilSetzen(true);
+      return { vorher, offenSkizze, liste, zu: m.istBauteil(e.elemente[0]), tipp: !!e._schenkelBei([1500, 700]) };
+    });
+    gleich(r.vorher, [false, true], 'Erkennung');
+    wahr(!r.offenSkizze && r.liste === 0 && !r.tipp, 'offene Linie bleibt trotz Schalter Kantteil');
+    wahr(r.zu, 'geschlossener Umriss lässt sich nicht zum Kantteil machen');
+    await ed(() => { const e = window.aufmassApp.editor; e.auswahl = [e.elemente[1]]; e._auswahlMelden(); });
+    gleich(await p.locator('#auswahlArt').textContent(), 'Als Kantteil', 'Knopf');
+    await p.click('#auswahlArt');
+    wahr(await ed(() => window.aufmassApp.editor.kantliste().length === 1), 'Knopf stellt nicht um');
+  });
+
+  await test('Zuschnittsanzeige: ziehen verschiebt sie, bleibt nach Speichern und wandert mit dem Teil', async () => {
+    await leeren();
+    await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 600], [600, 600]], farbe: '#111111', breite: 8 }]);
+      e.schenkelMassSetzen(e.elemente[0], 0, 15); e.schenkelMassSetzen(e.elemente[0], 1, 35);
+      e.auswahlAufheben(); e.zeichnen();
+    });
+    await p.click('.wz[data-wz="stift"]');
+    const l0 = await ed(() => ({ ...window.aufmassApp.editor._zLabels[0], el: null }));
+    await strich([[l0.zx + 60, l0.zy + 25], [l0.zx + 260, l0.zy + 325]], 6);
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor; e.zeichnen();
+      const l = e._zLabels[0], n = e.elemente.length, off = e.elemente[0].zOff;
+      const kopie = JSON.parse(JSON.stringify(e.daten()));
+      e.auswahl = [e.elemente[0]]; e.auswahlKopieren(); e.auswahlLoeschen(); // nur Verlauf anstoßen
+      for (const q of e.elemente[0].punkte) { q[0] += 100; q[1] += 50; }
+      e.zeichnen();
+      const l2 = e._zLabels[0];
+      return { dx: l.zx, dy: l.zy, n, off, gespeichert: JSON.stringify(kopie).includes('"zOff"'), mit: [l2.zx - l.zx, l2.zy - l.zy] };
+    });
+    wahr(Math.abs(r.dx - l0.zx - 200) < 6 && Math.abs(r.dy - l0.zy - 300) < 6, `Anzeige nicht verschoben: ${r.dx - l0.zx}, ${r.dy - l0.zy}`);
+    gleich(r.n, 1, 'es wurde ein Strich gezeichnet statt verschoben; Elemente');
+    wahr(r.gespeichert, 'Lage steht nicht in der Zeichnung');
+    gleich(r.mit, [100, 50], 'Anzeige wandert nicht mit');
+    // kurzer Tipp öffnet weiter die blauen Werte statt zu verschieben
+    const vor = await ed(() => window.aufmassApp.editor.elemente[0].zOff.slice());
+    const l1 = await ed(() => ({ zx: window.aufmassApp.editor._zLabels[0].zx, zy: window.aufmassApp.editor._zLabels[0].zy }));
+    await p.mouse.click(...await S(l1.zx + 40, l1.zy + 25));
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].zOff), vor, 'Tipp hat verschoben');
+  });
+
+  await test('Vorlagen: Baugruppe aus zwei Teilen speichern und zusammen einfügen, Mauerabdeckung 5 Grad gedreht', async () => {
+    await leeren();
+    await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([
+        { typ: 'linienzug', punkte: [[0, 0], [0, 400], [600, 400]], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[900, 0], [900, 200], [1200, 200], [1200, 0]], farbe: '#111111', breite: 8 },
+      ]);
+    });
+    await p.click('#btnDetails');
+    await p.click('#btnProfilSpeichern');
+    wahr((await p.locator('#profilTitel').textContent()).includes('2 Teilen'), 'Fenster nennt die Teile nicht');
+    await p.fill('#profilName', 'Testgruppe');
+    await p.click('#profilOk');
+    await leeren();
+    await p.click('#btnDetails');
+    const knopf = p.locator('#detailListe button.eigen', { hasText: 'Testgruppe' });
+    gleich(await knopf.locator('polyline').count(), 2, 'Linien im Vorschaubild');
+    await knopf.click();
+    const r = await ed(async () => {
+      const m = await import('./js/zuschnitt.js');
+      const d = await import('./js/details.js');
+      const e = window.aufmassApp.editor;
+      const a = e.elemente[0].punkte, b = e.elemente[1].punkte;
+      const mauer = d.detailPunkte(d.DETAILS.find(x => x.id === 'I'));
+      const deck = Math.atan2(mauer[3][1] - mauer[2][1], mauer[3][0] - mauer[2][0]) * 180 / Math.PI; // Deckfläche, vorher waagrecht
+      return { n: e.elemente.length, markiert: e.auswahl.length, teile: e.elemente.every(m.istBauteil),
+        verh: (b[0][0] - a[0][0]) / (a[2][0] - a[0][0]), deck: Math.round(((deck % 180) + 180) % 180) };
+    });
+    gleich([r.n, r.markiert, r.teile], [2, 2, true], 'eingefügt, markiert, Kantteile');
+    wahr(nahe(r.verh, 1.5, 0.02), `Lage der Teile zueinander stimmt nicht: ${r.verh}`);
+    gleich(r.deck, 5, 'Neigung der Mauerabdeckung');
+  });
+
+  await test('Schenkel-Tabelle: Winkel ändern, Umschlag setzen, Maße bleiben am Schenkel; Vorlage bearbeiten ersetzt die alte Fassung', async () => {
+    await leeren();
+    await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [400, 0], [400, 300], [700, 300]], farbe: '#111111', breite: 8 }]);
+      e.schenkelMassSetzen(e.elemente[0], 0, 10); e.schenkelMassSetzen(e.elemente[0], 1, 20); e.schenkelMassSetzen(e.elemente[0], 2, 30);
+      e.auswahl = [e.elemente[0]]; e._auswahlMelden();
+    });
+    await p.click('#auswahlWinkel');
+    const zeile = (n) => p.locator('#winkelTabelle tr').nth(n);
+    gleich(await zeile(2).locator('input[type="text"]').nth(1).inputValue(), '90', 'Winkel Schenkel 2');
+    await zeile(2).locator('input[type="text"]').nth(1).fill('135');
+    await zeile(2).locator('input[type="text"]').nth(1).blur();
+    await zeile(3).locator('input[type="checkbox"]').check();
+    await p.click('#winkelOk');
+    const r = await ed(async () => {
+      const m = await import('./js/zuschnitt.js');
+      const e = window.aufmassApp.editor, el = e.elemente[0], q = el.punkte;
+      const w = (i) => Math.atan2(q[i + 1][1] - q[i][1], q[i + 1][0] - q[i][0]) * 180 / Math.PI;
+      const z = m.zuschnitt(el, e.elemente);
+      return { n: q.length, w1: Math.round(w(1)), gegen: Math.round(Math.abs(w(3) - w(1))), ohne: el.ohneMass, summe: z.summe, fehlend: z.fehlend, len: Math.round(Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1])) };
+    });
+    gleich([r.n, r.w1, r.gegen, r.ohne, r.len], [5, 45, 180, [2], 300], 'Punkte, Richtung, Umschlag gegenläufig, Verbinder ohne Maß, Länge');
+    gleich([r.summe, r.fehlend], [60, 0], 'Maße nach dem Ändern');
+    // eigene Vorlage: Form bearbeiten
+    await p.click('#btnDetails');
+    await p.click('#btnProfilSpeichern');
+    await p.fill('#profilName', 'Testwinkel');
+    await p.click('#profilOk');
+    await p.click('#btnDetails');
+    const knopf = p.locator('#detailListe button.eigen', { hasText: 'Testwinkel' });
+    await knopf.dispatchEvent('pointerdown');
+    await p.waitForTimeout(750);
+    await knopf.dispatchEvent('pointerup');
+    await p.click('#profilForm');
+    wahr((await p.locator('#winkelTitel').textContent()).includes('Testwinkel'), 'Fenster für die Vorlage fehlt');
+    gleich(await zeile(3).locator('td').nth(2).textContent(), 'Umschlag', 'Umschlag in der Vorlage');
+    await zeile(3).locator('input[type="checkbox"]').uncheck();
+    await p.click('#winkelOk');
+    await p.waitForTimeout(200);
+    const v = await ed(async () => {
+      const pr = await import('./js/profile.js');
+      const s = await import('./js/speicher.js');
+      const alle = (await s.lesen('eigeneProfile')).filter(x => x.name === 'Testwinkel');
+      const sicht = pr.sichtbare().filter(x => x.name === 'Testwinkel');
+      return { alle: alle.length, alt: alle.filter(x => x.geloescht && x.ersetztDurch).length, sicht: sicht.length, punkte: sicht[0].punkte.length, ohne: sicht[0].ohneMass };
+    });
+    gleich(v, { alle: 2, alt: 1, sicht: 1, punkte: 4, ohne: [] }, 'Vorlage nach dem Bearbeiten');
+    // festes Standarddetail: langes Drücken bietet die Kopie an
+    await p.click('#btnDetails');
+    const fest = p.locator('#detailListe button', { hasText: 'Traufstreifen' }).first();
+    await fest.dispatchEvent('pointerdown');
+    await p.waitForTimeout(750);
+    await fest.dispatchEvent('pointerup');
+    gleich(await p.locator('#profilTitel').textContent(), 'Als eigene Vorlage kopieren', 'Kopie eines Standarddetails');
+    await p.click('#profilAbbrechen');
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();

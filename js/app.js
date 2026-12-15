@@ -1,10 +1,11 @@
 // Aufmaß-App: verbindet Zeichenfläche, Bedienleiste und SharePoint.
 
 import { Editor, STAERKEN } from './editor.js';
-import { DETAILS, DETAIL_TYPEN, detailPunkte, detailSvg } from './details.js';
+import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg } from './details.js';
 import { zahlAus, schenkelStrecke } from './zuschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
+import { zugZuSchenkeln, schenkelZuZug } from './winkel.js';
 import { pdfAusCanvas } from './pdf.js';
 import { pdfVektor } from './pdfvektor.js';
 import { CONFIG } from './config.js';
@@ -348,9 +349,9 @@ function detailsAufbauen() {
       b.innerHTML = detailSvg(d);
       const s = document.createElement('small'); s.textContent = d.name; b.append(s);
       b.onclick = () => { if (b.dataset.lang) { delete b.dataset.lang; return; } detailEinfuegen(d); $('dlgDetails').close(); };
-      if (d.eigen) {
-        b.classList.add('eigen');
-        // langes Drücken: Profil pflegen
+      if (d.eigen) b.classList.add('eigen');
+      {
+        // langes Drücken: eigene Vorlage pflegen, festes Standarddetail als eigene Vorlage kopieren
         let t = null;
         b.addEventListener('pointerdown', () => { t = setTimeout(() => { b.dataset.lang = '1'; $('dlgDetails').close(); profilDialog(d); }, 600); });
         for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => clearTimeout(t));
@@ -362,11 +363,14 @@ function detailsAufbauen() {
   }
 }
 function detailEinfuegen(d) {
-  const mm = detailPunkte(d);
-  const gross = Math.max(...mm.flat());
+  const teile = detailTeile(d);
+  const gross = Math.max(...teile.flatMap(t => t.punkte).flat());
   const f = Math.max(2, 400 / gross); // Maßstab etwa 1:5 auf dem Blatt, kleine Teile größer
-  const ohneMass = d.kanten ? d.kanten.map((k, i) => (k[0] <= 5 ? i : -1)).filter(i => i >= 0) : (d.ohneMass || []); // Falzversatz braucht kein Maß
-  editor.einfuegen([{ typ: 'linienzug', punkte: mm.map(p => [p[0] * f, p[1] * f]), farbe: editor.farbe, breite: STAERKEN[editor.staerke], detail: d.id, name: d.name, ohneMass }]);
+  // Baugruppe: alle Teile kommen zusammen aufs Blatt und sind gemeinsam markiert, jedes bleibt ein eigenes Kantteil
+  editor.einfuegen(teile.map(t => ({
+    typ: t.punkte.length > 2 ? 'linienzug' : 'linie', punkte: t.punkte.map(p => [p[0] * f, p[1] * f]), farbe: editor.farbe, breite: STAERKEN[editor.staerke],
+    detail: d.id, name: teile.length > 1 ? '' : d.name, ohneMass: [...t.ohneMass], ...(t.rund.length ? { rund: [...t.rund] } : {}),
+  })));
   document.querySelector('.wz[data-wz="auswahl"]').click();
   editor.zeichnen();
 }
@@ -422,23 +426,25 @@ $('btnKantliste').onclick = () => { kantlisteZeigen(); $('dlgKantliste').showMod
 $('kantZu').onclick = () => $('dlgKantliste').close();
 
 // ---------- Eigene Standardprofile ----------
-let profilZiel = null; // null = neu aus Markierung, sonst vorhandenes Profil
+let profilZiel = null; // null = neu aus Markierung, sonst vorhandene Vorlage (eigen) oder festes Standarddetail (Kopie)
+const vorlagenTeile = () => editor.auswahl.filter(el => (el.typ === 'linienzug' || el.typ === 'linie') && !el.bogen);
 function profilDialog(vorhanden = null) {
   profilZiel = vorhanden;
+  const kopie = vorhanden && !vorhanden.eigen;
   const sel = $('profilGruppe');
   sel.replaceChildren(...alleGruppen().map(g => new Option(g, g)), new Option('Neue Gruppe ...', '__neu'));
   sel.value = vorhanden?.typ || DETAIL_TYPEN[0];
   $('profilGruppeNeu').value = ''; $('profilGruppeNeu').hidden = true;
-  $('profilName').value = vorhanden?.name || '';
-  $('profilTitel').textContent = vorhanden ? 'Eigenes Profil' : 'Als Standardprofil speichern';
-  $('profilEntfernen').style.display = vorhanden ? '' : 'none';
+  $('profilName').value = kopie ? `${vorhanden.name} eigen` : (vorhanden?.name || '');
+  $('profilTitel').textContent = kopie ? 'Als eigene Vorlage kopieren' : vorhanden ? 'Eigene Vorlage' : (vorlagenTeile().length > 1 ? `Vorlage aus ${vorlagenTeile().length} Teilen speichern` : 'Als Vorlage speichern');
+  $('profilEntfernen').style.display = vorhanden && !kopie ? '' : 'none';
+  $('profilForm').style.display = vorhanden && !kopie ? '' : 'none';
   $('dlgProfil').showModal();
   setTimeout(() => $('profilName').focus(), 50);
 }
 $('profilGruppe').onchange = () => { $('profilGruppeNeu').hidden = $('profilGruppe').value !== '__neu'; };
 $('btnProfilSpeichern').onclick = () => {
-  const bauteile = editor.auswahl.filter(el => el.typ === 'linienzug' || el.typ === 'linie');
-  if (bauteile.length !== 1) { toast('Erst genau ein Kantteil markieren (gezeichnet mit dem Korrekturstift oder aus den Vorlagen).'); return; }
+  if (!vorlagenTeile().length) { toast('Erst ein Kantteil oder mehrere Teile markieren (gezeichnet mit dem Korrekturstift oder aus den Vorlagen).'); return; }
   $('dlgDetails').close();
   profilDialog(null);
 };
@@ -450,13 +456,108 @@ $('profilOk').onclick = async () => {
   if (!name || !typ) { toast('Bitte Name und Gruppe angeben.'); return; }
   $('dlgProfil').close();
   let online;
-  if (profilZiel) online = await profile.aendern(profilZiel.id, { name, typ });
+  if (profilZiel?.eigen) online = await profile.aendern(profilZiel.id, { name, typ });
   else {
-    const el = editor.auswahl.find(x => x.typ === 'linienzug' || x.typ === 'linie');
-    if (!el) return;
-    online = await profile.anlegen({ name, typ, punkte: profile.punkteNormieren(el.punkte), ohneMass: el.ohneMass, von: erstellerName() });
+    // neu aus der Markierung (ein Teil oder Baugruppe) oder Kopie eines festen Standarddetails
+    const roh = profilZiel ? detailTeile(profilZiel) : vorlagenTeile().map(el => ({ punkte: el.punkte, ohneMass: el.ohneMass, rund: el.rund }));
+    if (!roh.length) return;
+    const teile = profile.teileNormieren(roh);
+    online = await profile.anlegen({ name, typ, punkte: teile[0].punkte, ohneMass: teile[0].ohneMass, rund: teile[0].rund, teile, von: erstellerName() });
   }
-  toast(online ? `Profil „${name}“ gespeichert, in SharePoint abgelegt.` : `Profil „${name}“ auf diesem Gerät gespeichert. SharePoint folgt nach der Anmeldung.`);
+  toast(online ? `Vorlage „${name}“ gespeichert, in SharePoint abgelegt.` : `Vorlage „${name}“ auf diesem Gerät gespeichert. SharePoint folgt nach der Anmeldung.`);
+};
+$('profilForm').onclick = () => {
+  const z = profilZiel;
+  $('dlgProfil').close();
+  if (z?.eigen) winkelDialog({ profil: z });
+};
+
+// ---------- Schenkel bearbeiten: Länge, Winkel, Umschlag ----------
+// Ziel ist ein markiertes Kantteil auf dem Blatt (el) oder eine eigene Vorlage (profil, auch mit mehreren Teilen).
+let winkel = null; // { el | profil, teile: [{start, schenkel, rund}], nr }
+const zahlDE = (z, st = 1) => String(Math.round(z * 10 ** st) / 10 ** st).replace('.', ',');
+function winkelDialog(ziel) {
+  let teile;
+  if (ziel.el) {
+    const t = editor.schenkelTabelle(ziel.el);
+    if (!t) { toast('Dieses Teil hat eine Rundung oder ist kein Kantteil. Die Tabelle gibt es nur für gerade Schenkel.'); return; }
+    teile = [t];
+  } else {
+    // Vorlage in Blattgröße rechnen (wie beim Einfügen), damit der Spalt eines Umschlags stimmt
+    const roh = detailTeile(ziel.profil);
+    const f = Math.max(2, 400 / Math.max(...roh.flatMap(t => t.punkte).flat()));
+    teile = roh.map(t => (t.rund.length ? { fest: { punkte: t.punkte.map(p => [p[0] * f, p[1] * f]), ohneMass: t.ohneMass, rund: t.rund } }
+      : zugZuSchenkeln(t.punkte.map(p => [p[0] * f, p[1] * f]), t.ohneMass)));
+    if (teile.every(t => t.fest)) { toast('Diese Vorlage besteht nur aus Rundungen. Die Tabelle gibt es nur für gerade Schenkel.'); return; }
+  }
+  winkel = { ...ziel, teile, nr: Math.max(0, teile.findIndex(t => !t.fest)) };
+  $('winkelTitel').textContent = ziel.profil ? `Vorlage „${ziel.profil.name}“ bearbeiten` : 'Schenkel bearbeiten';
+  winkelZeigen();
+  $('dlgWinkel').showModal();
+}
+const winkelZug = (t) => (t.fest ? t.fest : { ...schenkelZuZug(t.start, t.schenkel), rund: [] });
+function winkelBild() {
+  const zuege = winkel.teile.map(winkelZug);
+  const pts = zuege.flatMap(z => z.punkte);
+  const minX = Math.min(...pts.map(p => p[0])), minY = Math.min(...pts.map(p => p[1]));
+  const w = Math.max(...pts.map(p => p[0])) - minX || 1, h = Math.max(...pts.map(p => p[1])) - minY || 1;
+  const rand = Math.max(w, h) * 0.1, sw = Math.max(w, h) / 60;
+  const linie = (z, i) => `<polyline points="${z.punkte.map(p => `${(p[0] - minX).toFixed(1)},${(p[1] - minY).toFixed(1)}`).join(' ')}" fill="none" stroke="currentColor" stroke-opacity="${i === winkel.nr ? 1 : 0.35}" stroke-width="${sw.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  // Anfang des bearbeiteten Teils als Punkt, damit die Reihenfolge der Schenkel klar ist
+  const a = zuege[winkel.nr].punkte[0];
+  $('winkelBild').innerHTML = `<svg viewBox="${-rand} ${-rand} ${w + 2 * rand} ${h + 2 * rand}" preserveAspectRatio="xMidYMid meet">${zuege.map(linie).join('')}<circle cx="${(a[0] - minX).toFixed(1)}" cy="${(a[1] - minY).toFixed(1)}" r="${(sw * 2.2).toFixed(1)}" fill="#c0392b"/></svg>`;
+}
+function winkelZeigen() {
+  const mehr = winkel.teile.length > 1;
+  $('winkelWahl').hidden = !mehr;
+  if (mehr) $('winkelWo').textContent = `Teil ${winkel.nr + 1} von ${winkel.teile.length}`;
+  const t = winkel.teile[winkel.nr], tab = $('winkelTabelle');
+  tab.replaceChildren();
+  winkelBild();
+  if (t.fest) { tab.insertRow().insertCell().textContent = 'Dieses Teil hat eine Rundung und bleibt unverändert.'; return; }
+  const kopf = tab.insertRow();
+  for (const x of ['Nr.', 'Länge mm', 'Winkel °', 'Seite', 'Umschlag']) { const th = document.createElement('th'); th.textContent = x; kopf.append(th); }
+  const eingabe = (wert, lesen) => {
+    const i = document.createElement('input');
+    i.type = 'text'; i.inputMode = 'decimal'; i.autocomplete = 'off'; i.value = wert;
+    i.onchange = () => { const z = zahlAus(i.value); if (z == null || lesen(z) === false) toast('Keine gültige Zahl.'); winkelZeigen(); };
+    return i;
+  };
+  t.schenkel.forEach((s, k) => {
+    const z = tab.insertRow();
+    z.insertCell().textContent = String(k + 1);
+    z.insertCell().append(eingabe(zahlDE(s.laenge / 10), (v) => { if (!(v > 0) || v > 2000) return false; s.laenge = v * 10; }));
+    const zw = z.insertCell(), zs = z.insertCell(), zu = z.insertCell();
+    if (k === 0) {
+      const i = eingabe(zahlDE(s.richtung || 0), (v) => { if (Math.abs(v) > 360) return false; s.richtung = v; });
+      i.title = 'Richtung auf dem Blatt'; i.dataset.art = 'richtung';
+      zw.append(i);
+      return;
+    }
+    if (s.umschlag) zw.textContent = 'Umschlag';
+    else zw.append(eingabe(zahlDE(s.winkel), (v) => { if (v < 1 || v > 180) return false; s.winkel = v; }));
+    const seite = document.createElement('button');
+    seite.textContent = s.seite < 0 ? '↺' : '↻'; seite.title = 'Knick auf die andere Seite klappen';
+    seite.onclick = () => { s.seite = s.seite < 0 ? 1 : -1; winkelZeigen(); };
+    zs.append(seite);
+    const u = document.createElement('input');
+    u.type = 'checkbox'; u.checked = !!s.umschlag; u.title = '180° Umschlag';
+    u.onchange = () => { s.umschlag = u.checked; if (s.umschlag) s.winkel = 0; else { s.winkel = 90; delete s.spalt; } winkelZeigen(); };
+    zu.append(u);
+  });
+}
+const winkelTeilWechseln = (d) => { const n = winkel.teile.length; winkel.nr = (winkel.nr + d + n) % n; winkelZeigen(); };
+$('winkelZurueck').onclick = () => winkelTeilWechseln(-1);
+$('winkelVor').onclick = () => winkelTeilWechseln(1);
+$('winkelAbbrechen').onclick = () => $('dlgWinkel').close();
+$('winkelOk').onclick = async () => {
+  const w = winkel;
+  $('dlgWinkel').close();
+  if (!w) return;
+  if (w.el) { editor.schenkelTabelleSetzen(w.el, w.teile[0].schenkel); editor.zeichnen(); return; }
+  const teile = profile.teileNormieren(w.teile.map(winkelZug));
+  const online = await profile.formErsetzen(w.profil.id, { punkte: teile[0].punkte, ohneMass: teile[0].ohneMass, rund: teile[0].rund, teile });
+  toast(online ? `Vorlage „${w.profil.name}“ geändert, in SharePoint abgelegt.` : `Vorlage „${w.profil.name}“ auf diesem Gerät geändert. SharePoint folgt nach der Anmeldung.`);
 };
 $('profilEntfernen').onclick = async () => {
   const z = profilZiel;
@@ -544,6 +645,10 @@ $('kopfOk').onclick = () => {
 function auswahlLeisteZeigen(r) {
   const l = $('auswahlLeiste');
   if (!r) { l.hidden = true; return; }
+  // Schalter Kantteil / Skizze und Schenkel-Tabelle nur, wenn die Markierung dazu passt
+  $('auswahlArt').hidden = r.kantteil == null;
+  $('auswahlArt').textContent = r.kantteil ? 'Als Skizze' : 'Als Kantteil';
+  $('auswahlWinkel').hidden = !r.tabelle;
   l.hidden = false;
   const flaeche = $('blatt').getBoundingClientRect();
   const lw = l.offsetWidth || 300, lh = l.offsetHeight || 52;
@@ -556,6 +661,13 @@ function auswahlLeisteZeigen(r) {
   l.style.top = y + 'px';
 }
 $('auswahlDrehen').onclick = () => editor.auswahlDrehen(90);
+$('auswahlArt').onclick = () => {
+  const war = editor.auswahlKantteil();
+  if (war == null) return;
+  editor.auswahlKantteilSetzen(!war);
+  toast(war ? 'Gilt jetzt als Skizze: kein Zuschnitt, nicht in der Kantliste.' : 'Gilt jetzt als Kantteil.');
+};
+$('auswahlWinkel').onclick = () => { if (editor.auswahl.length === 1) winkelDialog({ el: editor.auswahl[0] }); };
 $('auswahlKopieren').onclick = () => editor.auswahlKopieren();
 $('auswahlStil').onclick = () => editor.auswahlStilSetzen();
 $('auswahlLoeschen').onclick = () => editor.auswahlLoeschen();
