@@ -211,6 +211,14 @@ export async function pdfVektor(anzahl, zeichne, info = {}) {
   };
 
   const enc = new TextEncoder();
+  // Notizen (Infos hinter dem i-Knopf): Textanmerkung, im Betrachter antippbar, wird nicht gedruckt (kein Print-Flag).
+  // Lage in Blatteinheiten (2970 x 2100) wie der Editor zeichnet.
+  const notizenAuf = (seite) => {
+    const n = (info.notizen || []).filter(x => x.seite === seite && x.text);
+    if (!n.length) return '';
+    const fx = B / 2970, fy = H / 2100, f = (v) => v.toFixed(2);
+    return ' /Annots [' + n.map(x => `<< /Type /Annot /Subtype /Text /Rect [${f((x.x - x.r) * fx)} ${f(H - (x.y + x.r) * fy)} ${f((x.x + x.r) * fx)} ${f(H - (x.y - x.r) * fy)}] /Contents ${titelHex(x.text)} /T ${titelHex('Infos')} /Name /Comment /Open false >>`).join(' ') + ']';
+  };
   const inhalte = [];
   for (let i = 0; i < anzahl; i++) {
     const ctx = new PdfKontext(bildNr);
@@ -244,7 +252,7 @@ export async function pdfVektor(anzahl, zeichne, info = {}) {
   const xobj = bildListe.length ? ` /XObject << ${bildListe.map((b, i) => `/${b.name} ${ersteBildNr + i} 0 R`).join(' ')} >>` : '';
   inhalte.forEach((inh, i) => {
     const sNr = seitenNr(i);
-    obj(sNr, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${B} ${H}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >>${xobj} >> /Contents ${sNr + 1} 0 R >>`);
+    obj(sNr, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${B} ${H}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >>${xobj} >> /Contents ${sNr + 1} 0 R${notizenAuf(i)} >>`);
     obj(sNr + 1, `<< /Length ${inh.bytes.length}${inh.filter} >>`, inh.bytes);
   });
   const gesamt = ersteSeitenNr + anzahl * 2;

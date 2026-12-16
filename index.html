@@ -82,6 +82,7 @@
     <button id="auswahlDrehen" title="Um 90° im Uhrzeigersinn drehen">90°</button>
     <button id="auswahlKopieren" title="Kopieren">Kopieren</button>
     <button id="auswahlArt" title="Kantteil (mit Zuschnitt und Kantliste) oder nur Skizze, z. B. Grundriss" hidden>Als Skizze</button>
+    <button id="auswahlKonisch" title="Konisch kanten: roter Stempel KONISCH neben Z und in der Kantliste (wird gedruckt)" hidden>Konisch ein</button>
     <button id="auswahlVerbinden" title="Markierte Linien, die sich an den Enden berühren, zu einem Kantteil verschmelzen" hidden>Verbinden</button>
     <button id="auswahlSumme" title="Gesamtlänge dieses Umrisses: Seitenmaße in Metern, Summe daneben (für die Abrechnung)" hidden>Gesamtlänge ein</button>
     <button id="auswahlWinkel" title="Längen und Winkel der Schenkel ändern, Umschlag kennzeichnen" hidden>Winkel</button>
@@ -89,6 +90,18 @@
     <button id="auswahlLoeschen" class="warn" title="Markiertes löschen">Löschen</button>
   </div>
 </main>
+
+<!-- Dialog: Infos zur Zeichnung (i-Knopf) -->
+<dialog id="dlgInfo" class="dlg">
+  <h2>Infos zur Zeichnung</h2>
+  <p class="hinweis">Steht nicht in der Zeichnung. Im PDF liegt der Text hinter dem i-Knopf oben rechts (Notiz, wird nicht gedruckt). Nur was nicht schon in der Kantliste steht.</p>
+  <textarea id="infoEingabe" rows="7"></textarea>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="infoAbbrechen">Abbrechen</button>
+    <button id="infoOk" class="primaer">Übernehmen</button>
+  </div>
+</dialog>
 
 <!-- Dialog: Text -->
 <dialog id="dlgText" class="dlg">
