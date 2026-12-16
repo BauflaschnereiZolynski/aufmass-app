@@ -93,6 +93,14 @@ export async function ordnerSichern(pfad) {
   if (!liste.some(x => x.ordner && x.name === name)) { liste.push(o(name, eltern)); lager.set(eltern, liste); }
   return pfad;
 }
+export async function mappeVerschieben(pfad, zielPfad) {
+  const [, bereich, name] = pfad.split('/'), ziel = zielPfad.split('/')[1];
+  if (LISTE.projekte.some(p => p.bereich === ziel && p.projekt === name)) throw Object.assign(new Error('Name vergeben'), { status: 409 });
+  const e = LISTE.projekte.find(p => p.bereich === bereich && p.projekt === name);
+  if (!e) throw Object.assign(new Error('Ordner fehlt'), { status: 404 });
+  e.bereich = ziel;
+  for (const [k, v] of [...lager]) if (k === pfad || k.startsWith(pfad + '/')) { lager.delete(k); lager.set(`${zielPfad}/${name}${k.slice(pfad.length)}`, v); }
+}
 export async function verschieben(id, zielPfad, nameFn) {
   for (const [pfad, liste] of lager) {
     const i = liste.findIndex(x => x.id === id);

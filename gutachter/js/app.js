@@ -98,6 +98,8 @@ const freiOrdner = {}; // Pfad der Mappe -> Namen der Unterordner
 // ---------- Datendatei je Baustelle (baustelle.json im Ordner der Baustelle) ----------
 const DATEI = CONFIG.datei || 'baustelle.json';
 const datenPfad = (bereich, name) => `${mappePfad(bereich, name)}/${DATEI}`;
+// "seit": zuerst aus der Datendatei der Baustelle, sonst aus der alten Projektliste
+const seitVon = (p) => String(daten[datenPfad(p.bereich, p.name)]?.seit || p.seit || '').slice(0, 10);
 let daten = {}; // Pfad -> Inhalt der Datei oder null (gibt es nicht)
 try { daten = JSON.parse(localStorage.getItem(`${SCHL}-daten`) || '{}') || {}; } catch { daten = {}; }
 const datenMerken = () => { try { localStorage.setItem(`${SCHL}-daten`, JSON.stringify(daten)); } catch { /* Speicher voll */ } };
@@ -297,7 +299,7 @@ function baustellenZeichnen() {
   }
   for (const p of treffer) {
     const km = zustand.naehe ? (p.km === null ? 'ohne Standort' : `${p.km < 10 ? p.km.toFixed(1).replace('.', ',') : Math.round(p.km)} km`) : '';
-    const unter = [km, f ? p.bereich : (!km && p.seit ? 'seit ' + datumDe(p.seit) : (!km && p.zusatz) || '')].filter(Boolean).join(', ');
+    const unter = [km, f ? p.bereich : (!km && seitVon(p) ? 'seit ' + datumDe(seitVon(p)) : (!km && p.zusatz) || '')].filter(Boolean).join(', ');
     // Karte: Vorschaubild, Name, Ort und Projekt-Nr., Kurzinfo (Fotos, Aufmaße) wird nachgeladen
     const bild = el('span', { class: 'kbild' }, ordnerSymbol());
     const ortNr = el('span', { class: 'grau ortnr' }, karteOrtNr(p));
@@ -576,6 +578,7 @@ function infoZeichnen() {
   }
   if (hatKontakt(d)) feld.append(el('button', { type: 'button', class: 'knopf', onclick: kontaktDialog }, symbol(PERSON), 'Kontakt'));
   if (buero) feld.append(el('button', { type: 'button', class: 'knopf', onclick: datenDialog }, d ? 'Daten bearbeiten' : 'Daten eintragen'));
+  if (buero && !GUT && WECHSEL.includes(zustand.bereich)) feld.append(el('button', { type: 'button', class: 'knopf', onclick: bereichDialog }, 'Bereich wechseln'));
   // Fertigung: Status Offen/Erledigt, sobald die Mappe einen trägt (baustelle.json, Feld fertigung)
   const st = !GUT && fertigungStatus(d);
   if (st) {
@@ -588,6 +591,37 @@ function infoZeichnen() {
       : el('button', { type: 'button', class: 'knopf', onclick: () => { if (confirm(`„${n}“ wieder auf offen setzen?`)) fertigungSetzen(b, n, 'offen'); } }, 'Wieder öffnen'));
   }
 }
+// ---------- Baustelle in einen anderen Bereich schieben (nur Büro, Stefan 16.12.2026) ----------
+const WECHSEL = ['Laufende Projekte', 'Angebote Erstellen', 'Abrechnen', 'Abgeschlossene Projekte'];
+function bereichDialog() {
+  const b = zustand.bereich, n = zustand.baustelle;
+  let dlg = $('dlgBereich');
+  if (!dlg) { dlg = el('dialog', { id: 'dlgBereich' }); document.body.append(dlg); }
+  const zu = () => dlg.close();
+  dlg.replaceChildren(el('form', { method: 'dialog' },
+    el('h2', {}, 'Bereich wechseln'),
+    el('span', { class: 'grau' }, `„${n}“ liegt in ${b}. Verschieben nach:`),
+    el('div', { class: 'bereichwahl' }, ...WECHSEL.filter(x => x !== b).map(x =>
+      el('button', { type: 'button', class: 'knopf', onclick: () => { zu(); bereichWechseln(b, n, x); } }, x))),
+    el('div', { class: 'aktionen rechts' }, el('button', { type: 'button', onclick: zu }, 'Abbrechen'))));
+  dlg.showModal();
+}
+async function bereichWechseln(b, n, ziel) {
+  const pfad = mappePfad(b, n), ordner = pfad.split('/').pop();
+  try {
+    await sp.mappeVerschieben(pfad, `${CONFIG.wurzel}/${sauber(ziel)}`);
+    await datenLaden();
+    const neu = bereiche.find(x => x.name === ziel)?.baustellen.find(p => sauber(p.name) === ordner);
+    zustand.bereich = ziel; zustand.baustelle = neu ? neu.name : null; zustand.ordner = null;
+    merkeZustand(); allesZeichnen();
+    melden(`„${n}“ liegt jetzt in ${ziel}.`);
+  } catch (e) {
+    melden(e?.status === 409 ? `In ${ziel} gibt es schon eine Mappe mit diesem Namen.`
+      : e?.status === 404 ? 'Diese Mappe hat noch keinen Ordner in SharePoint.'
+        : sp.gesperrt(e) ? 'Kein Schreibrecht in diesem Bereich.' : `Verschieben fehlgeschlagen: ${e.message}`, 7000);
+  }
+}
+
 /** 'offen' | 'erledigt' | '' (Mappe ohne Status) */
 export function fertigungStatus(d) {
   const s = String(d?.fertigung?.status || '').toLowerCase();
