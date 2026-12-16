@@ -1,6 +1,6 @@
 // Service Worker: hält die Unterweisungs-App ohne Netz startbar.
 // Bei jeder neuen Version VERSION hochzählen.
-const VERSION = 'unterweisung-v1';
+const VERSION = 'unterweisung-v2';
 const DATEIEN = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/config.js', 'js/graph.js', 'js/inhalte.js', 'js/nachweis.js', 'js/pdf.js', 'js/unterschrift.js', 'js/demo.js',
   'lib/msal-browser.min.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.svg',
