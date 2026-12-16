@@ -102,6 +102,7 @@ let daten = {}; // Pfad -> Inhalt der Datei oder null (gibt es nicht)
 try { daten = JSON.parse(localStorage.getItem(`${SCHL}-daten`) || '{}') || {}; } catch { daten = {}; }
 const datenMerken = () => { try { localStorage.setItem(`${SCHL}-daten`, JSON.stringify(daten)); } catch { /* Speicher voll */ } };
 const frisch = new Set(); // in dieser Sitzung schon vom Server gelesen
+const statusLaeuft = new Set(); // Datendateien, die für den Status in der Liste gerade oder schon angefragt sind
 
 /** Daten einer Baustelle: einmal je Sitzung vom Server, sonst (auch ohne Netz) der Stand vom Gerät. */
 async function datenVon(bereich, name) {
@@ -268,6 +269,18 @@ function baustellenZeichnen() {
   const alleTreffer = treffer;
   const zuletzt = (p) => kartenInfo[mappePfad(p.bereich, p.name)]?.zuletzt || '';
   const brauchtStand = zustand.lfilter === 'heute' || (zustand.sort === 'aenderung' && !zustand.naehe);
+  const statusVon = (p) => fertigungStatus(daten[datenPfad(p.bereich, p.name)]);
+  // Freie Bereiche (Fertigung): Datendateien der wenigen Mappen einmal je Sitzung holen, damit der Status in der Liste steht
+  if (!GUT && !f && CONFIG.freieBereiche.includes(zustand.bereich)) {
+    const fehlt = alleTreffer.filter(p => !frisch.has(datenPfad(p.bereich, p.name)) && !statusLaeuft.has(datenPfad(p.bereich, p.name)));
+    if (fehlt.length) {
+      fehlt.forEach(p => statusLaeuft.add(datenPfad(p.bereich, p.name)));
+      Promise.all(fehlt.map(p => datenVon(p.bereich, p.name))).then(() => { if (fehlt.some(statusVon)) baustellenZeichnen(); });
+    }
+  }
+  const mitStatus = !GUT && alleTreffer.some(statusVon);
+  if (zustand.lfilter === 'offen' && !mitStatus) zustand.lfilter = 'alle';
+  if (zustand.lfilter === 'offen') treffer = treffer.filter(p => statusVon(p) === 'offen');
   if (zustand.lfilter === 'favoriten') treffer = treffer.filter(p => favoriten.has(mappePfad(p.bereich, p.name)));
   if (zustand.lfilter === 'heute') {
     const heute = new Date().toDateString();
@@ -275,10 +288,11 @@ function baustellenZeichnen() {
   }
   if (zustand.sort === 'aenderung' && !zustand.naehe) treffer = [...treffer].sort((x, y) => zuletzt(y).localeCompare(zuletzt(x)));
   if (zustand.lfilter !== 'alle') $('bereichAnzahl').textContent = `${treffer.length} von ${alleTreffer.length}`;
-  listeFilterZeichnen();
+  listeFilterZeichnen(mitStatus);
   const laedt = brauchtStand && kartenAlleLaden(alleTreffer);
   if (!treffer.length && zustand.lfilter !== 'alle') {
     liste.append(el('p', { class: 'hinweis' }, laedt ? 'Lade …'
+      : zustand.lfilter === 'offen' ? 'Nichts offen. Alles ist als erledigt gemeldet.'
       : zustand.lfilter === 'favoriten' ? 'Noch keine Favoriten. Tippe auf den Stern einer Karte.' : 'Heute wurde hier noch nichts geändert.'));
   }
   for (const p of treffer) {
@@ -291,7 +305,8 @@ function baustellenZeichnen() {
     const zeile = el('button', {
       type: 'button', class: 'karte', title: p.name, 'aria-current': p.name === zustand.baustelle && p.bereich === zustand.bereich ? 'true' : null,
       onclick: () => { zustand.bereich = p.bereich; zustand.baustelle = p.name; zustand.ordner = null; merkeZustand(); linksZu(true); listeSchmal(true); allesZeichnen(); sicht('ordner'); },
-    }, bild, el('span', { class: 'ktext' }, el('span', { class: 'name' }, p.name), ortNr, unter ? el('span', { class: 'grau' }, unter) : null, kurz));
+    }, bild, el('span', { class: 'ktext' }, el('span', { class: 'name' }, p.name), ortNr, unter ? el('span', { class: 'grau' }, unter) : null,
+      statusVon(p) ? el('span', { class: 'fstatus klein ' + statusVon(p) }, statusVon(p) === 'erledigt' ? 'Erledigt' : 'Offen') : null, kurz));
     const mp = mappePfad(p.bereich, p.name), fav = favoriten.has(mp);
     const stern = el('span', { class: 'stern' + (fav ? ' an' : ''), role: 'button', tabindex: '0', 'aria-pressed': fav ? 'true' : 'false',
       'aria-label': fav ? 'Favorit entfernen' : 'Als Favorit merken', title: fav ? 'Favorit entfernen' : 'Als Favorit merken' }, symbol(STERN));
@@ -335,11 +350,11 @@ function kartenAlleLaden(liste) {
     .finally(() => { kartenAlleLaeuft = false; baustellenZeichnen(); });
   return true;
 }
-function listeFilterZeichnen() {
+function listeFilterZeichnen(mitStatus = false) {
   const feld = $('listeFilter');
   const chip = (wert, text) => el('button', { type: 'button', class: 'fchip', 'aria-pressed': zustand.lfilter === wert ? 'true' : 'false',
     onclick: () => { zustand.lfilter = wert; baustellenZeichnen(); } }, text);
-  feld.replaceChildren(chip('alle', 'Alle'), chip('favoriten', 'Favoriten'), chip('heute', 'Heute geändert'),
+  feld.replaceChildren(chip('alle', 'Alle'), ...(mitStatus ? [chip('offen', 'Offen')] : []), chip('favoriten', 'Favoriten'), chip('heute', 'Heute geändert'),
     el('button', { type: 'button', class: 'fsort', title: 'Sortierung wechseln', onclick: () => {
       zustand.sort = zustand.sort === 'aenderung' ? 'standard' : 'aenderung';
       try { localStorage.setItem(`${SCHL}-sort`, zustand.sort); } catch { /* nur für diese Sitzung */ }
@@ -561,6 +576,41 @@ function infoZeichnen() {
   }
   if (hatKontakt(d)) feld.append(el('button', { type: 'button', class: 'knopf', onclick: kontaktDialog }, symbol(PERSON), 'Kontakt'));
   if (buero) feld.append(el('button', { type: 'button', class: 'knopf', onclick: datenDialog }, d ? 'Daten bearbeiten' : 'Daten eintragen'));
+  // Fertigung: Status Offen/Erledigt, sobald die Mappe einen trägt (baustelle.json, Feld fertigung)
+  const st = !GUT && fertigungStatus(d);
+  if (st) {
+    const b = zustand.bereich, n = zustand.baustelle;
+    const wann = st === 'erledigt' && d.fertigung.erledigtAm ? ` am ${datumDe(d.fertigung.erledigtAm.slice(0, 10))}` : '';
+    const wer = st === 'erledigt' && d.fertigung.erledigtVon ? ` von ${d.fertigung.erledigtVon}` : '';
+    feld.append(el('span', { class: 'fstatus ' + st }, st === 'erledigt' ? `Erledigt${wann}${wer}` : 'Offen'));
+    feld.append(st === 'offen'
+      ? el('button', { type: 'button', class: 'knopf fertig', onclick: () => { if (confirm(`„${n}“ als erledigt melden?`)) fertigungSetzen(b, n, 'erledigt'); } }, 'Erledigt melden')
+      : el('button', { type: 'button', class: 'knopf', onclick: () => { if (confirm(`„${n}“ wieder auf offen setzen?`)) fertigungSetzen(b, n, 'offen'); } }, 'Wieder öffnen'));
+  }
+}
+/** 'offen' | 'erledigt' | '' (Mappe ohne Status) */
+export function fertigungStatus(d) {
+  const s = String(d?.fertigung?.status || '').toLowerCase();
+  return s === 'offen' || s === 'erledigt' ? s : '';
+}
+async function fertigungSetzen(bereich, name, status) {
+  const pfad = datenPfad(bereich, name), jetzt = new Date().toISOString().slice(0, 19);
+  try {
+    // frisch lesen, damit Felder von anderer Seite nicht verloren gehen
+    const alt = (DEMO ? daten[pfad] : await sp.jsonLesen(pfad)) || daten[pfad];
+    if (!alt || !fertigungStatus(alt)) { melden('Diese Mappe hat keinen Status.'); return; }
+    const wer = DEMO ? 'Vorschau' : graph.angemeldet()?.name || graph.angemeldet()?.username || '';
+    const f = { ...alt.fertigung, status };
+    if (status === 'erledigt') { f.erledigtAm = jetzt; f.erledigtVon = wer; } else { delete f.erledigtAm; delete f.erledigtVon; f.wiederOffenAm = jetzt; }
+    const neu = { ...alt, fertigung: f, geaendert: jetzt };
+    await sp.jsonSchreiben(pfad, neu);
+    daten[pfad] = neu; frisch.add(pfad); datenMerken();
+    melden(status === 'erledigt' ? 'Als erledigt gemeldet.' : 'Wieder offen.');
+  } catch (e) {
+    melden(`Status nicht gespeichert: ${e.message || e}`, 7000);
+  }
+  if (bereich === zustand.bereich && name === zustand.baustelle) infoZeichnen();
+  baustellenZeichnen();
 }
 
 /** Tage bis zu einem Datum (JJJJ-MM-TT), negativ = vorbei */
