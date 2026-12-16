@@ -34,13 +34,14 @@ export const MODULE = [
     ],
   },
   {
-    id: 'psa', gruppe: 'Für alle', titel: 'Schutzausrüstung, Haut, Lärm, Heben', gb: '3.5, 6.6 bis 6.9', fuerAlle: true,
+    id: 'psa', gruppe: 'Für alle', titel: 'Schutzausrüstung, Haut, Lärm, Heben', gb: '3.5, 6.6 bis 6.9, 10', fuerAlle: true,
+    stand: 'GB Rev. 3', // Hautschutz neu gefasst (Rev. 3, 16.12.2026): nur dieses Thema wird wieder fällig
     punkte: [
       'Sicherheitsschuhe S3 bei jeder Arbeit in Werkstatt und auf der Baustelle. Schnittschutzhandschuhe beim Umgang mit Blech.',
       'Schutzbrille beim Schneiden, Bohren, Schleifen und beim Öffnen von Coil-Bandagen.',
       'Gehörschutz liegt ab 80 dB(A) bereit, ab 85 dB(A) (Stanze, Trennschleifer) ist er Pflicht.',
       'Auf der Baustelle Blechschere statt Trennschleifer, wo es geht.',
-      'Hautschutzplan beachten: vor der Arbeit Schutzcreme, danach Reinigung und Pflege. Bei Sonne Sonnenschutz und Kopfbedeckung.',
+      'Der Hautschutzplan hängt am Waschplatz. Vor der Arbeit Hautschutzcreme: Sie macht die Haut widerstandsfähiger gegen Schmutz, Öl und Feuchtigkeit und lässt sich danach leichter reinigen. Sie ersetzt keine Handschuhe. Nach der Arbeit milde Reinigung, dann Pflegecreme. Draußen Sonnencreme LSF 50 und Kopfbedeckung.',
       'Lange Bleche und schwere Teile zu zweit tragen, Stapler oder Transportwagen nutzen.',
       'Defekte oder fehlende Schutzausrüstung sofort Stefan melden. PSA gegen Absturz wird jährlich geprüft.',
     ],
@@ -48,6 +49,7 @@ export const MODULE = [
       { f: 'Ab welchem Lärmpegel musst du Gehörschutz tragen?', a: ['Ab 70 dB(A)', 'Ab 85 dB(A)', 'Nur wenn es weh tut'], r: 1, e: 'Ab 85 dB(A) ist Gehörschutz Pflicht. An der Stanze steht dafür das Gebotszeichen.' },
       { f: 'Welche Schuhe sind bei uns vorgeschrieben?', a: ['Feste Turnschuhe', 'Sicherheitsschuhe S3', 'Egal, Hauptsache geschlossen'], r: 1, e: 'Sicherheitsschuhe S3 schützen vor herabfallenden Blechen und Durchtritt.' },
       { f: 'Ein 6 m langes Blech muss getragen werden. Wie?', a: ['Allein, wenn es nicht schwer ist', 'Zu zweit oder mit Stapler/Transportwagen', 'Schleifen lassen'], r: 1, e: 'Lange Teile schwingen und schneiden. Teile über 3 m tragt ihr zu zweit.' },
+      { f: 'Ersetzt die Hautschutzcreme Schutzhandschuhe?', a: ['Ja, Creme reicht', 'Nein, bei Abdichtung, Lösemitteln und Flussmitteln gelten Nitrilhandschuhe', 'Nur im Sommer'], r: 1, e: 'Die Creme schützt die Haut nur zusätzlich und erleichtert das Reinigen. Gegen Gefahrstoffe helfen nur passende Handschuhe.' },
       { f: 'Wann trägst du Schutzbrille?', a: ['Beim Schneiden, Bohren, Schleifen und Bandagen öffnen', 'Nur beim Schweißen', 'Nie, sie beschlägt'], r: 0, e: 'Späne, Funken und aufspringende Bandagen treffen sonst die Augen.' },
     ],
   },

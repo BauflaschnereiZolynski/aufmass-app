@@ -1,5 +1,5 @@
 # Unterweisungs-App (Arbeitsschutz)
-Stand: 15.12.2026. Auftrag Stefan 15.12.2026 ("ok ich möchte eine App für alle").
+Stand: 16.12.2026 (v2: Hautschutz-Thema nach GB Rev. 3, nur Thema "psa" wieder fällig). Auftrag Stefan 15.12.2026 ("ok ich möchte eine App für alle").
 
 ## Was sie macht
 Mitarbeiter wählen am Tablet ihren Namen, geben ihr Passwort ein und durchlaufen die fälligen Themen der Gefährdungsbeurteilung: lesen, Verständnisfragen (falsche Antwort: Erklärung, Frage kommt erneut), Rückfragen an Stefan, Unterschrift mit Finger oder Stift. Danach schließt der Unterweisende (Stefan) ab: Rückfragen beantworten, persönlich Erledigtes anhaken, Passwort, Unterschrift. Die App erzeugt das PDF und legt es selbst im Personalordner ab.
