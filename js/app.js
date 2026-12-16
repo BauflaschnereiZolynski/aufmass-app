@@ -2,7 +2,7 @@
 
 import { Editor, STAERKEN } from './editor.js';
 import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor } from './details.js';
-import { zahlAus, schenkelStrecke } from './zuschnitt.js';
+import { zahlAus, schenkelStrecke, meterAus, meterText } from './zuschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
 import { zugZuSchenkeln, schenkelZuZug, zuegeVerbinden } from './winkel.js';
@@ -26,6 +26,7 @@ const editor = new Editor($('blatt'), {
   onKopfAntippen: kopfDialog,
   onMassAnfrage: massDialog,
   onStrichFertig: handStrich,
+  onSummeAntippen: summeDialog,
 });
 
 // ---------- Handschriftliche Maße ----------
@@ -131,6 +132,57 @@ function zahlLesen(klein, pruefStriche, vorgabe) {
   return erg ? { erg, g, mitte } : null;
 }
 
+// ---------- Handschrift durch Druckschrift ersetzen ----------
+// Erkannte Maße bleiben kurz in Handschrift stehen, dann verschwinden die Striche und die Zahl
+// steht gedruckt am Schenkel. Schalter in der Leiste (ab Werk an), "Zurück" bringt die Handschrift wieder.
+let druckschrift = true;
+let DRUCK_WARTEN = 1000;
+let druckOffen = 0;
+const kuerzlichErsetzt = []; // { rahmen, el, i, zeit }: für ein nachgesetztes Meter-Zeichen
+function druckschriftSetzen(an, merken = true) {
+  druckschrift = !!an;
+  if (merken) speicher.schreiben('druckschrift', druckschrift);
+  knoepfeAktualisieren();
+}
+speicher.lesen('druckschrift').then(v => { if (typeof v === 'boolean') druckschriftSetzen(v, false); }).catch(() => {});
+function spaeterErsetzen(aktion) {
+  if (!druckschrift) return;
+  druckOffen++;
+  const lauf = () => {
+    if (editor.beschaeftigt) { setTimeout(lauf, 300); return; } // nicht mitten im Strich
+    druckOffen--;
+    if (druckschrift) aktion();
+    knoepfeAktualisieren();
+  };
+  setTimeout(lauf, DRUCK_WARTEN);
+}
+function massErsetzenPlanen(el, i, feld, striche) {
+  spaeterErsetzen(() => {
+    const rahmen = hs.stricheRahmen(striche);
+    if (editor.handErsetzen([{ el, i, feld, striche }]) && feld === 'masse') {
+      kuerzlichErsetzt.push({ rahmen, el, i, zeit: Date.now() });
+      while (kuerzlichErsetzt.length > 6) kuerzlichErsetzt.shift();
+    }
+  });
+}
+function alleInDruckschrift() {
+  const n = editor.handErsetzen();
+  toast(n ? `${n} ${n === 1 ? 'Maß steht' : 'Maße stehen'} jetzt in Druckschrift. „Zurück“ bringt die Handschrift wieder.` : 'Keine handgeschriebenen Maße auf dem Blatt.');
+}
+
+// Seitenmaß eines Umrisses in Metern setzen; ganze Zahl ab 100 ohne Einheit: einmal nachfragen
+async function seiteSetzen(el, i, eingabe, hand = false, ohneVerlauf = false) {
+  let wert = eingabe.wert;
+  if (eingabe.frage) {
+    const cm = await frage(`${String(wert).replace('.', ',')} ist für Meter sehr viel. Sind Zentimeter gemeint?`, `Ja, ${meterText(wert / 100)} m`, `Nein, ${String(wert)} m`);
+    if (cm) wert = Math.round(wert * 10) / 1000;
+    if (!editor.elemente.includes(el)) return null;
+    ohneVerlauf = false; // nach der Rückfrage ein eigener Schritt
+  }
+  editor.seiteMassSetzen(el, i, wert, hand, ohneVerlauf);
+  return wert;
+}
+
 // Länge in Metern setzen (geschrieben mit m oder Wellenlinie, oder im Fenster getippt)
 function laengeUebernehmen(el, wert) {
   editor.bauteilAngabeSetzen(el, { laenge: wert });
@@ -166,8 +218,25 @@ async function handAuswerten(gruppe) {
         const wert = el.masse[i];
         editor.schenkelMassSetzen(el, +i, null, false, true);
         laengeUebernehmen(el, wert);
+        const weg = [...st, klein[0]];
+        spaeterErsetzen(() => editor.stricheEntfernen(weg));
         return;
       }
+    }
+    // Die Zahl steht schon in Druckschrift: gleiche Prüfung an der Stelle, an der sie geschrieben war
+    for (const k of kuerzlichErsetzt) {
+      if (Date.now() - k.zeit > 8000 || !editor.elemente.includes(k.el) || k.el.masse?.[k.i] == null || k.el.masseHand?.[k.i]) continue;
+      const z = k.rahmen, zh = z.maxY - z.minY;
+      const luecke = m.minX - z.maxX;
+      if (luecke < -0.2 * zh || luecke > 1.5 * zh) continue;
+      if (m.maxY < z.minY || m.minY > z.maxY + 0.3 * zh) continue;
+      if (!hs.istMeterZeichen(klein[0], zh)) continue;
+      const wert = k.el.masse[k.i];
+      editor.schenkelMassSetzen(k.el, k.i, null, false, true);
+      laengeUebernehmen(k.el, wert);
+      kuerzlichErsetzt.splice(kuerzlichErsetzt.indexOf(k), 1);
+      spaeterErsetzen(() => editor.stricheEntfernen(klein));
+      return;
     }
     return; // eine Wellenlinie allein ist kein Maß
   }
@@ -184,6 +253,7 @@ async function handAuswerten(gruppe) {
         const ziel = editor.gewaehlterSchenkel()?.el || editor.bauteilNahe(gelesen.mitte, Math.max(900, zh * 8));
         if (!ziel) return;
         laengeUebernehmen(ziel, gelesen.erg.wert);
+        spaeterErsetzen(() => editor.stricheEntfernen(klein));
       }
       return; // mit Meter-Zeichen nie als Schenkelmaß deuten
     }
@@ -191,6 +261,22 @@ async function handAuswerten(gruppe) {
 
   // Ist ein Schenkel angetippt (er leuchtet), geht die Zahl dorthin, egal wo sie steht
   const wahl = editor.gewaehlterSchenkel();
+  // Seite eines Umrisses mit eingeschalteter Gesamtlänge, wenn sie näher liegt als jeder Schenkel
+  const g0 = hs.stricheRahmen(klein), mitte0 = [(g0.minX + g0.maxX) / 2, (g0.minY + g0.maxY) / 2];
+  const weit0 = Math.max(350, Math.max(g0.maxX - g0.minX, g0.maxY - g0.minY) * 3);
+  const seite = wahl ? null : editor.seiteNahe(mitte0, weit0);
+  const schenkel0 = wahl ? null : editor.schenkelNahe(mitte0, weit0);
+  if (seite && (!schenkel0 || seite.d <= schenkel0.d)) {
+    const gel = zahlLesen(klein, null, seite);
+    if (!gel) return;
+    const sids = klein.map(s => (s.sid = s.sid || 'h' + Math.random().toString(36).slice(2, 9)));
+    const w = gel.erg.wert;
+    const wert = await seiteSetzen(seite.el, seite.i, { wert: w, frage: Number.isInteger(w) && w >= 100 }, sids, true);
+    if (wert == null) return;
+    massErsetzenPlanen(seite.el, seite.i, 'seiten', klein);
+    toast(`${meterText(wert)} m übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seite.el, index: seite.i, wert: seite.el.seiten?.[seite.i], hand: seite.el.seitenHand?.[seite.i] }) });
+    return;
+  }
   const gelesen = zahlLesen(klein, null, wahl);
   if (!gelesen) return;
   const { erg, g, mitte } = gelesen;
@@ -200,6 +286,7 @@ async function handAuswerten(gruppe) {
   // Striche kennzeichnen: Radieren der Zahl entfernt auch das Maß
   const sids = klein.map(s => (s.sid = s.sid || 'h' + Math.random().toString(36).slice(2, 9)));
   editor.schenkelMassSetzen(ziel.el, ziel.i, erg.wert, sids, true); // sofort übernehmen, ohne eigenen Zurück-Schritt
+  massErsetzenPlanen(ziel.el, ziel.i, 'masse', klein);
   if (wahl) editor.schenkelWaehlen(null);           // Zahl erkannt: Leuchten aus
   else editor.schenkelMarkieren(ziel.el, ziel.i, 1200); // kurz zeigen, wohin die Zahl ging
   const text = String(erg.wert).replace('.', ',');
@@ -207,16 +294,23 @@ async function handAuswerten(gruppe) {
 }
 
 // ---------- Maße ----------
-// Ziel: { element } Maßlinie, { bauteil, index, wert, hand } Schenkel, { laengeVon, wert } Länge des Teils
+// Ziel: { element } Maßlinie, { bauteil, index, wert, hand } Schenkel, { laengeVon, wert } Länge des Teils,
+// { seite, index, wert, hand } Seite eines Umrisses mit Gesamtlänge (Meter)
 let massZiel = null;
 function massDialog(ziel) {
   massZiel = ziel;
   const dlg = $('dlgMass');
+  const istSeite = !!ziel.seite;
+  if (istSeite) ziel.bauteil = ziel.seite; // gleiche Wege für Leuchten und Blättern
   const istLinie = !!ziel.element, istLaenge = !!ziel.laengeVon, istSchenkel = !istLinie && !istLaenge;
-  $('massTitel').textContent = istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils (m)' : 'Maß für diesen Schenkel (cm)';
+  $('massTitel').textContent = istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils (m)' : istSeite ? 'Länge dieser Seite (m)' : 'Maß für diesen Schenkel (cm)';
   $('massHinweis').textContent = istLaenge
     ? 'Länge in Metern, z. B. 18 oder 2,5. Sie steht neben Z und in der Kantliste und zählt nicht zum Zuschnitt.'
+    : istSeite ? 'Länge in Metern, z. B. 12,5. Zentimeter mit „cm“ dahinter, z. B. 250 cm. Die Summe steht neben dem Umriss.'
     : 'Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.';
+  $('massEingabe').inputMode = istSeite ? 'text' : 'decimal';
+  $('massAusZeile').hidden = !istSeite;
+  if (istSeite) $('massAus').checked = (ziel.seite.seitenAus || []).includes(ziel.index);
   $('massEingabe').value = istLinie ? (ziel.element.text || '') : (ziel.wert != null ? String(ziel.wert).replace('.', ',') : '');
   $('massLoeschen').style.display = istLinie || ziel.wert != null ? '' : 'none';
   $('massWahl').hidden = !istSchenkel;
@@ -224,7 +318,7 @@ function massDialog(ziel) {
   if (istSchenkel) {
     const liste = editor.schenkelVon(ziel.bauteil), nr = liste.indexOf(ziel.index);
     const bisher = ziel.wert != null ? `bisher ${String(ziel.wert).replace('.', ',')}` : 'noch ohne Maß';
-    $('massWo').textContent = `Schenkel ${nr + 1} von ${liste.length}, ${bisher}`;
+    $('massWo').textContent = `${istSeite ? 'Seite' : 'Schenkel'} ${nr + 1} von ${liste.length}, ${bisher}`;
     $('massZurueck').disabled = nr <= 0;
     $('massVor').disabled = nr < 0 || nr >= liste.length - 1;
     editor.schenkelMarkieren(ziel.bauteil, ziel.index); // leuchtet, bis das Fenster zugeht
@@ -241,6 +335,14 @@ $('dlgMass').addEventListener('close', () => editor.schenkelWaehlen(null));
 function massSpeichern() {
   const t = $('massEingabe').value.trim();
   if (massZiel.element) { editor.massTextSetzen(massZiel.element, t); return true; }
+  if (massZiel.seite) {
+    const el = massZiel.seite, i = massZiel.index, alt = el.seiten?.[i];
+    const e = t ? meterAus(t) : null;
+    if (t && !e) { toast('Keine gültige Länge. Bitte z. B. 12,5 oder 250 cm eingeben.'); $('massEingabe').select(); return false; }
+    editor.seiteAusSetzen(el, i, $('massAus').checked);
+    if (e && (e.wert !== alt || e.frage)) { if (!(e.frage && e.wert === alt)) seiteSetzen(el, i, e); }
+    return true;
+  }
   const z = zahlAus(t, true);
   if (z == null && t) { toast('Keine gültige Zahl. Bitte z. B. 15 oder 2,5 eingeben.'); $('massEingabe').select(); return false; }
   if (massZiel.laengeVon) { editor.bauteilAngabeSetzen(massZiel.laengeVon, { laenge: z > 0 ? z : null }); return true; }
@@ -257,7 +359,8 @@ function massWechseln(schritt) {
   const el = massZiel.bauteil, liste = editor.schenkelVon(el);
   const i = liste[liste.indexOf(massZiel.index) + schritt];
   if (i == null) return;
-  massDialog({ bauteil: el, index: i, wert: el.masse?.[i], hand: el.masseHand?.[i] });
+  if (massZiel.seite) massDialog({ seite: el, index: i, wert: el.seiten?.[i], hand: el.seitenHand?.[i] });
+  else massDialog({ bauteil: el, index: i, wert: el.masse?.[i], hand: el.masseHand?.[i] });
 }
 $('massZurueck').onclick = () => massWechseln(-1);
 $('massVor').onclick = () => massWechseln(1);
@@ -266,6 +369,7 @@ $('massAbbrechen').onclick = () => massZu();
 $('massLoeschen').onclick = () => {
   if (massZiel.element) { editor.auswahl = [massZiel.element]; editor.auswahlLoeschen(); }
   else if (massZiel.laengeVon) editor.bauteilAngabeSetzen(massZiel.laengeVon, { laenge: null });
+  else if (massZiel.seite) editor.seiteMassSetzen(massZiel.seite, massZiel.index, null);
   else editor.schenkelMassSetzen(massZiel.bauteil, massZiel.index, null);
   massZu();
 };
@@ -658,6 +762,8 @@ function auswahlLeisteZeigen(r) {
   $('auswahlArt').hidden = r.kantteil == null;
   $('auswahlArt').textContent = r.kantteil ? 'Als Skizze' : 'Als Kantteil';
   $('auswahlWinkel').hidden = !r.tabelle;
+  $('auswahlSumme').hidden = r.summe == null;
+  $('auswahlSumme').textContent = r.summe ? 'Gesamtlänge aus' : 'Gesamtlänge ein';
   $('auswahlVerbinden').hidden = !r.verbindbar;
   l.hidden = false;
   const flaeche = $('blatt').getBoundingClientRect();
@@ -677,6 +783,35 @@ $('auswahlArt').onclick = () => {
   editor.auswahlKantteilSetzen(!war);
   toast(war ? 'Gilt jetzt als Skizze: kein Zuschnitt, nicht in der Kantliste.' : 'Gilt jetzt als Kantteil.');
 };
+$('auswahlSumme').onclick = () => {
+  const war = editor.auswahlSumme();
+  if (war == null) return;
+  editor.auswahlSummeSetzen(!war);
+  toast(war ? 'Gesamtlänge aus. Die Maße bleiben gespeichert.' : 'Gesamtlänge ein: Seite antippen oder die Länge in Metern danebenschreiben.');
+};
+// Summe eines Umrisses angetippt: als Länge L an ein Kantteil geben
+function summeDialog(el) {
+  const u = editor.umrissSumme(el);
+  const liste = $('summeListe');
+  liste.replaceChildren();
+  $('summeText').textContent = u.anzahl
+    ? `Summe ${meterText(u.summe)} m aus ${u.anzahl} von ${u.gesamt} Seiten. Als Länge L übernehmen für:`
+    : 'Noch kein Seitenmaß. Seite antippen oder die Länge in Metern danebenschreiben.';
+  const teile = u.anzahl ? editor.kantteile() : [];
+  teile.forEach((k, n) => {
+    const b = document.createElement('button');
+    b.textContent = (k.pos ? `Pos. ${k.pos}` : `Kantteil ${n + 1}`) + (k.name ? ` ${k.name}` : '') + (k.laenge ? ` (bisher L = ${meterText(k.laenge)} m)` : '');
+    b.onclick = () => {
+      $('dlgSumme').close();
+      editor.bauteilAngabeSetzen(k.el, { laenge: u.summe });
+      toast(`L = ${meterText(u.summe)} m übernommen.`);
+    };
+    liste.append(b);
+  });
+  $('summeLeer').hidden = !u.anzahl || teile.length > 0;
+  $('dlgSumme').showModal();
+}
+$('summeZu').onclick = () => $('dlgSumme').close();
 $('auswahlVerbinden').onclick = () => {
   const n = editor.auswahlVerbinden();
   toast(n ? 'Verbunden: Die Linien sind jetzt ein Kantteil.' : 'Die markierten Linien berühren sich an den Enden nicht. Nichts geändert.');
@@ -703,10 +838,11 @@ function toast(text, knopf = null, dauer = 3500) {
   toast._t = setTimeout(() => t.classList.remove('sichtbar'), dauer);
 }
 
-function frage(text, ja = 'OK') {
+function frage(text, ja = 'OK', nein = 'Abbrechen') {
   return new Promise((ok) => {
     $('frageText').textContent = text;
     $('frageJa').textContent = ja;
+    $('frageNein').textContent = nein;
     const d = $('dlgFrage');
     $('frageJa').onclick = () => { d.close(); ok(true); };
     $('frageNein').onclick = () => { d.close(); ok(false); };
@@ -798,7 +934,15 @@ function knoepfeAktualisieren() {
   $('btnVor').disabled = !editor.zukunft.length;
   $('btnRaster').classList.toggle('aktiv', editor.raster);
   $('btnFinger').classList.toggle('aktiv', editor.fingerZeichnet);
+  $('btnDruck').classList.toggle('aktiv', druckschrift);
+  // Knopf für den Bestand: nur, wenn handgeschriebene Maße auf dem Blatt stehen und keines gerade ersetzt wird
+  $('btnDruckAlle').hidden = druckOffen > 0 || !editor.handMasse().length;
 }
+$('btnDruck').onclick = () => {
+  druckschriftSetzen(!druckschrift);
+  toast(druckschrift ? 'Erkannte Maße erscheinen nach kurzer Zeit in Druckschrift, die Handschrift verschwindet.' : 'Handschrift bleibt stehen, der erkannte Wert steht blau daneben.');
+};
+$('btnDruckAlle').onclick = alleInDruckschrift;
 
 // Tastatur (Tablet mit Tastatur oder PC)
 window.addEventListener('keydown', (e) => {
@@ -1415,4 +1559,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, handAuswerten };
+window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, handAuswerten, druckschriftSetzen, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };

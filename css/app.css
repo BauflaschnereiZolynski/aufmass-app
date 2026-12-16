@@ -163,3 +163,8 @@ table.kant td.skizze canvas { display: block; }
 .winkelTabelle input[type="checkbox"] { width: 26px; height: 26px; }
 .winkelTabelle button { min-height: 42px; min-width: 46px; }
 .winkelTabelle tr.aktiv td { background: #e4e9f6; }
+
+/* v42: Gesamtlänge eines Umrisses */
+.summeListe { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
+.summeListe button { min-height: 46px; text-align: left; padding: 6px 12px; }
+.leiste button[hidden], .auswahlLeiste button[hidden] { display: none; }

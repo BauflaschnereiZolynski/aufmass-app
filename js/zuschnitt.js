@@ -176,3 +176,48 @@ export function kantliste(elemente) {
   }
   return liste;
 }
+
+// ---------- Umriss (Skizze, Grundriss) mit Gesamtlänge ----------
+// Nur auf Wunsch (el.summe, Schalter in der Markierung): Seitenmaße in Metern, Summe für die Abrechnung.
+// el.seiten[i] Meter, el.seitenHand[i] Striche der geschriebenen Zahl, el.seitenAus Seiten, die nicht mitzählen.
+
+/** Linie, die als Kantteil in Frage käme, aber als Skizze gilt */
+export function istUmriss(el) {
+  return kannBauteil(el) && !istBauteil(el);
+}
+
+/** { werte: {i: Meter}, anzahl: Seiten mit Maß, gesamt: zählende Seiten, summe } */
+export function umrissSumme(el, elemente) {
+  const sids = new Set(elemente.filter(x => x.sid).map(x => x.sid));
+  const aus = new Set(el.seitenAus || []);
+  const werte = {};
+  let anzahl = 0, gesamt = 0, summe = 0;
+  for (const i of schenkelListe(el)) {
+    let w = el.seiten?.[i];
+    const q = el.seitenHand?.[i];
+    if (w != null && Array.isArray(q) && !(q.length && q.every(id => sids.has(id)))) w = null; // Zahl radiert = Maß weg
+    if (w != null) werte[i] = w;
+    if (aus.has(i)) continue;
+    gesamt++;
+    if (w != null) { anzahl++; summe += w; }
+  }
+  return { werte, anzahl, gesamt, summe: Math.round(summe * 1000) / 1000 };
+}
+
+export function meterText(z) {
+  return (Math.round(z * 100) / 100).toFixed(2).replace('.', ',');
+}
+
+/**
+ * Eingabe einer Länge in Metern: "12,5", "12,5 m", "250 cm" (wird 2,5).
+ * Ganze Zahl ab 100 ohne Einheit: frage = true (Meter oder Zentimeter?). Ungültig: null.
+ */
+export function meterAus(text) {
+  const roh = String(text || '').replace(/\s/g, '').toLowerCase();
+  const m = roh.match(/^(\d+(?:[.,]\d+)?)(cm|m)?$/);
+  if (!m) return null;
+  const zahl = parseFloat(m[1].replace(',', '.'));
+  if (!(zahl > 0)) return null;
+  if (m[2] === 'cm') return { wert: Math.round(zahl * 10) / 1000, frage: false };
+  return { wert: zahl, frage: !m[2] && zahl >= 100 && !/[.,]/.test(m[1]) };
+}
