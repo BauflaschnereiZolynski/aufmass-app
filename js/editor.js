@@ -133,6 +133,11 @@ function verschieben(el, dx, dy) {
   if (el.typ === 'text') { el.x += dx; el.y += dy; }
 }
 
+// Seitenknopf am Stift (buttons 2) oder Radierer-Ende des Stifts (buttons 32, button 5)
+function stiftKnopf(e) {
+  return e.pointerType === 'pen' && (((e.buttons || 0) & 34) !== 0 || e.button === 5 || e.button === 2);
+}
+
 export class Editor {
   /**
    * @param {HTMLCanvasElement} canvas
@@ -240,6 +245,15 @@ export class Editor {
     }
     this.canvas.setPointerCapture?.(e.pointerId);
     this.zeiger.set(e.pointerId, { x: e.clientX, y: e.clientY, typ: e.pointerType });
+    // Knopf am Stift gedrückt: Der Stift radiert, egal welches Werkzeug gewählt ist. Loslassen = Werkzeug wie vorher.
+    if (stiftKnopf(e) && !this.aktuell && !this.geste) {
+      this._fingerTipp = null;
+      this.aktuell = { id: e.pointerId, radieren: true, geloescht: false, start: this._zuDok(e), bewegt: false, knopf: true };
+      this.stiftRadiert = true;
+      this.hooks.onZustand?.();
+      this.zeichnen();
+      return;
+    }
 
     // zweiter Finger: laufenden Fingerstrich verwerfen, Zoom beginnen
     if (e.pointerType === 'touch' && this._fingerAnzahl() === 2) {
@@ -395,6 +409,7 @@ export class Editor {
       }
     }
     const a = this.aktuell;
+    if (this.stiftRadiert && a && a.knopf && a.id === e.pointerId) { this.stiftRadiert = false; setTimeout(() => this.hooks.onZustand?.(), 0); }
     if (this.geste && (!a || a.id !== e.pointerId)) {
       if (this._gestenZeiger().length === 0) { this.geste = null; this.zeichnen(); }
       else this._gesteStarten();

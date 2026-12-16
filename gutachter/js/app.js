@@ -459,6 +459,9 @@ function baustelleZeichnen() {
   infoZeichnen();
   const kacheln = $('kacheln');
   kacheln.replaceChildren();
+  // Ist ein Ordner gewählt, werden die Kacheln zu einer schmalen Zeile, der Inhalt bekommt den Platz.
+  // Tipp auf die gewählte Kachel schließt den Ordner, die Kacheln sind wieder groß.
+  kacheln.classList.toggle('klein', !!zustand.ordner);
   if (frei()) {
     const mappe = ordnerPfad('');
     const namen = freiOrdner[mappe];
@@ -472,7 +475,7 @@ function baustelleZeichnen() {
       for (const n of namen) {
         kacheln.append(kachel(n, {
           type: 'button', 'aria-current': n === oben ? 'true' : null,
-          onclick: () => { zustand.ordner = n; baustelleZeichnen(); ordnerZeichnen(); },
+          onclick: () => { zustand.ordner = n === oben && zustand.ordner === n ? null : n; baustelleZeichnen(); ordnerZeichnen(); },
         }, false));
       }
       // Gutachten: Die vorgesehenen Ordner der Art (privat, Gericht) auf Knopfdruck anlegen
@@ -490,7 +493,7 @@ function baustelleZeichnen() {
     const ansicht = o.art === 'belege'; // 01 hat inzwischen einen echten Ordner und sieht aus wie die anderen
     kacheln.append(kachel(o.name, {
       type: 'button', class: ansicht ? 'ansicht' : '', 'aria-current': o.name === zustand.ordner ? 'true' : null,
-      onclick: () => { zustand.ordner = o.name; baustelleZeichnen(); ordnerZeichnen(); },
+      onclick: () => { zustand.ordner = o.name === zustand.ordner ? null : o.name; baustelleZeichnen(); ordnerZeichnen(); },
     }, true, ansicht ? el('span', { class: 'marke' }, o.nurBuero ? 'NUR BÜRO' : 'ANSICHT') : null));
   }
   $('ordnerFeld').hidden = !zustand.ordner;

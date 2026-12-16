@@ -813,6 +813,33 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(!/Summe/.test(await text()), 'Summe steht trotz Schalter aus');
   });
 
+  await test('Knopf am Stift: gedrückt radiert der Stift, losgelassen gilt wieder das Werkzeug von vorher', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await strich([[400, 600], [700, 650], [1000, 600]]);
+    await strich([[400, 1000], [700, 1050], [1000, 1000]]);
+    gleich(await ed(() => window.aufmassApp.editor.elemente.length), 2, 'zwei Striche');
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor, c = e.canvas, b = c.getBoundingClientRect(), v = e.view;
+      const halten = c.setPointerCapture; c.setPointerCapture = () => {};
+      const ev = (x, y, buttons, button) => ({ pointerId: 77, pointerType: 'pen', clientX: b.left + v.ox + x * v.s, clientY: b.top + v.oy + y * v.s, buttons, button, pressure: 0.5, preventDefault() {} });
+      e._down(ev(700, 650, 2, 2));
+      const waehrend = [e.stiftRadiert, document.querySelector('.wz.aktiv').dataset.wz];
+      e._up(ev(700, 650, 0, 2));
+      c.setPointerCapture = halten;
+      return { waehrend, danach: e.stiftRadiert, werkzeug: e.werkzeug, anzahl: e.elemente.length };
+    });
+    gleich(r.waehrend, [true, 'radierer'], 'Anzeige während des Radierens');
+    gleich([r.danach, r.werkzeug, r.anzahl], [false, 'stift', 1], 'ein Strich gelöscht, Werkzeug wie vorher');
+    await p.waitForTimeout(50);
+    gleich(await ed(() => document.querySelector('.wz.aktiv').dataset.wz), 'stift', 'Leiste zeigt wieder Freihand');
+    // ohne Knopf zeichnet der Stift weiter
+    await strich([[400, 1300], [700, 1350], [1000, 1300]]);
+    gleich(await ed(() => window.aufmassApp.editor.elemente.length), 2, 'Stift zeichnet wieder');
+    await p.click('#btnZurueck'); await p.click('#btnZurueck');
+    gleich(await ed(() => window.aufmassApp.editor.elemente.length), 2, 'Zurück holt den radierten Strich');
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();
