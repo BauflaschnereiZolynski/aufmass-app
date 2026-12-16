@@ -271,3 +271,10 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 
 /* v23: Auswahl der Projekt-Nr. aus den Arbeitsaufträgen */
 .nrwahl button { margin: 4px 6px 0 0; min-height: 40px; }
+
+/* v24: Kacheln klein, solange ein Ordner geöffnet ist (Stefan 16.12.2026) */
+.kacheln.klein { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.kacheln.klein button { flex: 0 0 auto; flex-direction: row; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px 6px 14px; border-radius: 10px; font-size: 14px; }
+.kacheln.klein .symbol { width: 28px; height: 28px; border-radius: 8px; }
+.kacheln.klein button .symbol svg { width: 17px; height: 17px; }
+.kacheln.klein .marke { display: none; }

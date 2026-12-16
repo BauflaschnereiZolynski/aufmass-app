@@ -935,6 +935,9 @@ function knoepfeAktualisieren() {
   $('btnRaster').classList.toggle('aktiv', editor.raster);
   $('btnFinger').classList.toggle('aktiv', editor.fingerZeichnet);
   $('btnDruck').classList.toggle('aktiv', druckschrift);
+  // Knopf am Stift gedrückt: Die Leiste zeigt den Radierer, danach wieder das gewählte Werkzeug
+  const wz = editor.stiftRadiert ? 'radierer' : editor.werkzeug;
+  document.querySelectorAll('.wz').forEach(x => x.classList.toggle('aktiv', x.dataset.wz === wz));
   // Knopf für den Bestand: nur, wenn handgeschriebene Maße auf dem Blatt stehen und keines gerade ersetzt wird
   $('btnDruckAlle').hidden = druckOffen > 0 || !editor.handMasse().length;
 }
