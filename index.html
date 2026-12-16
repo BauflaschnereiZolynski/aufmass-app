@@ -67,6 +67,8 @@
   <div class="gruppe">
     <button id="btnRaster" class="schalter aktiv" title="Kästchen ein/aus"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16"/></svg><small>Raster</small></button>
     <button id="btnFinger" class="schalter aktiv" title="Mit dem Finger zeichnen ein/aus"><svg viewBox="0 0 24 24"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5M12 10V4a1.5 1.5 0 0 1 3 0v6M15 10V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-3l-2.5-4a1.5 1.5 0 0 1 2.5-1.5L9 14"/></svg><small>Finger</small></button>
+ <button id="btnDruck" class="schalter aktiv" title="Handschrift durch Druckschrift ersetzen: erkannte Maße stehen nach kurzer Zeit gedruckt am Schenkel"><svg viewBox="0 0 24 24"><path d="M5 19l3.5-11h1L13 19M6.3 15h5.4"/><path d="M15 12h5M15 16h5M15 8h5"/></svg><small>Druck</small></button>
+    <button id="btnDruckAlle" title="Alle handgeschriebenen, erkannten Maße dieses Blatts in Druckschrift umwandeln" hidden><svg viewBox="0 0 24 24"><path d="M4 7h10M4 12h7M4 17h10"/><path d="M16 9l4 3-4 3"/></svg><small>Maße in Druck</small></button>
     <button id="btnEinpassen" title="Ganzes Blatt zeigen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><small>Blatt</small></button>
     <button id="btnKantliste" title="Kantliste: alle bemaßten Kantteile mit Zuschnitt, Stück und Länge"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 10h16M4 14.5h16M9 5v14"/></svg><small>Kantliste</small></button>
     <button id="btnOeffnen" title="Gespeicherte Zeichnung öffnen und weiterbearbeiten"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 9H5z"/></svg><small>Öffnen</small></button>
@@ -81,6 +83,7 @@
     <button id="auswahlKopieren" title="Kopieren">Kopieren</button>
     <button id="auswahlArt" title="Kantteil (mit Zuschnitt und Kantliste) oder nur Skizze, z. B. Grundriss" hidden>Als Skizze</button>
     <button id="auswahlVerbinden" title="Markierte Linien, die sich an den Enden berühren, zu einem Kantteil verschmelzen" hidden>Verbinden</button>
+    <button id="auswahlSumme" title="Gesamtlänge dieses Umrisses: Seitenmaße in Metern, Summe daneben (für die Abrechnung)" hidden>Gesamtlänge ein</button>
     <button id="auswahlWinkel" title="Längen und Winkel der Schenkel ändern, Umschlag kennzeichnen" hidden>Winkel</button>
     <button id="auswahlStil" title="Aktuelle Farbe und Stärke übernehmen">Farbe/Stärke</button>
     <button id="auswahlLoeschen" class="warn" title="Markiertes löschen">Löschen</button>
@@ -214,6 +217,7 @@
     <button id="massVor" aria-label="Schenkel danach">›</button>
   </div>
   <input id="massEingabe" class="filter gross" inputmode="decimal" autocomplete="off" placeholder="z. B. 150">
+  <label class="haken" id="massAusZeile" hidden><input type="checkbox" id="massAus"> Zählt nicht zur Summe</label>
   <p id="massHinweis" class="hinweis">Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.</p>
   <div class="knoepfe">
     <button id="massLoeschen" class="warn">Entfernen</button>
@@ -221,6 +225,16 @@
     <button id="massAbbrechen">Abbrechen</button>
     <button id="massOk" class="primaer">Übernehmen</button>
   </div>
+</dialog>
+
+<!-- Dialog: Summe eines Umrisses als Länge übernehmen -->
+<dialog id="dlgSumme" class="dlg">
+  <h2>Gesamtlänge</h2>
+  <p id="summeText"></p>
+  <div id="summeListe" class="summeListe"></div>
+  <p id="summeLeer" class="hinweis" hidden>Auf diesem Blatt ist noch kein Kantteil gezeichnet.</p>
+  <p class="hinweis">Soll eine Seite nicht mitzählen: Seite antippen und „Zählt nicht zur Summe“ anhaken.</p>
+  <div class="knoepfe"><span class="luecke"></span><button id="summeZu">Schließen</button></div>
 </dialog>
 
 <!-- Dialog: Eigenes Profil -->

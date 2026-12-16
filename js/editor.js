@@ -4,7 +4,7 @@
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
 import { zugZuSchenkeln, schenkelZuZug, zuegeVerbinden } from './winkel.js';
-import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste } from './zuschnitt.js';
+import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, istUmriss, umrissSumme, meterText } from './zuschnitt.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
@@ -253,7 +253,7 @@ export class Editor {
     // Finger auf der Zuschnittsanzeige (Z, L): antippen oder an eine andere Stelle ziehen, statt das Blatt zu schieben
     if (e.pointerType === 'touch' && this._istGeste(e) && this._fingerAnzahl() === 1 && !this.aktuell && this.werkzeug !== 'hand' && this.werkzeug !== 'radierer') {
       const pz = this._zuDok(e), zz = this._tippZiel(pz);
-      if (zz && (zz.zTipp || zz.lTipp)) {
+      if (zz && (zz.zTipp || zz.lTipp || zz.sTipp)) {
         this._fingerTipp = null;
         this.aktuell = { id: e.pointerId, ...zz, start: pz, typFinger: true };
         return;
@@ -278,7 +278,7 @@ export class Editor {
       return;
     }
     const ziel = this.werkzeug !== 'hand' && this.werkzeug !== 'radierer' ? this._tippZiel(p) : null;
-    if (ziel && (ziel.handLabel || ziel.zTipp || ziel.lTipp)) {
+    if (ziel && (ziel.handLabel || ziel.zTipp || ziel.lTipp || ziel.sTipp)) {
       this.aktuell = { id: e.pointerId, ...ziel, start: p };
       return;
     }
@@ -353,9 +353,9 @@ export class Editor {
       this._skalieren(a, this._zuDok(e));
       this._auswahlMelden();
       this._planen();
-    } else if (a.zTipp || a.lTipp) {
+    } else if (a.zTipp || a.lTipp || a.sTipp) {
       // Zuschnittsanzeige verschieben: Lage relativ zum Rahmen des Teils, wandert mit dem Teil mit
-      const p = this._zuDok(e), l = a.zTipp || a.lTipp;
+      const p = this._zuDok(e), l = a.zTipp || a.lTipp || a.sTipp;
       if (!a.zGezogen && a.start && Math.hypot(p[0] - a.start[0], p[1] - a.start[1]) > 12 / this.view.s) {
         this._sichern();
         a.zGezogen = true;
@@ -386,8 +386,12 @@ export class Editor {
       const stiftDazwischen = (this._stiftZeit || 0) >= ft.t;
       if (!abbruch && kurz && !stiftDazwischen && !this.aktuell && this._fingerAnzahl() === 0
           && Math.hypot(e.clientX - ft.x, e.clientY - ft.y) <= FINGER_TIPP_PX) {
-        const ziel = this._tippZiel(this._zuDok(e));
+        const pt = this._zuDok(e), ziel = this._tippZiel(pt);
         if (ziel) setTimeout(() => this._tippAusfuehren(ziel), 0);
+        else if (this.werkzeug !== 'hand' && this.werkzeug !== 'radierer') {
+          const u = this._massZahlBei(pt) || this._seiteBei(pt);
+          if (u) setTimeout(() => this._massFragen(u), 0);
+        }
       }
     }
     const a = this.aktuell;
@@ -413,6 +417,9 @@ export class Editor {
         this.zeichnen();
         return;
       }
+      // Seite eines Umrisses mit Gesamtlänge oder eine gedruckte Maßzahl: Maßfenster
+      const u = this._seiteBei(a.punkte[0]) || this._massZahlBei(a.punkte[0]);
+      if (u) { this._massFragen(u); this.zeichnen(); return; }
     }
     if (a.punkte && a.punkte.length) {
       const st = STAERKEN[this.staerke];
@@ -446,10 +453,11 @@ export class Editor {
         // Antippen eines Schenkels: Maß direkt eingeben
         const t = this._schenkelBei(a.a);
         if (t) this.hooks.onMassAnfrage?.({ bauteil: t.el, index: t.i, wert: t.el.masse?.[t.i], hand: t.el.masseHand?.[t.i] });
+        else { const u = this._seiteBei(a.a); if (u) this._massFragen(u); }
       }
     } else if (a.zGezogen) {
       this._geaendert();
-    } else if (a.handLabel || a.zTipp || a.lTipp || a.kopfTipp) {
+    } else if (a.handLabel || a.zTipp || a.lTipp || a.sTipp || a.kopfTipp) {
       this._tippAusfuehren(a);
     }
     this.zeichnen();
@@ -467,17 +475,53 @@ export class Editor {
     if (ll) return { lTipp: ll };
     const zl = (this._zLabels || []).find(imRahmen);
     if (zl) return { zTipp: zl };
+    const sl = (this._sLabels || []).find(imRahmen);
+    if (sl) return { sTipp: sl };
     return null;
+  }
+  // Gedruckte Maßzahl unter p (Schenkel eines Kantteils oder Seite eines Umrisses)
+  _massZahlBei(p) {
+    const tol = 8 / this.view.s;
+    return (this._mLabels || []).find(l => p[0] > l.minX - tol && p[0] < l.maxX + tol && p[1] > l.minY - tol && p[1] < l.maxY + tol) || null;
+  }
+  // Seite eines Umrisses mit Gesamtlänge unter p
+  _seiteBei(p) {
+    const tol = Math.max(20 / this.view.s, 10);
+    const t = this.seiteNahe(p, tol + 10);
+    return t ? { el: t.el, i: t.i, seite: true } : null;
+  }
+  /** Nächste Seite eines Umrisses mit eingeschalteter Gesamtlänge */
+  seiteNahe(p, maxAbstand) {
+    let best = null;
+    for (const el of this.elemente) {
+      if (!el.summe || !istUmriss(el)) continue;
+      for (const i of schenkelListe(el)) {
+        const d = this._schenkelAbstand(el, i, p);
+        if (d >= maxAbstand) continue;
+        const st = schenkelStrecke(el, i);
+        const dm = st?.m ? Math.hypot(p[0] - st.m[0], p[1] - st.m[1]) : d;
+        const wertung = (d + 0.5 * dm) * (el.seiten?.[i] != null ? 1.15 : 1);
+        if (!best || wertung < best.wertung) best = { el, i, d, wertung };
+      }
+    }
+    return best;
+  }
+  _massFragen(t) {
+    if (t.seite) this.hooks.onMassAnfrage?.({ seite: t.el, index: t.i, wert: t.el.seiten?.[t.i], hand: t.el.seitenHand?.[t.i] });
+    else this.hooks.onMassAnfrage?.({ bauteil: t.el, index: t.i, wert: t.el.masse?.[t.i], hand: t.el.masseHand?.[t.i] });
   }
   _tippAusfuehren(a) {
     if (a.handLabel) {
-      const { el, i, versteckt } = a.handLabel;
-      if (versteckt) this.handWerteZeigen(el);
+      const { el, i, versteckt, seite } = a.handLabel;
+      if (seite) this._massFragen({ el, i, seite });
+      else if (versteckt) this.handWerteZeigen(el);
       else this.hooks.onMassAnfrage?.({ bauteil: el, index: i, wert: el.masse?.[i], hand: el.masseHand?.[i] });
     } else if (a.lTipp) {
       this.hooks.onMassAnfrage?.({ laengeVon: a.lTipp.el, wert: a.lTipp.el.laenge });
     } else if (a.zTipp) {
       this.handWerteZeigen(a.zTipp.el);
+    } else if (a.sTipp) {
+      this.hooks.onSummeAntippen?.(a.sTipp.el);
     } else if (a.kopfTipp) {
       this.hooks.onKopfAntippen?.();
     }
@@ -688,7 +732,7 @@ export class Editor {
     if (!r) { this.hooks.onAuswahl?.(null); return; }
     const v = this.view;
     this.hooks.onAuswahl?.({ x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length,
-      kantteil: this.auswahlKantteil(), tabelle: this.auswahl.length === 1 && !!this.schenkelTabelle(this.auswahl[0]), verbindbar: this.auswahlVerbindbar().length >= 2 });
+      kantteil: this.auswahlKantteil(), summe: this.auswahlSumme(), tabelle: this.auswahl.length === 1 && !!this.schenkelTabelle(this.auswahl[0]), verbindbar: this.auswahlVerbindbar().length >= 2 });
   }
 
   auswahlAufheben() {
@@ -780,7 +824,7 @@ export class Editor {
       if (el.typ !== 'strich') return JSON.stringify(el);
       const p = el.punkte, n = p.length;
       const sig = n + ':' + p[0][0] + ',' + p[0][1] + ':' + p[n >> 1][0] + ',' + p[n >> 1][1] + ':' + p[n - 1][0] + ',' + p[n - 1][1]
-        + '|' + el.farbe + '|' + el.breite + '|' + (el.sid || '') + '|' + (el.masse ? JSON.stringify(el.masse) + JSON.stringify(el.masseHand || {}) : '');
+        + '|' + el.farbe + '|' + el.breite + '|' + (el.sid || '') + '|' + (el.masse ? JSON.stringify(el.masse) + JSON.stringify(el.masseHand || {}) : '') + (el.summe || el.seiten ? JSON.stringify([el.summe, el.seiten, el.seitenHand, el.seitenAus, el.kantteil]) : '');
       let c = this._textCache.get(el);
       if (!c || c.sig !== sig) { c = { sig, text: JSON.stringify(el) }; this._textCache.set(el, c); }
       return c.text;
@@ -1068,6 +1112,95 @@ export class Editor {
     else { el.masse[i] = wert; if (hand) el.masseHand[i] = hand; else delete el.masseHand[i]; }
     this._geaendert();
   }
+  // ---------- Umriss mit Gesamtlänge (Meter) ----------
+  seiteMassSetzen(el, i, wert, hand = false, ohneVerlauf = false) {
+    if (!ohneVerlauf) this._sichern();
+    el.seiten = { ...(el.seiten || {}) };
+    el.seitenHand = { ...(el.seitenHand || {}) };
+    if (wert == null || wert === '') { delete el.seiten[i]; delete el.seitenHand[i]; }
+    else { el.seiten[i] = wert; if (hand) el.seitenHand[i] = hand; else delete el.seitenHand[i]; }
+    this._geaendert();
+  }
+  /** Seite zählt (nicht) zur Summe */
+  seiteAusSetzen(el, i, aus) {
+    const s = new Set(el.seitenAus || []);
+    if (!!aus === s.has(i)) return;
+    this._sichern();
+    if (aus) s.add(i); else s.delete(i);
+    el.seitenAus = [...s].sort((a, b) => a - b);
+    this._geaendert();
+  }
+  /** true: alle markierten Umrisse zeigen die Gesamtlänge, false: mindestens einer nicht, null: kein Umriss markiert */
+  auswahlSumme() {
+    const k = this.auswahl.filter(istUmriss);
+    return k.length ? k.every(el => !!el.summe) : null;
+  }
+  auswahlSummeSetzen(ja) {
+    const k = this.auswahl.filter(istUmriss);
+    if (!k.length) return;
+    this._sichern();
+    for (const el of k) { if (ja) el.summe = true; else delete el.summe; } // die Maße bleiben
+    this._auswahlMelden();
+    this._geaendert();
+  }
+  seitenVon(el) { return schenkelListe(el); }
+  umrissSumme(el) { return umrissSumme(el, this.elemente); }
+  /** Kantteile des Blatts für die Zuweisung der Summe als Länge */
+  kantteile() {
+    const liste = kantliste(this.elemente), pos = new Map(liste.map(k => [k.el, k.pos]));
+    return this.elemente.filter(istBauteil).map(el => ({ el, pos: pos.get(el) || null, name: el.name || '', laenge: el.laenge > 0 ? el.laenge : null }));
+  }
+
+  // ---------- Handschrift durch Druckschrift ersetzen ----------
+  /** Alle gültigen handgeschriebenen Maße: [{ el, i, feld: 'masse' | 'seiten', striche }] */
+  handMasse() {
+    const alle = new Map(this.elemente.filter(x => x.sid).map(x => [x.sid, x]));
+    const liste = [];
+    for (const el of this.elemente) {
+      for (const [feld, hand] of [['masse', 'masseHand'], ['seiten', 'seitenHand']]) {
+        for (const [i, sids] of Object.entries(el[hand] || {})) {
+          if (!Array.isArray(sids) || !sids.length || el[feld]?.[i] == null) continue;
+          const striche = sids.map(id => alle.get(id));
+          if (striche.every(Boolean)) liste.push({ el, i: +i, feld, striche });
+        }
+      }
+    }
+    return liste;
+  }
+  /**
+   * Geschriebene Zahlen vom Blatt nehmen, ihr Maß bleibt als Druckschrift am Schenkel.
+   * Ein Zurück-Schritt: "Zurück" bringt die Handschrift wieder. Gibt die Anzahl zurück.
+   */
+  handErsetzen(liste = this.handMasse()) {
+    const gueltig = liste.filter(h => {
+      const sids = h.el[h.feld === 'masse' ? 'masseHand' : 'seitenHand']?.[h.i];
+      return this.elemente.includes(h.el) && Array.isArray(sids) && h.striche.every(s => this.elemente.includes(s) && sids.includes(s.sid));
+    });
+    if (!gueltig.length) return 0;
+    this._sichern();
+    const weg = new Set(gueltig.flatMap(h => h.striche));
+    for (const h of gueltig) {
+      const hand = h.feld === 'masse' ? 'masseHand' : 'seitenHand';
+      h.el[hand] = { ...h.el[hand] };
+      delete h.el[hand][h.i];
+    }
+    this.elemente = this.elemente.filter(x => !weg.has(x));
+    this.auswahl = this.auswahl.filter(x => !weg.has(x));
+    this._geaendert();
+    return gueltig.length;
+  }
+  /** Striche vom Blatt nehmen (z. B. die geschriebene Länge mit m), ein Zurück-Schritt */
+  stricheEntfernen(striche) {
+    const weg = new Set(striche.filter(s => this.elemente.includes(s)));
+    if (!weg.size) return 0;
+    this._sichern();
+    this.elemente = this.elemente.filter(x => !weg.has(x));
+    this._geaendert();
+    return weg.size;
+  }
+  /** Zeichnet gerade jemand? (dann wartet das Ersetzen) */
+  get beschaeftigt() { return !!this.aktuell || !!this.geste; }
+
   massTextSetzen(el, text) {
     this._sichern();
     el.text = String(text || '').trim();
@@ -1111,7 +1244,7 @@ export class Editor {
       [r.maxX + 50, r.minY], [r.maxX + 50, r.maxY - th], [r.minX, r.maxY + 40], [r.minX, r.minY - th - 40], [r.minX - tw - 50, r.minY],
       [r.maxX + 50, (r.minY + r.maxY) / 2 - th / 2], [r.minX - tw - 50, r.maxY - th],
     ];
-    const eigene = new Set(Object.values(el.masseHand || {}).flat());
+    const eigene = new Set([...Object.values(el.masseHand || {}), ...Object.values(el.seitenHand || {})].flat());
     const andere = [];
     for (const x of this.elemente) {
       if (x === el || (x.sid && eigene.has(x.sid))) continue; // die eigenen geschriebenen Maße stehen ohnehin am Teil
@@ -1122,7 +1255,7 @@ export class Editor {
       if (x < 20 || x + tw > BLATT_BREITE - 20 || y < oben || y + th > unten) return false;
       const m = 12;
       const trifft = (q) => q.maxX + m >= x && q.minX - m <= x + tw && q.maxY + m >= y && q.minY - m <= y + th;
-      return !andere.some(trifft) && !this._zLabels.some(trifft);
+      return !andere.some(trifft) && !this._zLabels.some(trifft) && !(this._sLabels || []).some(trifft);
     };
     return plaetze.find(frei) || plaetze[0];
   }
@@ -1131,6 +1264,52 @@ export class Editor {
   _zuschnittZeichnen(ctx) {
     this._zLabels = [];
     this._lLabels = [];
+    this._sLabels = [];
+    this._mLabels = [];
+    // Maßzahl in Druckschrift mittig am Schenkel, merkt sich ihre Lage zum Antippen
+    const zahlAmSchenkel = (el, i, text, gr, seite) => {
+      const st = schenkelStrecke(el, +i);
+      const a = st.a, b = st.b;
+      if (!a || !b) return;
+      const w = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      let tw = w; if (tw > Math.PI / 2 || tw <= -Math.PI / 2) tw += Math.PI;
+      ctx.save();
+      ctx.translate(st.m[0], st.m[1]);
+      ctx.rotate(tw);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      const ab = el.breite / 2 + 8;
+      ctx.fillText(text, 0, -ab);
+      const breit = ctx.measureText(text).width;
+      ctx.restore();
+      const c = Math.abs(Math.cos(tw)), s = Math.abs(Math.sin(tw));
+      const mx = st.m[0] + Math.sin(tw) * (ab + gr / 2), my = st.m[1] - Math.cos(tw) * (ab + gr / 2);
+      const hw = (c * breit + s * gr) / 2, hh = (s * breit + c * gr) / 2;
+      this._mLabels.push({ minX: mx - hw, maxX: mx + hw, minY: my - hh, maxY: my + hh, el, i: +i, seite });
+    };
+    // Umrisse mit eingeschalteter Gesamtlänge: Seitenmaße in Metern und die Summe daneben
+    for (const el of this.elemente) {
+      if (!el.summe || !istUmriss(el)) continue;
+      const u = umrissSumme(el, this.elemente);
+      const gr = 50, aus = new Set(el.seitenAus || []);
+      ctx.save();
+      ctx.font = `${gr}px sans-serif`;
+      for (const [i, wert] of Object.entries(u.werte)) {
+        if (el.seitenHand?.[i]) continue; // die geschriebene Zahl steht noch da
+        ctx.fillStyle = aus.has(+i) ? '#8a8f98' : el.farbe;
+        zahlAmSchenkel(el, i, aus.has(+i) ? `(${meterText(wert)})` : meterText(wert), gr, true);
+      }
+      const r = rahmenVon(el, this);
+      ctx.font = `bold ${gr + 6}px sans-serif`;
+      ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+      const text = u.anzahl ? `Summe = ${meterText(u.summe)} m (${u.anzahl} von ${u.gesamt} Seiten)` : `Summe = ? (0 von ${u.gesamt} Seiten)`;
+      const tw = ctx.measureText(text).width;
+      const [zx, zy] = Array.isArray(el.zOff) ? [r.minX + el.zOff[0], r.minY + el.zOff[1]] : this._zPlatz(el, r, tw, gr + 6);
+      ctx.fillStyle = u.anzahl < u.gesamt ? '#8a8f98' : el.farbe;
+      ctx.fillText(text, zx, zy);
+      const lab = { minX: zx - 10, maxX: zx + 10 + tw, minY: zy - 10, maxY: zy + gr + 16, el, zx, zy };
+      this._sLabels.push(lab);
+      ctx.restore();
+    }
     // Positionsnummern wie in der Kantliste, sobald es mehr als ein bemaßtes Teil gibt
     const liste = kantliste(this.elemente);
     const pos = new Map(liste.length > 1 ? liste.map(k => [k.el, k.pos]) : []);
@@ -1146,18 +1325,9 @@ export class Editor {
       // eingetippte Maße (nicht die handschriftlichen, die stehen schon da)
       for (const [i, wert] of Object.entries(el.masse || {})) {
         if (el.masseHand?.[i]) continue;
-        const st = schenkelStrecke(el, +i);
-        const a = st.a, b = st.b;
-        if (!a || !b) continue;
-        const w = Math.atan2(b[1] - a[1], b[0] - a[0]);
-        let tw = w; if (tw > Math.PI / 2 || tw <= -Math.PI / 2) tw += Math.PI;
-        ctx.save();
-        ctx.translate(st.m[0], st.m[1]);
-        ctx.rotate(tw);
-        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-        ctx.fillText(zahlText(wert), 0, -(el.breite / 2 + 8));
-        ctx.restore();
+        zahlAmSchenkel(el, i, zahlText(wert), gr, false);
       }
+      ctx.textAlign = 'left';
       const r = rahmenVon(el, this);
       ctx.font = `bold ${gr + 6}px sans-serif`;
       ctx.textBaseline = 'top';
@@ -1170,7 +1340,7 @@ export class Editor {
       const [zx, zy] = Array.isArray(el.zOff) ? [r.minX + el.zOff[0], r.minY + el.zOff[1]] : this._zPlatz(el, r, tw, gr + 6);
       if (z.fehlend) ctx.fillStyle = '#8a8f98';
       ctx.fillText(text, zx, zy);
-      (this._zLabels ||= []).push({ minX: zx - 10, maxX: zx + 10 + zw, minY: zy - 10, maxY: zy + gr + 16, el, zx, zy });
+      this._zLabels.push({ minX: zx - 10, maxX: zx + 10 + zw, minY: zy - 10, maxY: zy + gr + 16, el, zx, zy });
       if (lText) {
         ctx.fillStyle = el.farbe;
         ctx.fillText(lText, zx + zw + abstand, zy);
@@ -1676,6 +1846,25 @@ export class Editor {
         ctx.fillStyle = '#1565c0';
         ctx.fillText(t, x, y);
         this._handLabels.push({ minX: x - pad, maxX: x + w + pad, minY: y - gr - pad, maxY: y + pad, el, i: +i });
+      }
+    }
+    // geschriebene Seitenmaße eines Umrisses (Meter): Kontrollwert bleibt stehen
+    for (const el of this.elemente) {
+      if (!el.summe || !istUmriss(el)) continue;
+      for (const [i, quelle] of Object.entries(el.seitenHand || {})) {
+        if (!Array.isArray(quelle) || el.seiten?.[i] == null) continue;
+        const st = quelle.map(id => striche.get(id)).filter(Boolean);
+        if (st.length !== quelle.length) continue;
+        let maxX = -Infinity, minY = Infinity;
+        for (const s of st) for (const q of s.punkte) { maxX = Math.max(maxX, q[0]); minY = Math.min(minY, q[1]); }
+        const t = meterText(el.seiten[i]) + ' m';
+        const w = ctx.measureText(t).width, pad = 4 / this.view.s;
+        const x = maxX + 6 / this.view.s, y = minY;
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.fillRect(x - pad, y - gr - pad, w + 2 * pad, gr + 2 * pad);
+        ctx.fillStyle = '#1565c0';
+        ctx.fillText(t, x, y);
+        this._handLabels.push({ minX: x - pad, maxX: x + w + pad, minY: y - gr - pad, maxY: y + pad, el, i: +i, seite: true });
       }
     }
     ctx.restore();

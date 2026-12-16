@@ -54,6 +54,8 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
   await p.goto(basis);
   await p.waitForFunction(() => window.aufmassApp);
   await p.waitForTimeout(600);
+  // Die bisherigen Tests prüfen die stehenbleibende Handschrift; das Ersetzen hat eigene Tests
+  await p.evaluate(() => window.aufmassApp.druckschriftSetzen(false));
 
   const ed = (fn, arg) => p.evaluate(fn, arg);
   const leeren = async () => { await ed(() => { const e = window.aufmassApp.editor; e.leeren(); e.einpassen(); }); await p.keyboard.press('Escape'); };
@@ -684,6 +686,131 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       return { typ: el.typ, n: q.length, ohne: el.ohneMass, y: [q[0][1], q[2][1], q[4][1]].map(v => Math.round(v - q[0][1])) };
     });
     gleich(r, { typ: 'linienzug', n: 6, ohne: [1, 3], y: [0, 36, 18] }, 'doppelter Umschlag');
+  });
+
+  await test('Druckschrift: erkannte Zahl ersetzt die Handschrift, Zurück bringt sie wieder, Knopf wandelt den Bestand', async () => {
+    await leeren();
+    await ed(() => { window.aufmassApp.druckschriftSetzen(true); window.aufmassApp.druckWartenSetzen(600); });
+    await ed(() => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 900], [1200, 900]], farbe: '#111111', breite: 8 }]));
+    await p.keyboard.press('Escape'); await p.click('[data-wz=stift]');
+    const el = await ed(() => window.aufmassApp.editor.elemente[0].punkte);
+    const h = 110, mx = (el[1][0] + el[2][0]) / 2, my = el[1][1];
+    const stand = () => ed(() => { const e = window.aufmassApp.editor, t = e.elemente.find(x => x.typ === 'linienzug'); return { masse: t.masse || {}, hand: Object.keys(t.masseHand || {}).length, striche: e.elemente.filter(x => x.typ === 'strich').length, laenge: t.laenge || null, druck: (e._mLabels || []).length }; });
+    await schreibe('15', mx - h * 0.8, my + 50, h);
+    await p.waitForTimeout(900);
+    let z = await stand();
+    wahr(z.hand === 1 && z.striche === 2, 'Handschrift bleibt zuerst stehen');
+    await p.waitForTimeout(1200);
+    z = await stand();
+    gleich([z.masse[1], z.hand, z.striche, z.druck], [15, 0, 0, 1], 'Zahl in Druckschrift, Striche weg');
+    // Zurück bringt die Handschrift wieder, der Knopf für den Bestand wandelt sie erneut um
+    await p.click('#btnZurueck'); await p.waitForTimeout(200);
+    z = await stand();
+    gleich([z.masse[1], z.hand, z.striche], [15, 1, 2], 'Zurück: Handschrift wieder da');
+    wahr(await p.isVisible('#btnDruckAlle'), 'Knopf "Maße in Druck" fehlt');
+    await p.click('#btnDruckAlle'); await p.waitForTimeout(200);
+    z = await stand();
+    gleich([z.masse[1], z.hand, z.striche], [15, 0, 0], 'Bestand umgewandelt');
+    wahr(!(await p.isVisible('#btnDruckAlle')), 'Knopf bleibt sichtbar');
+    // Unerkanntes bleibt stehen: eine Wellenlinie allein ist kein Maß
+    const welle = (x, y, b, a) => Array.from({ length: 25 }, (_, i) => [x + b * i / 24, y - a * Math.sin(i / 24 * 4 * Math.PI)]);
+    await strich(welle(1700, 300, 90, 16), 1);
+    await p.waitForTimeout(1600);
+    gleich((await stand()).striche, 1, 'Unerkanntes bleibt');
+    await p.click('#btnZurueck');
+    // Länge mit Wellenlinie: Zahl und Zeichen verschwinden, L bleibt
+    const x0 = el[2][0] + 150, y0 = el[0][1] + 300;
+    await schreibe('15', x0, y0, h);
+    await strich(welle(x0 + h * 1.75, y0 + h * 0.8, h * 0.8, h * 0.14), 1);
+    await p.waitForTimeout(2000);
+    z = await stand();
+    gleich([z.laenge, z.striche, z.masse[1]], [15, 0, 15], 'Länge übernommen, Handschrift weg');
+    // Zeichen erst, nachdem die Zahl schon gedruckt ist
+    await schreibe('3', x0, y0 + 300, h);
+    await p.waitForTimeout(2000);
+    z = await stand();
+    wahr(z.striche === 0 && Object.values(z.masse).includes(3), '3 steht gedruckt am Schenkel');
+    await strich(welle(x0 + h * 0.9, y0 + 300 + h * 0.8, h * 0.8, h * 0.14), 1);
+    await p.waitForTimeout(2000);
+    z = await stand();
+    gleich([z.laenge, z.striche, Object.values(z.masse).includes(3)], [3, 0, false], 'Nachgesetztes Meter-Zeichen');
+    // gedruckte Zahl antippen öffnet das Maßfenster
+    await ed(() => { const e = window.aufmassApp.editor; e.schenkelMassSetzen(e.elemente[0], 1, 15); });
+    const l = await ed(() => { const q = window.aufmassApp.editor._mLabels[0]; return [(q.minX + q.maxX) / 2, (q.minY + q.maxY) / 2]; });
+    wahr(await ed((l) => !!window.aufmassApp.editor._massZahlBei(l), l), 'gedruckte Zahl nicht antippbar');
+    // Schalter aus: Handschrift bleibt
+    await p.click('#btnDruck');
+    await schreibe('2', el[0][0] - 220, 400, h);
+    await p.waitForTimeout(1800);
+    z = await stand();
+    gleich([z.masse[0], z.hand, z.striche], [2, 1, 1], 'Schalter aus: Handschrift bleibt');
+    await ed(() => { window.aufmassApp.druckschriftSetzen(false); window.aufmassApp.druckWartenSetzen(1000); });
+  });
+
+  await test('Gesamtlänge: nur mit Schalter, Seiten in Metern, cm wird umgerechnet, Summe als Länge an ein Kantteil', async () => {
+    await leeren();
+    const r0 = await ed(async () => {
+      const m = await import('./js/zuschnitt.js');
+      const e = window.aufmassApp.editor;
+      e.einfuegen([{ typ: 'linienzug', punkte: [[300, 500], [1100, 500], [1100, 1000], [300, 1000], [300, 500]], farbe: '#111111', breite: 8 }]);
+      const u = e.elemente[e.elemente.length - 1];
+      e.elemente.push({ typ: 'linienzug', punkte: [[1900, 500], [1900, 900], [2400, 900]], farbe: '#111111', breite: 8 });
+      e.auswahl = [u]; e._auswahlMelden(); e.zeichnen();
+      return { p: u.punkte, vorher: e.auswahlSumme(), labels: e._sLabels.length,
+        meter: [m.meterAus('12,5'), m.meterAus('250 cm'), m.meterAus('250'), m.meterAus('99'), m.meterAus('3 m'), m.meterAus('x')] };
+    });
+    gleich(r0.vorher, false, 'ab Werk aus'); gleich(r0.labels, 0, 'ohne Schalter keine Summe');
+    gleich(r0.meter, [{ wert: 12.5, frage: false }, { wert: 2.5, frage: false }, { wert: 250, frage: true }, { wert: 99, frage: false }, { wert: 3, frage: false }, null], 'Meter-Eingabe');
+    const u = r0.p;
+    wahr(await p.isVisible('#auswahlSumme'), 'Schalter Gesamtlänge fehlt');
+    await p.click('#auswahlSumme');
+    const um = () => ed(() => { const e = window.aufmassApp.editor, x = e.elemente.find(q => q.punkte.length === 5); return { ...e.umrissSumme(x), an: !!x.summe, seiten: x.seiten || {}, aus: x.seitenAus || [], labels: e._sLabels.length }; });
+    let z = await um();
+    gleich([z.an, z.labels, z.gesamt], [true, 1, 4], 'Schalter ein');
+    await p.keyboard.press('Escape'); await p.click('[data-wz=stift]');
+    // Seite antippen: Fenster in Metern
+    const tipp = async (i) => { await p.mouse.click(...await S((u[i][0] + u[i + 1][0]) / 2, (u[i][1] + u[i + 1][1]) / 2)); await p.waitForSelector('#dlgMass[open]'); };
+    await tipp(0);
+    gleich(await p.textContent('#massTitel'), 'Länge dieser Seite (m)', 'Fenstertitel');
+    await p.fill('#massEingabe', '4,5'); await p.click('#massOk');
+    await tipp(1);
+    await p.fill('#massEingabe', '250 cm'); await p.click('#massOk');
+    z = await um();
+    gleich([z.seiten[0], z.seiten[1], z.summe, z.anzahl], [4.5, 2.5, 7, 2], 'getippt, cm umgerechnet');
+    // ganze Zahl ab 100: Rückfrage
+    await tipp(3);
+    await p.fill('#massEingabe', '300'); await p.click('#massOk');
+    await p.waitForSelector('#dlgFrage[open]');
+    await p.click('#frageJa'); await p.waitForTimeout(150);
+    z = await um();
+    gleich([z.seiten[3], z.summe], [3, 10], 'Rückfrage Zentimeter');
+    // Zahl danebenschreiben: Meter an der nächsten Seite, Kantteil bleibt ohne Maß
+    await ed(() => { window.aufmassApp.druckschriftSetzen(true); window.aufmassApp.druckWartenSetzen(500); });
+    await schreibe('5', (u[2][0] + u[3][0]) / 2 - 44, u[2][1] + 50, 110);
+    await p.waitForTimeout(2000);
+    z = await um();
+    gleich([z.seiten[2], z.summe, z.anzahl], [5, 15, 4], 'geschriebene Seite');
+    gleich(await ed(() => { const e = window.aufmassApp.editor; return [e.elemente.filter(x => x.typ === 'strich').length, Object.keys(e.elemente.find(q => q.punkte.length === 3).masse || {}).length]; }), [0, 0], 'Handschrift ersetzt, Kantteil unberührt');
+    await ed(() => { window.aufmassApp.druckschriftSetzen(false); window.aufmassApp.druckWartenSetzen(1000); });
+    // Seite ausnehmen
+    await tipp(1);
+    await p.check('#massAus'); await p.click('#massOk');
+    z = await um();
+    gleich([z.summe, z.anzahl, z.gesamt, z.aus], [12.5, 3, 3, [1]], 'Seite zählt nicht mit');
+    // Summe antippen: als Länge an das Kantteil
+    const s = await ed(() => { const q = window.aufmassApp.editor._sLabels[0]; return [(q.minX + q.maxX) / 2, (q.minY + q.maxY) / 2]; });
+    await p.mouse.click(...await S(...s));
+    await p.waitForSelector('#dlgSumme[open]');
+    gleich(await p.locator('#summeListe button').count(), 1, 'ein Kantteil zur Wahl');
+    await p.click('#summeListe button');
+    gleich(await ed(() => window.aufmassApp.editor.elemente.find(q => q.punkte.length === 3).laenge), 12.5, 'Summe als Länge');
+    // im PDF steht die Summe, nach dem Ausschalten nicht mehr; die Maße bleiben
+    const text = () => ed(() => { const e = window.aufmassApp.editor, t = []; const c = new Proxy({}, { get: (_, k) => k === 'fillText' ? (x) => t.push(String(x)) : k === 'measureText' ? () => ({ width: 100 }) : () => {} , set: () => true }); e._zuschnittZeichnen(c); e.zeichnen(); return t.join('|'); });
+    wahr(/Summe = 12,50 m \(3 von 3 Seiten\)/.test(await text()), 'Summe wird nicht gezeichnet');
+    await ed(() => { const e = window.aufmassApp.editor; e.auswahl = [e.elemente.find(q => q.punkte.length === 5)]; e.auswahlSummeSetzen(false); e.auswahl = []; e._auswahlMelden(); });
+    z = await um();
+    gleich([z.an, z.labels, z.seiten[0]], [false, 0, 4.5], 'Schalter aus: Summe weg, Maße bleiben');
+    wahr(!/Summe/.test(await text()), 'Summe steht trotz Schalter aus');
   });
 
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
