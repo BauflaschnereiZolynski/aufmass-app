@@ -278,3 +278,11 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .kacheln.klein .symbol { width: 28px; height: 28px; border-radius: 8px; }
 .kacheln.klein button .symbol svg { width: 17px; height: 17px; }
 .kacheln.klein .marke { display: none; }
+
+/* v25: Status Offen/Erledigt für Mappen der Fertigung (Stefan 16.12.2026) */
+.fstatus { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 999px; font-size: 14px; font-weight: 700; align-self: center; }
+.fstatus.offen { background: #FCEFD8; color: #8A5A00; }
+.fstatus.erledigt { background: #DFF1E3; color: #1F6B36; }
+.fstatus.klein { min-height: 20px; padding: 0 8px; font-size: 11px; align-self: flex-start; }
+.knopf.fertig { background: #1F6B36; border-color: #1F6B36; color: #fff; }
+body[data-liste="schmal"] .fstatus.klein { font-size: 10px; padding: 0 6px; }
