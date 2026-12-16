@@ -290,3 +290,14 @@ body[data-liste="schmal"] .fstatus.klein { font-size: 10px; padding: 0 6px; }
 /* v26: Baustelle in einen anderen Bereich schieben (Büro) */
 .bereichwahl { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 6px; }
 .bereichwahl .knopf { justify-content: flex-start; min-height: 46px; }
+
+/* v27: Betrachter mit schmaler Kopfzeile über dem Blatt (nicht mehr darüber gelegt), PDF-Seiten untereinander zum Scrollen */
+dialog.bildschau[open] { display: flex; flex-direction: column; }
+.bildkopf { position: static; flex: none; gap: 10px; padding: 2px 6px 2px 12px; background: #111; font-size: 13px; }
+.bildkopf button { min-width: 40px; min-height: 40px; border-radius: 20px; font-size: 20px; }
+.bildkopf a[hidden] { display: none; }
+.bildfeld { position: relative; inset: auto; flex: 1; min-height: 0; }
+.bildfeld[hidden], .pdffeld[hidden] { display: none; }
+.pdffeld { flex: 1; min-height: 0; overflow: auto; background: #3a3d44; touch-action: pan-x pan-y; overscroll-behavior: contain; }
+.pdfseite { margin: 8px auto; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .5); }
+.pdfseite canvas { display: block; width: 100%; height: 100%; }

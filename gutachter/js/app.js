@@ -1142,9 +1142,10 @@ $('verschOk').onclick = async () => {
 const schau = { liste: [], i: 0, s: 1, x: 0, y: 0, finger: new Map(), start: null, pdf: null };
 const schauSetzen = () => { $('bildBild').style.transform = `translate(${schau.x}px, ${schau.y}px) scale(${schau.s})`; };
 
-// PDF im Betrachter: pdf.js (Mozilla, liegt in lib/) zeichnet die Seite, das Ergebnis steht als Bild im Betrachter.
+// PDF im Betrachter: pdf.js (Mozilla, liegt in lib/) zeichnet die Seiten. Alle Seiten stehen untereinander
+// in einem eigenen Feld und lassen sich mit dem Finger durchscrollen; zwei Finger zoomen (v27).
 // Beim Hineinzoomen wird feiner nachgezeichnet, damit Linien scharf bleiben.
-const PDF_MAX_PUNKTE = 16e6; // Obergrenze der Zeichenfläche (Speicher des Tablets)
+const PDF_MAX_PUNKTE = 16e6; // Obergrenze der Zeichenfläche je Seite (Speicher des Tablets)
 let pdfLeser = null;
 async function pdfLaden() {
   if (!pdfLeser) {
@@ -1156,46 +1157,128 @@ async function pdfLaden() {
 function pdfSchliessen() {
   const p = schau.pdf;
   schau.pdf = null;
+  $('pdfFeld').hidden = true;
+  $('pdfFeld').replaceChildren();
+  $('bildFeld').hidden = false;
   if (!p) return;
-  if (p.bild) URL.revokeObjectURL(p.bild);
+  p.waechter?.disconnect();
   try { p.doc?.destroy(); } catch { /* schon zu */ }
 }
-/** Aktuelle Seite so zeichnen, dass sie bei Zoom "zoom" noch scharf ist */
-async function pdfZeichnen(zoom = 1) {
+/** Größe der Seiten beim aktuellen Zoom setzen (schnell, ohne neu zu zeichnen) */
+function pdfMasse() {
+  const p = schau.pdf;
+  for (const b of p?.blaetter || []) {
+    b.feld.style.width = `${Math.round(b.w * p.passt * p.zoom)}px`;
+    b.feld.style.height = `${Math.round(b.h * p.passt * p.zoom)}px`;
+  }
+}
+/** Eine Seite so zeichnen, dass sie beim aktuellen Zoom scharf ist */
+async function pdfSeiteZeichnen(b) {
   const p = schau.pdf;
   if (!p?.doc) return;
-  const seite = await p.doc.getPage(p.seite);
-  const roh = seite.getViewport({ scale: 1 });
-  const feld = $('bildFeld').getBoundingClientRect();
-  const passt = Math.min(feld.width / roh.width, feld.height / roh.height) || 1;
-  let scale = passt * zoom * (window.devicePixelRatio || 1);
-  scale = Math.min(scale, Math.sqrt(PDF_MAX_PUNKTE / (roh.width * roh.height)));
-  if (p.scale && p.gezeichnet === p.seite && scale <= p.scale * 1.15) return; // schon fein genug
-  const lauf = (p.lauf = (p.lauf || 0) + 1);
+  let scale = p.passt * p.zoom * (window.devicePixelRatio || 1);
+  scale = Math.min(scale, Math.sqrt(PDF_MAX_PUNKTE / (b.w * b.h)));
+  if (b.scale && scale <= b.scale * 1.15) return; // schon fein genug
+  const lauf = (b.lauf = (b.lauf || 0) + 1);
+  const seite = await p.doc.getPage(b.nr);
   const vp = seite.getViewport({ scale });
   const c = document.createElement('canvas');
   c.width = Math.round(vp.width); c.height = Math.round(vp.height);
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
   await seite.render({ canvasContext: ctx, viewport: vp }).promise;
-  const blob = await new Promise(ok => c.toBlob(ok, 'image/png'));
-  if (schau.pdf !== p || p.lauf !== lauf || !blob) return; // inzwischen weitergeblättert
-  const alt = p.bild;
-  p.bild = URL.createObjectURL(blob);
-  p.scale = scale; p.gezeichnet = p.seite;
-  $('bildBild').src = p.bild;
-  if (alt) setTimeout(() => URL.revokeObjectURL(alt), 1000);
+  if (schau.pdf !== p || b.lauf !== lauf || !b.nah) return; // inzwischen geschlossen oder weit weggescrollt
+  b.scale = scale;
+  b.feld.replaceChildren(c);
+}
+/** Alle Seiten als leere Blätter untereinander anlegen; gezeichnet wird, was in der Nähe des Bildschirms liegt */
+async function pdfAufbauen() {
+  const p = schau.pdf, feld = $('pdfFeld');
+  const blaetter = [];
+  for (let nr = 1; nr <= p.seiten; nr++) {
+    const v = (await p.doc.getPage(nr)).getViewport({ scale: 1 });
+    blaetter.push({ nr, w: v.width, h: v.height, feld: el('div', { class: 'pdfseite' }) });
+  }
+  if (schau.pdf !== p) return;
+  $('bildFeld').hidden = true;
+  feld.hidden = false;
+  const r = feld.getBoundingClientRect();
+  p.blaetter = blaetter;
+  p.passt = Math.min((r.width - 16) / blaetter[0].w, (r.height - 16) / blaetter[0].h) || 1; // erste Seite ganz sichtbar
+  p.zoom = 1;
+  feld.replaceChildren(...blaetter.map(b => b.feld));
+  pdfMasse();
+  feld.scrollTop = 0; feld.scrollLeft = 0;
+  p.waechter = new IntersectionObserver((liste) => {
+    for (const e of liste) {
+      const b = blaetter.find(x => x.feld === e.target);
+      if (!b) continue;
+      b.nah = e.isIntersecting;
+      if (b.nah) pdfSeiteZeichnen(b).catch(() => {});
+      else { b.scale = 0; b.feld.replaceChildren(); } // Speicher frei, wenn die Seite weit weg ist
+    }
+  }, { root: feld, rootMargin: '100% 0px' });
+  blaetter.forEach(b => p.waechter.observe(b.feld));
 }
 let pdfNachUhr = 0;
-const pdfNachzeichnen = () => { // nach dem Zoomen, kurz verzögert
+/** Zoom setzen; der Punkt (cx, cy) im Feld bleibt unter dem Finger */
+function pdfZoom(z, cx, cy) {
+  const p = schau.pdf, feld = $('pdfFeld');
+  if (!p?.blaetter) return;
+  z = Math.min(6, Math.max(1, z));
+  const f = z / p.zoom;
+  if (f === 1) return;
+  const x = feld.scrollLeft + cx, y = feld.scrollTop + cy;
+  p.zoom = z;
+  pdfMasse();
+  feld.scrollLeft = x * f - cx; feld.scrollTop = y * f - cy;
   clearTimeout(pdfNachUhr);
-  if (schau.pdf?.doc) pdfNachUhr = setTimeout(() => pdfZeichnen(schau.s).catch(() => {}), 350);
-};
+  pdfNachUhr = setTimeout(() => { if (schau.pdf === p) p.blaetter.filter(b => b.nah).forEach(b => pdfSeiteZeichnen(b).catch(() => {})); }, 350);
+}
+const pdfNachzeichnen = () => {}; // Bilder brauchen kein Nachzeichnen; PDFs zeichnet pdfZoom nach
+{
+  const feld = $('pdfFeld');
+  const lage = (t) => { const r = feld.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; };
+  let griff = null, letzterTipp = 0, tipp = null;
+  feld.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      const [a, b] = [lage(e.touches[0]), lage(e.touches[1])];
+      griff = { weite: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: schau.pdf?.zoom || 1 };
+      tipp = null;
+    } else if (e.touches.length === 1) tipp = { ...lage(e.touches[0]), zeit: Date.now() };
+  }, { passive: true });
+  feld.addEventListener('touchmove', (e) => {
+    if (e.touches.length !== 2 || !griff) { if (tipp && e.touches.length === 1) { const l = lage(e.touches[0]); if (Math.hypot(l.x - tipp.x, l.y - tipp.y) > 10) tipp = null; } return; }
+    e.preventDefault(); // zwei Finger zoomen, ein Finger scrollt von selbst
+    const [a, b] = [lage(e.touches[0]), lage(e.touches[1])];
+    pdfZoom(griff.zoom * Math.hypot(a.x - b.x, a.y - b.y) / griff.weite, (a.x + b.x) / 2, (a.y + b.y) / 2);
+  }, { passive: false });
+  feld.addEventListener('touchend', (e) => {
+    if (e.touches.length < 2) griff = null;
+    if (!tipp || e.touches.length || Date.now() - tipp.zeit > 300) { tipp = null; return; }
+    if (Date.now() - letzterTipp < 350) { pdfZoom((schau.pdf?.zoom || 1) > 1 ? 1 : 2.5, tipp.x, tipp.y); letzterTipp = 0; } // Doppeltipp: groß und zurück
+    else letzterTipp = Date.now();
+    tipp = null;
+  });
+  feld.addEventListener('wheel', (e) => { // am PC: Strg + Mausrad zoomt, Mausrad allein scrollt
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const l = lage(e);
+    pdfZoom((schau.pdf?.zoom || 1) * (e.deltaY < 0 ? 1.2 : 1 / 1.2), l.x, l.y);
+  }, { passive: false });
+  feld.addEventListener('scroll', () => { // Seitenzahl in der Kopfzeile mitführen
+    const p = schau.pdf;
+    if (!p?.blaetter) return;
+    const mitte = feld.scrollTop + feld.clientHeight / 2;
+    const b = p.blaetter.find(x => x.feld.offsetTop + x.feld.offsetHeight > mitte) || p.blaetter[p.blaetter.length - 1];
+    if (b.nr !== p.seite) { p.seite = b.nr; schauTitel(); }
+  }, { passive: true });
+}
 const schauTitel = () => {
   const d = schau.liste[schau.i], p = schau.pdf;
   $('bildName').textContent = `${d.name} (${schau.i + 1} von ${schau.liste.length})${p?.seiten > 1 ? `, Seite ${p.seite} von ${p.seiten}` : ''}`;
-  $('bildVor').hidden = schau.i === 0 && !(p && p.seite > 1);
-  $('bildNach').hidden = schau.i === schau.liste.length - 1 && !(p && p.seite < p.seiten);
+  $('bildVor').hidden = schau.i === 0; // Pfeile wechseln die Datei; durch die Seiten eines PDFs wird gescrollt
+  $('bildNach').hidden = schau.i === schau.liste.length - 1;
 };
 
 async function schauLaden() {
@@ -1207,7 +1290,7 @@ async function schauLaden() {
   const pdf = istPdf(d);
   $('bildOriginal').href = d.url;
   $('bildOriginal').textContent = pdf ? 'PDF öffnen' : 'Original';
-  $('bildWeiter').hidden = !istZeichnung(d); // Zeichnung der Aufmaß-App: direkt weiterzeichnen
+  $('bildOriginal').hidden = pdf; // v27: im PDF keine Knöpfe im Kopf; "PDF öffnen" nur, wenn es sich hier nicht zeichnen lässt
   schauTitel();
   $('bildBild').src = d.bild || ''; // sofort die Miniatur (bildschirmfüllend), dann das Original in voller Qualität
   const zeigen = (adresse) => new Promise((gut, schlecht) => {
@@ -1225,9 +1308,9 @@ async function schauLaden() {
       if (schau.pdf !== p || !$('dlgBild').open) { doc.destroy(); return; }
       p.doc = doc; p.seiten = doc.numPages;
       schauTitel();
-      await pdfZeichnen(1);
+      await pdfAufbauen();
     } catch { // PDF lässt sich nicht zeichnen (z. B. kein Netz): Vorschaubild von SharePoint
-      if (schau.pdf === p) { try { await zeigen(await sp.bildGross(d.id)); } catch { /* Miniatur bleibt stehen */ } melden('Das PDF lässt sich hier nicht darstellen. Über "PDF öffnen" geht es in SharePoint auf.', 6000); }
+      if (schau.pdf === p) { $('pdfFeld').hidden = true; $('bildFeld').hidden = false; $('bildOriginal').hidden = false; try { await zeigen(await sp.bildGross(d.id)); } catch { /* Miniatur bleibt stehen */ } melden('Das PDF lässt sich hier nicht darstellen. Über "PDF öffnen" geht es in SharePoint auf.', 6000); }
     }
     return;
   }
@@ -1245,22 +1328,12 @@ function bildZeigen(d) {
 }
 $('dlgBild').addEventListener('close', pdfSchliessen);
 const blaettern = (schritt) => {
-  const p = schau.pdf;
-  if (p?.doc && p.seite + schritt >= 1 && p.seite + schritt <= p.seiten) { // erst durch die Seiten des PDFs
-    p.seite += schritt;
-    Object.assign(schau, { s: 1, x: 0, y: 0 });
-    schauSetzen(); schauTitel();
-    p.scale = 0;
-    pdfZeichnen(1).catch(() => {});
-    return;
-  }
   const neu = schau.i + schritt;
   if (neu < 0 || neu >= schau.liste.length) return;
   schau.i = neu;
   schauLaden();
 };
 $('bildZu').onclick = () => $('dlgBild').close();
-$('bildWeiter').onclick = () => { const d = schau.liste[schau.i]; if (d) aufmassOeffnen(d.name.replace(/\.pdf$/i, '')); };
 $('bildVor').onclick = () => blaettern(-1);
 $('bildNach').onclick = () => blaettern(1);
 $('dlgBild').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') blaettern(-1); if (e.key === 'ArrowRight') blaettern(1); });
