@@ -126,3 +126,30 @@ export function zuegeVerbinden(zuege, tol = 20) {
   }
   return liste.map(z => ({ ...z, punkte: z.punkte.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]) }));
 }
+
+// ---------- Biegewinkel für die Anzeige (wie an der Variobend) ----------
+// Biegewinkel = wie weit das Blech aus der Geraden gebogen wird: 0 = gerade, 90 = rechter Winkel, 180 = Umschlag.
+// Angezeigt wird er in ganzen Grad, aufgerundet (Stefan 16.12.2026). Rechte Winkel, Umschläge und
+// gerundete Ecken bekommen keine Zahl, sie sind in der Zeichnung klar.
+export function biegewinkelText(grad) { return `${Math.ceil(grad - 0.05)}°`; }
+
+/**
+ * @param punkte Ecken des Linienzugs
+ * @param ohne Indizes der Ecken ohne Winkel (Rundungen, Umschlag-Verbinder)
+ * @returns {Array<{p:number[], grad:number, u:number[], v:number[]}>} u, v: Einheitsvektoren von der Ecke zu den Nachbarn
+ */
+export function biegungen(punkte, ohne = []) {
+  const aus = new Set(ohne), liste = [];
+  for (let i = 1; i < punkte.length - 1; i++) {
+    if (aus.has(i)) continue;
+    const p = punkte[i], a = punkte[i - 1], b = punkte[i + 1];
+    const ul = Math.hypot(a[0] - p[0], a[1] - p[1]), vl = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    if (ul < 1e-6 || vl < 1e-6) continue;
+    const u = [(a[0] - p[0]) / ul, (a[1] - p[1]) / ul], v = [(b[0] - p[0]) / vl, (b[1] - p[1]) / vl];
+    const innen = Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1]))) * GRAD;
+    const grad = 180 - innen;
+    if (grad < 1 || grad > 175 || Math.abs(grad - 90) < 1) continue;
+    liste.push({ p, grad, u, v });
+  }
+  return liste;
+}

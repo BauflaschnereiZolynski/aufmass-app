@@ -1,6 +1,6 @@
 // Aufmaß-App: verbindet Zeichenfläche, Bedienleiste und SharePoint.
 
-import { Editor, STAERKEN } from './editor.js';
+import { Editor, STAERKEN, INFO_KNOPF } from './editor.js';
 import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor } from './details.js';
 import { zahlAus, schenkelStrecke, meterAus, meterText } from './zuschnitt.js';
 import * as hs from './handschrift.js';
@@ -24,6 +24,7 @@ const editor = new Editor($('blatt'), {
   onZustand: knoepfeAktualisieren,
   onAuswahl: auswahlLeisteZeigen,
   onKopfAntippen: kopfDialog,
+  onInfoAntippen: infoDialog,
   onMassAnfrage: massDialog,
   onStrichFertig: handStrich,
   onSummeAntippen: summeDialog,
@@ -505,8 +506,13 @@ function kantlisteZeigen() {
     const z = t.insertRow();
     z.insertCell().textContent = k.pos;
     const bild = z.insertCell(); bild.className = 'skizze'; bild.append(editor.skizzeBild(k.el));
-    z.insertCell().append(feld(k.name, 'Kantteil', false, (v) => editor.bauteilAngabeSetzen(k.el, { name: v.slice(0, 60) })));
-    z.insertCell().textContent = k.schenkel.map(w => (w == null ? '?' : String(w).replace('.', ','))).join(' / ');
+    const nameZelle = z.insertCell();
+    nameZelle.append(feld(k.name, 'Kantteil', false, (v) => editor.bauteilAngabeSetzen(k.el, { name: v.slice(0, 60) })));
+    if (k.el.konisch) { const st = document.createElement('div'); st.className = 'stempelKonisch'; st.textContent = 'KONISCH'; nameZelle.append(st); }
+    const sz = z.insertCell();
+    sz.textContent = k.schenkel.map(w => (w == null ? '?' : String(w).replace('.', ','))).join(' / ');
+    const wl = editor.biegewinkelListe(k.el);
+    if (wl.length) { const d = document.createElement('div'); d.className = 'winkelZeile'; d.textContent = 'Winkel ' + wl.join(' / '); sz.append(d); }
     const zz = z.insertCell(); zz.className = 'z'; zz.textContent = k.z == null ? `? (${k.fehlend} fehlt)` : String(k.z).replace('.', ',');
     z.insertCell().append(feld(String(k.stueck), '1', true, (v) => {
       if (!v) return editor.bauteilAngabeSetzen(k.el, { stueck: null });
@@ -706,6 +712,7 @@ function erstellerName() {
 function kopfAutomatisch({ neu = false, ordnerNeu = false } = {}) {
   const k = { ...editor.kopf };
   if (neu || !k.datum) k.datum = datumDE();
+  if (neu) k.infos = '';
   if (!k.ersteller || neu) k.ersteller = erstellerName() || k.ersteller || '';
   if (ordner && (ordnerNeu || neu || (!k.kunde && !k.baustelle))) Object.assign(k, kopfAusOrdnername(ordnerTitel()));
   if (!ordner && neu) Object.assign(k, { kunde: '', baustelle: '', projektNr: '' });
@@ -754,6 +761,19 @@ $('kopfOk').onclick = () => {
   $('dlgKopf').close();
 };
 
+// i-Knopf: Infos zur Zeichnung (nicht in der Zeichnung, im PDF als Notiz)
+function infoDialog() {
+  $('infoEingabe').value = editor.kopf.infos || '';
+  $('dlgInfo').showModal();
+  setTimeout(() => $('infoEingabe').focus(), 50);
+}
+$('infoAbbrechen').onclick = () => $('dlgInfo').close();
+$('infoOk').onclick = () => {
+  editor.kopfSetzen({ infos: $('infoEingabe').value.replace(/\s+$/, '').slice(0, 2000) });
+  $('dlgInfo').close();
+  entwurfMerken();
+};
+
 // Knöpfe über der Markierung
 function auswahlLeisteZeigen(r) {
   const l = $('auswahlLeiste');
@@ -761,6 +781,8 @@ function auswahlLeisteZeigen(r) {
   // Schalter Kantteil / Skizze und Schenkel-Tabelle nur, wenn die Markierung dazu passt
   $('auswahlArt').hidden = r.kantteil == null;
   $('auswahlArt').textContent = r.kantteil ? 'Als Skizze' : 'Als Kantteil';
+  $('auswahlKonisch').hidden = r.konisch == null;
+  $('auswahlKonisch').textContent = r.konisch ? 'Konisch aus' : 'Konisch ein';
   $('auswahlWinkel').hidden = !r.tabelle;
   $('auswahlSumme').hidden = r.summe == null;
   $('auswahlSumme').textContent = r.summe ? 'Gesamtlänge aus' : 'Gesamtlänge ein';
@@ -782,6 +804,12 @@ $('auswahlArt').onclick = () => {
   if (war == null) return;
   editor.auswahlKantteilSetzen(!war);
   toast(war ? 'Gilt jetzt als Skizze: kein Zuschnitt, nicht in der Kantliste.' : 'Gilt jetzt als Kantteil.');
+};
+$('auswahlKonisch').onclick = () => {
+  const war = editor.auswahlKonisch();
+  if (war == null) return;
+  editor.auswahlKonischSetzen(!war);
+  toast(war ? 'Nicht mehr konisch.' : 'Konisch: Stempel KONISCH neben Z und in der Kantliste.');
 };
 $('auswahlSumme').onclick = () => {
   const war = editor.auswahlSumme();
@@ -1129,6 +1157,8 @@ async function dateienErzeugen() {
   const dateien = [];
   if ($('spPdf').checked) {
     const info = { titel: bezeichnung(), autor: absender() };
+    // Infos hinter dem i-Knopf: im PDF als Notiz an derselben Stelle (Betrachter zeigt sie beim Antippen, Druck nicht)
+    if (editor.infosText()) info.notizen = [{ seite: 0, ...INFO_KNOPF, text: editor.infosText() }];
     let pdf;
     try {
       // Linien und Schrift als Vektor: scharf in jeder Vergrößerung, Text suchbar

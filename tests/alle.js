@@ -813,6 +813,34 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(!/Summe/.test(await text()), 'Summe steht trotz Schalter aus');
   });
 
+  await test('Winkel, KONISCH und Infos: Biegewinkel in ganzen Grad, Stempel per Schalter, Infos als PDF-Notiz', async () => {
+    await leeren();
+    // Tropfblech: oben 9,5 bei 35,2 Grad Dachneigung, unten 4 senkrecht, Tropfkante 1,5 um 45 Grad zurück
+    const a = 35.2 * Math.PI / 180, r = Math.PI / 4, S = 50;
+    const p2 = [9.5 * S * Math.cos(a), 9.5 * S * Math.sin(a)], p3 = [p2[0], p2[1] + 4 * S], p4 = [p3[0] - 1.5 * S * Math.cos(r), p3[1] - 1.5 * S * Math.sin(r)];
+    await ed((pts) => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: pts, farbe: '#111111', breite: 8, masse: { 0: 9.5, 1: 4, 2: 1.5 } }]), [[0, 0], p2, p3, p4]);
+    const winkel = await ed(async () => { const m = await import('./js/winkel.js'); const e = window.aufmassApp.editor; return m.biegungen(e.elemente[0].punkte).map(b => m.biegewinkelText(b.grad)); });
+    gleich(winkel, ['55°', '135°'], 'Biegewinkel');
+    gleich(await ed(() => window.aufmassApp.editor._wLabels.length), 2, 'Winkelscheiben am Blatt');
+    // Maßzahl 1,5 außen: nicht zwischen der Tropfkante und dem senkrechten Schenkel
+    const m15 = await ed(() => { const l = window.aufmassApp.editor._mLabels.find(x => x.i === 2); return [(l.minX + l.maxX) / 2, (l.minY + l.maxY) / 2]; });
+    wahr(m15[1] > p4[1], '1,5 steht nicht außen');
+    gleich(await ed(() => window.aufmassApp.editor.auswahlKonisch()), false, 'eingefügtes Teil ist markiert, nicht konisch');
+    wahr(!(await p.isHidden('#auswahlKonisch')), 'Schalter konisch fehlt');
+    await p.click('#auswahlKonisch');
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].konisch), true, 'konisch gesetzt');
+    gleich(await p.textContent('#auswahlKonisch'), 'Konisch aus', 'Schalter zeigt aus');
+    await ed(() => window.aufmassApp.editor.kopfSetzen({ infos: 'Verlegerichtung links nach rechts' }));
+    await p.check('#spPdf');
+    const pdf = await ed(async () => { const d = (await window.aufmassApp.dateienErzeugen()).find(x => x.name.endsWith('.pdf')); return new TextDecoder('latin1').decode(await d.blob.arrayBuffer()); });
+    wahr(/\/Annots \[<< \/Type \/Annot \/Subtype \/Text/.test(pdf), 'Notiz fehlt im PDF');
+    wahr(!/\/F 4/.test(pdf), 'Notiz würde gedruckt');
+    await ed(() => window.aufmassApp.editor.kopfSetzen({ infos: '' }));
+    const ohne = await ed(async () => { const d = (await window.aufmassApp.dateienErzeugen()).find(x => x.name.endsWith('.pdf')); return new TextDecoder('latin1').decode(await d.blob.arrayBuffer()); });
+    wahr(!/\/Annots/.test(ohne), 'ohne Infos keine Notiz');
+    await leeren();
+  });
+
   await test('Knopf am Stift: gedrückt radiert der Stift, losgelassen gilt wieder das Werkzeug von vorher', async () => {
     await leeren();
     await p.click('[data-wz=stift]');
