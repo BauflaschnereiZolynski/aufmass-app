@@ -260,6 +260,16 @@ export async function verschieben(id, zielPfad, nameFn) {
   throw new SpFehler(409, 'Name im Zielordner schon vergeben');
 }
 
+/** Ganze Mappe (Ordner) in einen anderen Bereich schieben. Gibt es den Namen dort schon: Fehler 409. */
+export async function mappeVerschieben(pfad, zielPfad) {
+  const id = (await graph(`${wurzel(pfad)}?$select=id`)).id;
+  const ziel = await ordnerSichern(zielPfad);
+  return graph(`/drives/${CONFIG.driveId}/items/${id}`, {
+    method: 'PATCH', headers: JSON_KOPF,
+    body: JSON.stringify({ parentReference: { id: ziel }, '@microsoft.graph.conflictBehavior': 'fail' }),
+  });
+}
+
 /** Textdatei aus der Bibliothek lesen (Notizen); null, wenn es sie nicht gibt oder kein Zugriff besteht. */
 export async function textLesen(pfad) {
   let el;

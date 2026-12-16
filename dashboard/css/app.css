@@ -286,3 +286,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .fstatus.klein { min-height: 20px; padding: 0 8px; font-size: 11px; align-self: flex-start; }
 .knopf.fertig { background: #1F6B36; border-color: #1F6B36; color: #fff; }
 body[data-liste="schmal"] .fstatus.klein { font-size: 10px; padding: 0 6px; }
+
+/* v26: Baustelle in einen anderen Bereich schieben (Büro) */
+.bereichwahl { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 6px; }
+.bereichwahl .knopf { justify-content: flex-start; min-height: 46px; }
