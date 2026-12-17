@@ -665,7 +665,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await knopf.dispatchEvent('pointerup');
     await p.click('#profilForm');
     wahr((await p.locator('#winkelTitel').textContent()).includes('Testwinkel'), 'Fenster für die Vorlage fehlt');
-    gleich(await zeile(3).locator('td').nth(2).textContent(), 'Umschlag', 'Umschlag in der Vorlage');
+    gleich(await zeile(3).locator('td').nth(3).textContent(), 'Umschlag', 'Umschlag in der Vorlage');
     await zeile(3).locator('input[type="checkbox"]').uncheck();
     await p.click('#winkelOk');
     await p.waitForTimeout(200);
@@ -677,14 +677,187 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       return { alle: alle.length, alt: alle.filter(x => x.geloescht && x.ersetztDurch).length, sicht: sicht.length, punkte: sicht[0].punkte.length, ohne: sicht[0].ohneMass };
     });
     gleich(v, { alle: 2, alt: 1, sicht: 1, punkte: 4, ohne: [] }, 'Vorlage nach dem Bearbeiten');
-    // festes Standarddetail: langes Drücken bietet die Kopie an
+    // festes Standarddetail: langes Drücken öffnet die Standardvorlage zum Bearbeiten (v54)
     await p.click('#btnDetails');
     const fest = p.locator('#detailListe button', { hasText: 'Traufstreifen' }).first();
     await fest.dispatchEvent('pointerdown');
     await p.waitForTimeout(750);
     await fest.dispatchEvent('pointerup');
-    gleich(await p.locator('#profilTitel').textContent(), 'Als eigene Vorlage kopieren', 'Kopie eines Standarddetails');
+    gleich(await p.locator('#profilTitel').textContent(), 'Standardvorlage', 'Fenster der Standardvorlage');
     await p.click('#profilAbbrechen');
+  });
+
+  await test('Vorlagen v54: Standardvorlage ändern mit Maßen und zusätzlichem Schenkel, Einfügen bringt die Maße mit, Zurücksetzen holt den Werkszustand', async () => {
+    await leeren();
+    const lang = async (name) => {
+      await p.click('#btnDetails');
+      const b = p.locator('#detailListe button', { hasText: name }).first();
+      await b.dispatchEvent('pointerdown');
+      await p.waitForTimeout(750);
+      await b.dispatchEvent('pointerup');
+    };
+    const zeile = (n) => p.locator('#winkelTabelle tr').nth(n);
+    await lang('Ortgangbekleidung');
+    await p.click('#profilForm');
+    gleich(await p.locator('#winkelTabelle tr').count(), 5, 'vier Schenkel und die Kopfzeile');
+    // echte Maße eintragen: die Zeichnung richtet sich danach (1 cm = 2 mm Zeichnung)
+    for (const [n, wert] of [[1, '2'], [2, '10'], [3, '2,5']]) {
+      await zeile(n).locator('input[data-art="mass"]').fill(wert);
+      await zeile(n).locator('input[data-art="mass"]').blur();
+    }
+    gleich(await zeile(2).locator('input[type="text"]').nth(1).inputValue(), '20', 'Zeichnung folgt dem Maß');
+    // letzten Schenkel entfernen, einen neuen am Ende und einen am Anfang anfügen
+    await zeile(4).locator('button.schenkelWeg').click();
+    gleich(await p.locator('#winkelTabelle tr').count(), 4, 'Schenkel entfernt');
+    await p.click('#winkelDazuEnde');
+    await p.click('#winkelDazuVorn');
+    gleich(await p.locator('#winkelTabelle tr').count(), 6, 'zwei Schenkel dazu');
+    gleich(await zeile(2).locator('input[data-art="mass"]').inputValue(), '2', 'Maß bleibt an seiner Zeile');
+    await p.click('#winkelOk');
+    await p.waitForTimeout(200);
+    const v = await ed(async () => {
+      const pr = await import('./js/profile.js');
+      const x = pr.sichtbare().filter(q => q.standard === 'B');
+      return { n: x.length, name: x[0]?.name, punkte: x[0]?.punkte.length, masse: x[0]?.masse };
+    });
+    gleich(v, { n: 1, name: 'Ortgangbekleidung', punkte: 6, masse: { 1: 2, 2: 10, 3: 2.5 } }, 'geänderte Fassung gespeichert');
+    // In der Liste steht die geänderte Fassung an der Stelle des festen Details, einmal
+    await p.click('#btnDetails');
+    gleich(await p.locator('#detailListe button', { hasText: 'Ortgangbekleidung' }).count(), 1, 'nur ein Eintrag');
+    await p.locator('#detailListe button.standardGeaendert', { hasText: 'Ortgangbekleidung' }).click();
+    const e1 = await ed(async () => {
+      const m = await import('./js/zuschnitt.js');
+      const e = window.aufmassApp.editor, el = e.elemente[0], z = m.zuschnitt(el, e.elemente);
+      return { masse: el.masse, summe: z.summe, fehlend: z.fehlend };
+    });
+    gleich(e1, { masse: { 1: 2, 2: 10, 3: 2.5 }, summe: 14.5, fehlend: 2 }, 'Maße stehen nach dem Einfügen am Teil');
+    // Maß am Blatt bleibt änderbar
+    await ed(() => { const e = window.aufmassApp.editor; e.schenkelMassSetzen(e.elemente[0], 2, 12); });
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].masse[2]), 12, 'Maß am Blatt geändert');
+    // Zurücksetzen
+    await lang('Ortgangbekleidung');
+    gleich(await p.locator('#profilTitel').textContent(), 'Standardvorlage (geändert)', 'Titel der geänderten Fassung');
+    gleich(await p.locator('#profilEntfernen').textContent(), 'Auf Werkszustand zurücksetzen', 'Knopf zum Zurücksetzen');
+    await p.click('#profilEntfernen');
+    await p.click('#frageJa');
+    await p.waitForTimeout(200);
+    await p.click('#btnDetails');
+    gleich(await p.locator('#detailListe button.standardGeaendert').count(), 0, 'Werkszustand wieder da');
+    gleich(await p.locator('#detailListe button', { hasText: 'Ortgangbekleidung' }).count(), 1, 'festes Detail steht wieder in der Liste');
+    await p.click('#detailsAbbrechen');
+  });
+
+  await test('Grundriss am Profil v54: Seiten des Grundrisses werden Abschnitte des Profils, Änderung zieht mit, Lösen lässt die Längen stehen', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([
+        { typ: 'linienzug', punkte: [[600, 800], [600, 1200], [800, 1200]], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[1500, 1500], [1700, 900], [2300, 900], [2500, 1500]], farbe: '#111111', breite: 8, kantteil: false },
+      ]);
+      const [pr, g] = e.elemente;
+      e.schenkelMassSetzen(pr, 0, 20); e.schenkelMassSetzen(pr, 1, 10);
+      const erg = {};
+      e.auswahl = [pr, g]; e._auswahlMelden();
+      const knopf = document.getElementById('auswahlGrundriss');
+      erg.knopf = [knopf.hidden, knopf.textContent];
+      knopf.click();
+      erg.summe = g.summe === true;
+      e.seiteMassSetzen(g, 0, 3.33); e.seiteMassSetzen(g, 1, 1.64); e.seiteMassSetzen(g, 2, 3.33);
+      erg.ab = e.abschnitte(pr).map(a => [a.stueck, a.laenge]);
+      const k = e.kantliste()[0];
+      erg.zeile = [k.stueck, k.meter, k.flaeche];
+      e.seiteAusSetzen(g, 1, true);
+      erg.ohneEine = e.abschnitte(pr).map(a => [a.stueck, a.laenge]);
+      e.seiteAusSetzen(g, 1, false);
+      e.auswahl = [pr]; e._auswahlMelden();
+      erg.knopfDanach = knopf.textContent;
+      knopf.click();
+      e.seiteMassSetzen(g, 1, 9);
+      erg.geloest = [e.abschnitte(pr).map(a => [a.stueck, a.laenge]), pr.laengenVon == null];
+      return erg;
+    });
+    gleich(r.knopf, [false, 'Längen aus Grundriss'], 'Knopf bei Grundriss und Profil');
+    wahr(r.summe, 'Gesamtlänge am Grundriss ist an');
+    gleich(r.ab, [[2, 3.33], [1, 1.64]], 'Abschnitte aus den Seiten');
+    gleich(r.zeile, [3, 8.3, 2.49], 'Kantliste rechnet mit den Seiten');
+    gleich(r.ohneEine, [[2, 3.33]], 'Seite, die nicht zählt, bleibt außen vor');
+    gleich(r.knopfDanach, 'Grundriss lösen', 'Knopf am verbundenen Profil');
+    gleich(r.geloest, [[[2, 3.33], [1, 1.64]], true], 'gelöst: Längen bleiben, folgen dem Grundriss nicht mehr');
+  });
+
+  await test('Freie Zahl v54: ohne Teil in der Nähe wird sie bei Druckschrift zu gedrucktem Text, Zurück bringt die Handschrift', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      const s = [{ typ: 'strich', punkte: [[1000, 1000, 0.5], [1010, 1080, 0.5]], farbe: '#111111', breite: 6 }, { typ: 'strich', punkte: [[1040, 1002, 0.5], [1080, 1078, 0.5]], farbe: '#111111', breite: 6 }];
+      e.elemente.push(...s);
+      const ok = e.zahlAlsText(s, '164');
+      const t = e.elemente.filter(x => x.typ === 'text');
+      const erg = { ok, striche: e.elemente.filter(x => x.typ === 'strich').length, text: t.map(x => [x.text, x.x, x.y, x.groesse]) };
+      e.rueckgaengig();
+      erg.zurueck = [e.elemente.filter(x => x.typ === 'strich').length, e.elemente.filter(x => x.typ === 'text').length];
+      erg.doppelt = e.zahlAlsText(s, '164'); // die alten Striche gibt es nach Zurück nicht mehr als dieselben Objekte
+      return erg;
+    });
+    gleich([r.ok, r.striche, r.text], [true, 0, [['164', 1000, 1000, 72]]], 'Text an der Stelle der Zahl');
+    gleich(r.zurueck, [2, 0], 'Zurück bringt die Handschrift');
+    // ganzer Weg: Zahl auf leeres Blatt schreiben, nach kurzer Zeit steht sie gedruckt da
+    await leeren();
+    await ed(() => { window.aufmassApp.druckschriftSetzen(true); window.aufmassApp.druckWartenSetzen(600); });
+    await p.click('[data-wz=stift]');
+    await schreibe('15', 1500, 1500, 110);
+    await p.waitForTimeout(2200);
+    const z = await ed(() => { const e = window.aufmassApp.editor; return [e.elemente.filter(x => x.typ === 'strich').length, e.elemente.filter(x => x.typ === 'text').map(x => x.text)]; });
+    await ed(() => { window.aufmassApp.druckschriftSetzen(false); window.aufmassApp.druckWartenSetzen(1000); });
+    gleich(z, [0, ['15']], 'geschriebene freie Zahl steht gedruckt da');
+  });
+
+  await test('Zweite Ansicht v54: Querschnitt und Seitenansicht sind ein Blech, Kantliste eine Zeile mit Zuschnitt Breite x Länge', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([
+        { typ: 'linienzug', punkte: [[1000, 1000], [1000, 1460], [1160, 1460]], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[1800, 1000], [1800, 1600], [1818, 1600], [1818, 1560]], ohneMass: [1], farbe: '#111111', breite: 8 },
+      ]);
+      const [a, b] = e.elemente;
+      e.schenkelMassSetzen(a, 0, 23); e.schenkelMassSetzen(a, 1, 8);
+      e.schenkelMassSetzen(b, 0, 30); e.schenkelMassSetzen(b, 2, 2);
+      e.bauteilAngabeSetzen(b, { stueck: 2, laenge: 0.3 });
+      const erg = { vorher: e.kantliste().map(k => [k.pos, k.z, k.stueck, k.laenge]) };
+      e.auswahl = [b, a]; e._auswahlMelden();
+      erg.knopf = [document.getElementById('auswahlAnsicht').hidden, document.getElementById('auswahlAnsicht').textContent];
+      document.getElementById('auswahlAnsicht').click();
+      const k = e.kantliste();
+      erg.zeilen = k.length;
+      erg.zeile = [k[0].pos, k[0].z, k[0].stueck, k[0].laenge, k[0].meter, k[0].flaeche, k[0].ansicht.laengeCm, k[0].ansicht.schenkel];
+      erg.haupt = k[0].el === a;
+      erg.knopfDanach = [document.getElementById('auswahlAnsicht').textContent, document.getElementById('auswahlAnsichtTausch').hidden];
+      // kopiertes Paar bleibt ein eigenes Paar
+      e.auswahl = [a, b]; e.auswahlKopieren();
+      erg.kopie = e.kantliste().length;
+      erg.schluessel = new Set(e.elemente.map(x => x.ansichtKey || x.ansichtVon)).size;
+      e.rueckgaengig();
+      const a2 = e.elemente[0]; // Zurück lädt den Stand neu: Teile frisch holen
+      // Stück am Blech geht vor
+      e.bauteilAngabeSetzen(a2, { stueck: 3 });
+      erg.stueck = [e.kantliste()[0].stueck, e.kantliste()[0].flaeche];
+      e.bauteilAngabeSetzen(a2, { stueck: null });
+      // lösen
+      e.auswahl = [a2]; e._auswahlMelden();
+      document.getElementById('auswahlAnsicht').click();
+      erg.geloest = e.kantliste().length;
+      return erg;
+    });
+    gleich(r.vorher, [[1, 31, 1, null], [2, 32, 2, 0.3]], 'vorher zwei Positionen');
+    gleich(r.knopf, [false, 'Zweite Ansicht'], 'Knopf bei zwei Kantteilen');
+    gleich([r.zeilen, r.haupt], [1, true], 'eine Zeile, Querschnitt ist das zuerst gezeichnete Teil');
+    gleich(r.zeile, [1, 31, 2, 0.32, 0.64, 0.198, 32, [30, 2]], 'Zuschnitt 31 x 32, 2 Stück');
+    gleich(r.knopfDanach, ['Ansicht lösen', false], 'Knöpfe am Paar');
+    gleich([r.kopie, r.schluessel], [2, 2], 'Kopie ist ein eigenes Paar');
+    gleich(r.stueck, [3, 0.298], 'Stück am Blech geht vor');
+    gleich(r.geloest, 2, 'gelöst: wieder zwei Positionen');
   });
 
   await test('Verbinden: Linien, die am Ende übereinander liegen, werden ein Kantteil; getrennte bleiben getrennt', async () => {

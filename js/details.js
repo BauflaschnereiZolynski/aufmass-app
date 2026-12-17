@@ -30,8 +30,8 @@ export function detailPunkte(d) {
  */
 export function detailTeile(d) {
   let teile;
-  if (Array.isArray(d.teile) && d.teile.length) teile = d.teile.map(t => ({ punkte: t.punkte, ohneMass: t.ohneMass || [], rund: t.rund || [] }));
-  else if (d.punkte) teile = [{ punkte: d.punkte, ohneMass: d.ohneMass || [], rund: d.rund || [] }];
+  if (Array.isArray(d.teile) && d.teile.length) teile = d.teile.map(t => ({ punkte: t.punkte, ohneMass: t.ohneMass || [], rund: t.rund || [], masse: t.masse || {} }));
+  else if (d.punkte) teile = [{ punkte: d.punkte, ohneMass: d.ohneMass || [], rund: d.rund || [], masse: d.masse || {} }];
   else {
     let x = 0, y = 0, w = d.start + (d.drehung || 0);
     const pts = [[0, 0]];
@@ -42,7 +42,7 @@ export function detailTeile(d) {
       w += dreh;
     }
     // Falzversatz braucht kein Maß
-    teile = [{ punkte: pts, ohneMass: d.kanten.map((k, i) => (k[0] <= 5 ? i : -1)).filter(i => i >= 0), rund: [] }];
+    teile = [{ punkte: pts, ohneMass: d.kanten.map((k, i) => (k[0] <= 5 ? i : -1)).filter(i => i >= 0), rund: [], masse: {} }];
   }
   const alle = teile.flatMap(t => t.punkte);
   const minX = Math.min(...alle.map(p => p[0])), minY = Math.min(...alle.map(p => p[1]));

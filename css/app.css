@@ -185,3 +185,9 @@ table.kant button.abschnittKnopf { white-space: pre-line; text-align: right; min
 .halteRadieren small { font-weight: 400; font-size: 12px; }
 .halteRadieren.aktiv { background: #303F70; color: #fff; }
 @media print { .halteRadieren { display: none; } }
+
+/* v54: Vorlagen-Tabelle mit Maß, Schenkel hinzufügen und entfernen; geänderte Standardvorlage */
+.winkelTabelle input[data-art="mass"] { width: 74px; border-color: #303F70; }
+.winkelTabelle button.schenkelWeg { min-width: 40px; color: #b3261e; }
+.schenkelDazu { flex: 1 1 100%; justify-content: flex-start; gap: 8px; margin-top: 6px; }
+.detailListe button.standardGeaendert { border-style: solid; border-color: #303F70; }

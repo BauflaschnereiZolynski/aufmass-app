@@ -88,6 +88,9 @@
     <button id="auswahlArt" title="Kantteil (mit Zuschnitt und Kantliste) oder nur Skizze, z. B. Grundriss" hidden>Als Skizze</button>
     <button id="auswahlKonisch" title="Konisch kanten: roter Stempel KONISCH neben Z und in der Kantliste (wird gedruckt)" hidden>Konisch ein</button>
     <button id="auswahlVerbinden" title="Markierte Linien, die sich an den Enden berühren, zu einem Kantteil verschmelzen" hidden>Verbinden</button>
+    <button id="auswahlAnsicht" title="Zwei Kantteile sind ein Blech: Querschnitt und Seitenansicht mit Kopf- und Fußkantung" hidden>Zweite Ansicht</button>
+    <button id="auswahlAnsichtTausch" title="Querschnitt und Seitenansicht tauschen" hidden>Ansicht tauschen</button>
+    <button id="auswahlGrundriss" title="Die Seiten des markierten Grundrisses werden die Längen des markierten Profils" hidden>Längen aus Grundriss</button>
     <button id="auswahlSumme" title="Gesamtlänge dieses Umrisses: Seitenmaße in Metern, Summe daneben (für die Abrechnung)" hidden>Gesamtlänge ein</button>
     <button id="auswahlWinkel" title="Längen und Winkel der Schenkel ändern, Umschlag kennzeichnen" hidden>Winkel</button>
     <button id="auswahlStil" title="Aktuelle Farbe und Stärke übernehmen">Farbe/Stärke</button>
@@ -285,7 +288,7 @@
   <label>Name <input id="profilName" class="filter" autocomplete="off" placeholder="z. B. Ortgangblech Sonder"></label>
   <label>Gruppe <select id="profilGruppe" class="filter"></select></label>
   <input id="profilGruppeNeu" class="filter" autocomplete="off" placeholder="Name der neuen Gruppe" hidden>
-  <p class="hinweis">Liegt in SharePoint unter 10_Vorlagen\Aufmass_App\Eigene_Profile.json und steht so auf jedem Gerät bereit. Langes Drücken auf eine Vorlage: ändern, Form bearbeiten oder entfernen. Mehrere markierte Teile werden zusammen als eine Vorlage gespeichert.</p>
+  <p class="hinweis">Liegt in SharePoint unter 10_Vorlagen\Aufmass_App\Eigene_Profile.json und steht so auf jedem Gerät bereit. Langes Drücken auf eine Vorlage: ändern, Form bearbeiten oder entfernen. Das geht auch bei den festen Standardvorlagen, „Auf Werkszustand zurücksetzen“ holt die Ursprungsform zurück. Maße der markierten Teile bleiben als Standardmaße an der Vorlage. Mehrere markierte Teile werden zusammen als eine Vorlage gespeichert.</p>
   <div class="knoepfe">
     <button id="profilEntfernen" class="warn">Entfernen</button>
     <button id="profilForm">Form bearbeiten</button>
@@ -306,8 +309,9 @@
   <div class="winkelInhalt">
     <div id="winkelBild" class="winkelBild"></div>
     <table id="winkelTabelle" class="winkelTabelle"></table>
+    <div class="knoepfe schenkelDazu"><button id="winkelDazuVorn">+ Schenkel am Anfang</button><button id="winkelDazuEnde">+ Schenkel am Ende</button></div>
   </div>
-  <p class="hinweis">Winkel = Winkel zwischen diesem Schenkel und dem davor (90 = rechter Winkel, 180 = gerade weiter). Beim ersten Schenkel steht die Richtung auf dem Blatt (0 = nach rechts, 90 = nach unten). „Seite“ klappt den Knick auf die andere Seite. „Umschlag“ legt den Schenkel um 180° zurück. Die Länge ist die Länge in der Zeichnung in mm, das Maß für den Zuschnitt trägst du wie gewohnt am Schenkel ein.</p>
+  <p class="hinweis">Winkel = Winkel zwischen diesem Schenkel und dem davor (90 = rechter Winkel, 180 = gerade weiter). Beim ersten Schenkel steht die Richtung auf dem Blatt (0 = nach rechts, 90 = nach unten). „Seite“ klappt den Knick auf die andere Seite. „Umschlag“ legt den Schenkel um 180° zurück. Die Länge ist die Länge in der Zeichnung in mm, das Maß für den Zuschnitt trägst du wie gewohnt am Schenkel ein. Bei Vorlagen steht in „Maß cm“ das echte Maß: Es steht nach dem Einfügen am Teil und die Zeichnung richtet sich danach. ✕ entfernt einen Schenkel, der rote Punkt im Bild ist der Anfang.</p>
   <div class="knoepfe">
     <span class="luecke"></span>
     <button id="winkelAbbrechen">Abbrechen</button>

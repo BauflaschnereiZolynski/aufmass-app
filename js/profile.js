@@ -6,7 +6,7 @@ import * as sp from './graph.js';
 import * as speicher from './speicher.js';
 
 const PFAD = () => CONFIG.profilDatei || '10_Vorlagen/Aufmass_App/Eigene_Profile.json';
-let profile = []; // [{id, name, typ, punkte, ohneMass, geaendert, von, geloescht}]
+let profile = []; // [{id, name, typ, punkte, ohneMass, masse, standard, geaendert, von, geloescht}]
 
 export function sichtbare() { return profile.filter(p => !p.geloescht); }
 
@@ -59,11 +59,13 @@ async function sichern() {
   try { return await abgleichen(); } catch { return false; }
 }
 
-export async function anlegen({ name, typ, punkte, ohneMass, rund, teile, groesse, von }) {
+export async function anlegen({ name, typ, punkte, ohneMass, rund, masse, teile, groesse, von, standard }) {
   const jetzt = Date.now();
   const id = 'p' + jetzt.toString(36) + Math.random().toString(36).slice(2, 6);
   const p = { id, name, typ, punkte, ohneMass: ohneMass || [], erstellt: jetzt, geaendert: jetzt, von: von || '' };
   if (rund?.length) p.rund = rund;
+  if (masse && Object.keys(masse).length) p.masse = masse; // v54: Standardmaße je Schenkel (cm), beim Einfügen gesetzt
+  if (standard) p.standard = standard; // v54: geänderte Fassung eines festen Standarddetails (ersetzt es in der Liste)
   if (groesse > 0) p.groesse = Math.round(groesse * 10) / 10; // Größe auf dem Blatt beim Speichern: so kommt die Vorlage wieder
   if (teile?.length > 1) p.teile = teile; // Baugruppe: punkte/ohneMass oben sind das erste Teil (für ältere App-Stände)
   profile.push(p);
@@ -79,7 +81,8 @@ export async function formErsetzen(id, form) {
   if (!alt) return false;
   const jetzt = Date.now();
   const neu = { ...alt, id: 'p' + jetzt.toString(36) + Math.random().toString(36).slice(2, 6), geaendert: jetzt, ersetzt: id };
-  delete neu.teile; delete neu.rund; delete neu.groesse;
+  delete neu.teile; delete neu.rund; delete neu.groesse; delete neu.masse;
+  if (form.masse && Object.keys(form.masse).length) neu.masse = form.masse;
   if (form.groesse > 0) neu.groesse = Math.round(form.groesse * 10) / 10;
   neu.punkte = form.punkte; neu.ohneMass = form.ohneMass || [];
   if (form.rund?.length) neu.rund = form.rund;
@@ -115,6 +118,7 @@ export function teileNormieren(teile) {
   return teile.map(t => ({
     punkte: t.punkte.map(p => [Math.round((p[0] - minX) * f * 10) / 10, Math.round((p[1] - minY) * f * 10) / 10]),
     ohneMass: [...(t.ohneMass || [])], rund: [...(t.rund || [])],
+    ...(t.masse && Object.keys(t.masse).length ? { masse: { ...t.masse } } : {}),
   }));
 }
 
