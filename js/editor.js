@@ -149,11 +149,37 @@ function bauteilBiegungen(el) {
 }
 
 // Biegewinkel als Zahl mit ° in grauer Scheibe innen an der Ecke (Darstellung wie an der Variobend).
-// winkelPlaetze legt nur die Lage fest (T: Umrechnung Blatt -> Ziel, r: Radius im Ziel, belegt: schon gesetzte Scheiben).
-// Liegt innen schon eine Scheibe (kurzer Schenkel zwischen zwei Biegungen), rückt die neue weiter nach innen, sonst nach außen.
-function winkelPlaetze(el, T, r, belegt = []) {
+// winkelPlaetze legt nur die Lage fest (T: Umrechnung Blatt -> Ziel, r: Radius im Ziel, belegt: schon gesetzte Scheiben,
+// zahlen: Rahmen der Maßzahlen). Seit v48 haben die Zahlen Vorrang: Die Scheibe sitzt innen in der Ecke; liegt dort
+// eine Zahl, eine andere Scheibe oder ein Schenkel, rückt sie auf die Außenseite der Ecke, sonst weiter weg.
+// Von Hand verschoben: el.wOff[ecke] = Lage der Scheibenmitte relativ zur Ecke.
+function winkelPlaetze(el, T, r, belegt = [], zahlen = []) {
   const liste = [];
-  const frei = (cx, cy) => ![...belegt, ...liste].some(l => Math.hypot((l.minX + l.maxX) / 2 - cx, (l.minY + l.maxY) / 2 - cy) < 2 * r + 4);
+  const f = bauteilForm(el), linien = (f.punkte || []).map(T);
+  const aufRahmen = (x, y, q, m) => { const dx = Math.max(q.minX - x, 0, x - q.maxX), dy = Math.max(q.minY - y, 0, y - q.maxY); return Math.hypot(dx, dy) < m; };
+  const aufLinie = (cx, cy) => {
+    for (let k = 0; k < linien.length - 1; k++) {
+      const a = linien[k], b = linien[k + 1], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((cx - a[0]) * dx + (cy - a[1]) * dy) / l2));
+      if (Math.hypot(cx - a[0] - t * dx, cy - a[1] - t * dy) < r - 2) return true;
+    }
+    return false;
+  };
+  const frei = (cx, cy, px, py, strich) => {
+    if ([...belegt, ...liste].some(l => Math.hypot((l.minX + l.maxX) / 2 - cx, (l.minY + l.maxY) / 2 - cy) < l.r + r + 4)) return false;
+    if (zahlen.some(q => aufRahmen(cx, cy, q, r + 5))) return false;
+    if (aufLinie(cx, cy)) return false;
+    if (strich) {
+      // der Hilfsstrich zur Ecke darf keine Zahl und keine andere Scheibe kreuzen
+      const n = Math.max(2, Math.ceil(Math.hypot(cx - px, cy - py) / 8));
+      for (let t = 1; t < n; t++) {
+        const x = px + (cx - px) * t / n, y = py + (cy - py) * t / n;
+        if (zahlen.some(q => aufRahmen(x, y, q, 5))) return false;
+        if ([...belegt, ...liste].some(l => Math.hypot((l.minX + l.maxX) / 2 - x, (l.minY + l.maxY) / 2 - y) < l.r + 3)) return false;
+      }
+    }
+    return true;
+  };
   for (const b of bauteilBiegungen(el)) {
     let wx = b.u[0] + b.v[0], wy = b.u[1] + b.v[1];
     const wl = Math.hypot(wx, wy);
@@ -162,10 +188,19 @@ function winkelPlaetze(el, T, r, belegt = []) {
     const halb = Math.acos(Math.max(-1, Math.min(1, b.u[0] * b.v[0] + b.u[1] * b.v[1]))) / 2;
     const d = (r * 1.15) / Math.max(Math.sin(halb), 0.2);
     const [px, py] = T(b.p);
-    const wahl = [d, d + 1.1 * r, d + 2.2 * r, -(r * 1.3), -(r * 2.4), d + 3.3 * r];
-    const w = wahl.find(x => frei(px + wx * x, py + wy * x)) ?? d;
-    const cx = px + wx * w, cy = py + wy * w;
-    liste.push({ minX: cx - r, maxX: cx + r, minY: cy - r, maxY: cy + r, el, ecke: b.i, grad: b.grad, px, py, r });
+    const hand = el.wOff?.[b.i];
+    let cx, cy, strich;
+    if (Array.isArray(hand)) {
+      const p0 = T([0, 0]), p1 = T([1, 0]), fk = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
+      cx = px + hand[0] * fk; cy = py + hand[1] * fk;
+      strich = Math.hypot(cx - px, cy - py) > r * 1.6;
+    } else {
+      // innen in der Ecke, außen an der Ecke, dann jeweils weiter weg (ab dem dritten Platz mit Hilfsstrich)
+      const wahl = [[d, false], [-(r * 1.3), false], [d + 1.2 * r, true], [-(r * 2.5), true], [d + 2.4 * r, true], [-(r * 3.7), true], [d + 3.6 * r, true], [-(r * 4.9), true]];
+      const w = wahl.find(([x, st]) => frei(px + wx * x, py + wy * x, px, py, st)) || wahl[0];
+      cx = px + wx * w[0]; cy = py + wy * w[0]; strich = w[1];
+    }
+    liste.push({ minX: cx - r, maxX: cx + r, minY: cy - r, maxY: cy + r, el, ecke: b.i, grad: b.grad, px, py, r, strich });
   }
   return liste;
 }
@@ -174,18 +209,21 @@ function winkelScheibenZeichnen(ctx, liste) {
     const r = l.r, cx = (l.minX + l.maxX) / 2, cy = (l.minY + l.maxY) / 2;
     ctx.save();
     // weggerückte Scheibe: dünner Strich zur Ecke, damit klar bleibt, wohin sie gehört
-    if (Math.hypot(cx - l.px, cy - l.py) > r * 2.2) {
-      ctx.strokeStyle = '#aab0b9'; ctx.lineWidth = Math.max(1, r * 0.06);
+    if (l.strich) {
+      ctx.strokeStyle = '#aab0b9'; ctx.lineWidth = Math.max(1, r * 0.08);
       ctx.beginPath(); ctx.moveTo(l.px, l.py); ctx.lineTo(cx, cy); ctx.stroke();
     }
     ctx.fillStyle = '#d9dde3';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#222222'; ctx.font = `bold ${Math.round(r * 0.72)}px sans-serif`;
+    ctx.fillStyle = '#222222'; ctx.font = `bold ${Math.round(r * 0.78)}px sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(biegewinkelText(l.grad), cx, cy + r * 0.04);
     ctx.restore();
   }
 }
+
+// Radius der Winkelscheibe auf dem Blatt (v48: zwei Drittel der früheren 54)
+const WINKEL_R = 36;
 
 // Roter Stempel KONISCH (Tropfbleche: konisch kanten, damit die Stöße überlappen). Gibt die Breite zurück.
 function stempelKonisch(ctx, x, y, gr) {
@@ -332,7 +370,7 @@ export class Editor {
     // Finger auf der Zuschnittsanzeige (Z, L): antippen oder an eine andere Stelle ziehen, statt das Blatt zu schieben
     if (e.pointerType === 'touch' && this._istGeste(e) && this._fingerAnzahl() === 1 && !this.aktuell && this.werkzeug !== 'hand' && this.werkzeug !== 'radierer') {
       const pz = this._zuDok(e), zz = this._tippZiel(pz);
-      if (zz && (zz.zTipp || zz.lTipp || zz.sTipp)) {
+      if (zz && (zz.zTipp || zz.lTipp || zz.sTipp || zz.wTipp)) {
         this._fingerTipp = null;
         this.aktuell = { id: e.pointerId, ...zz, start: pz, typFinger: true };
         return;
@@ -432,6 +470,18 @@ export class Editor {
       this._skalieren(a, this._zuDok(e));
       this._auswahlMelden();
       this._planen();
+    } else if (a.wTipp) {
+      // Winkelscheibe von Hand verschieben: Lage relativ zur Ecke, wandert mit dem Teil mit
+      const p = this._zuDok(e), l = a.wTipp;
+      if (!a.zGezogen && a.start && Math.hypot(p[0] - a.start[0], p[1] - a.start[1]) > 12 / this.view.s) {
+        this._sichern();
+        a.zGezogen = true;
+        a.zBasis = [(l.minX + l.maxX) / 2 - l.px, (l.minY + l.maxY) / 2 - l.py];
+      }
+      if (a.zGezogen) {
+        l.el.wOff = { ...(l.el.wOff || {}), [l.ecke]: [Math.round(a.zBasis[0] + p[0] - a.start[0]), Math.round(a.zBasis[1] + p[1] - a.start[1])] };
+        this._planen();
+      }
     } else if (a.zTipp || a.lTipp || a.sTipp) {
       // Zuschnittsanzeige verschieben: Lage relativ zum Rahmen des Teils, wandert mit dem Teil mit
       const p = this._zuDok(e), l = a.zTipp || a.lTipp || a.sTipp;
@@ -555,7 +605,7 @@ export class Editor {
     const imRahmen = (l) => p[0] > l.minX - tol && p[0] < l.maxX + tol && p[1] > l.minY - tol && p[1] < l.maxY + tol;
     const hl = (this._handLabels || []).find(imRahmen);
     if (hl) return { handLabel: hl };
-    const wl = (this._wLabels || []).find(l => l.el && imRahmen(l) && this.winkelAenderbar(l.el));
+    const wl = (this._wLabels || []).find(l => l.el && imRahmen(l));
     if (wl) return { wTipp: wl };
     const ll = (this._lLabels || []).find(imRahmen);
     if (ll) return { lTipp: ll };
@@ -603,7 +653,7 @@ export class Editor {
       else if (versteckt) this.handWerteZeigen(el);
       else this.hooks.onMassAnfrage?.({ bauteil: el, index: i, wert: el.masse?.[i], hand: el.masseHand?.[i] });
     } else if (a.wTipp) {
-      this.hooks.onMassAnfrage?.({ winkelVon: a.wTipp.el, ecke: a.wTipp.ecke, wert: Math.ceil(a.wTipp.grad - 0.05) });
+      if (this.winkelAenderbar(a.wTipp.el)) this.hooks.onMassAnfrage?.({ winkelVon: a.wTipp.el, ecke: a.wTipp.ecke, wert: Math.ceil(a.wTipp.grad - 0.05) });
     } else if (a.lTipp) {
       this.hooks.onMassAnfrage?.({ laengeVon: a.lTipp.el, wert: a.lTipp.el.laenge });
     } else if (a.zTipp) {
@@ -1424,11 +1474,26 @@ export class Editor {
         const m = 4;
         return [...this._mLabels, ...this._wLabels].some(l => l.minX - m < k.maxX && l.maxX + m > k.minX && l.minY - m < k.maxY && l.maxY + m > k.minY);
       };
-      const wahl = [platz(1, 0), platz(-1, 0), platz(1, gr * 0.9), platz(-1, gr * 0.9), platz(1, gr * 1.8), platz(-1, gr * 1.8), platz(1, gr * 2.7), platz(-1, gr * 2.7), platz(1, gr * 3.6), platz(-1, gr * 3.6)];
+      // kurzer Schenkel am Anfang oder Ende des Teils (Umschlag, Tropfkante): Zahl am freien Ende in Verlängerung
+      const vor = [];
+      if (!seite && linien.length >= 3 && Math.hypot(b[0] - a[0], b[1] - a[1]) < gr * 2.4) {
+        const letzter = schenkelListe(el).slice(-1)[0];
+        const ende = +i === 0 ? [a, b] : (+i === letzter ? [b, a] : null);
+        if (ende) {
+          const [frei, fest] = ende, l = Math.hypot(frei[0] - fest[0], frei[1] - fest[1]) || 1;
+          const ex = (frei[0] - fest[0]) / l, ey = (frei[1] - fest[1]) / l;
+          for (const weiter of [0, gr * 0.5]) {
+            const d = ab + weiter + Math.abs(ex) * hw + Math.abs(ey) * hh;
+            const mx = frei[0] + ex * d, my = frei[1] + ey * d;
+            vor.push({ minX: mx - hw, maxX: mx + hw, minY: my - hh, maxY: my + hh, mx, my, amEnde: true });
+          }
+        }
+      }
+      const wahl = [...vor, platz(1, 0), platz(-1, 0), platz(1, gr * 0.9), platz(-1, gr * 0.9), platz(1, gr * 1.8), platz(-1, gr * 1.8), platz(1, gr * 2.7), platz(-1, gr * 2.7), platz(1, gr * 3.6), platz(-1, gr * 3.6)];
       const k = wahl.find(x => !belegt(x)) || wahl[0];
       ctx.save();
       // weggerückte Zahl (kurzer Schenkel zwischen Winkelscheiben): dünner Strich zum Schenkel
-      if (Math.hypot(k.mx - st.m[0], k.my - st.m[1]) > ab + gr * 1.6 + Math.max(hw, hh)) {
+      if (!k.amEnde && Math.hypot(k.mx - st.m[0], k.my - st.m[1]) > ab + gr * 1.6 + Math.max(hw, hh)) {
         const l = Math.hypot(k.mx - st.m[0], k.my - st.m[1]), ex = (k.mx - st.m[0]) / l, ey = (k.my - st.m[1]) / l;
         ctx.strokeStyle = '#aab0b9'; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(st.m[0] + ex * ab, st.m[1] + ey * ab); ctx.lineTo(k.mx - ex * (Math.max(hw, hh) + 6), k.my - ey * (Math.max(hw, hh) + 6)); ctx.stroke();
@@ -1462,6 +1527,23 @@ export class Editor {
       this._sLabels.push(lab);
       ctx.restore();
     }
+    // v48: erst die Maßzahlen aller Teile (sie stehen an ihrem Schenkel), danach suchen sich die Winkelscheiben ihren Platz
+    const mitMass = this.elemente.filter(el => istBauteil(el) && Object.keys(zuschnitt(el, this.elemente).werte).length);
+    for (const el of mitMass) {
+      ctx.save();
+      ctx.fillStyle = el.farbe;
+      ctx.font = '50px sans-serif';
+      for (const [i, wert] of Object.entries(el.masse || {})) {
+        if (el.masseHand?.[i]) continue; // die geschriebene Zahl steht noch da
+        zahlAmSchenkel(el, i, zahlText(wert), 50, false);
+      }
+      ctx.restore();
+    }
+    for (const el of mitMass) {
+      const scheiben = winkelPlaetze(el, (q) => q, WINKEL_R, this._wLabels, this._mLabels);
+      this._wLabels.push(...scheiben);
+      winkelScheibenZeichnen(ctx, scheiben);
+    }
     // Positionsnummern wie in der Kantliste, sobald es mehr als ein bemaßtes Teil gibt
     const liste = kantliste(this.elemente);
     const pos = new Map(liste.length > 1 ? liste.map(k => [k.el, k.pos]) : []);
@@ -1474,16 +1556,6 @@ export class Editor {
       ctx.save();
       ctx.fillStyle = el.farbe;
       ctx.font = `${gr}px sans-serif`;
-      // eingetippte Maße (nicht die handschriftlichen, die stehen schon da)
-      // erst die Lage der Winkelscheiben, dann die Zahlen (sie weichen den Scheiben aus), dann die Scheiben zeichnen
-      const scheiben = winkelPlaetze(el, (q) => q, 54, this._wLabels);
-      this._wLabels.push(...scheiben);
-      for (const [i, wert] of Object.entries(el.masse || {})) {
-        if (el.masseHand?.[i]) continue;
-        zahlAmSchenkel(el, i, zahlText(wert), gr, false);
-      }
-      ctx.font = `${gr}px sans-serif`;
-      winkelScheibenZeichnen(ctx, scheiben);
       ctx.fillStyle = el.farbe;
       ctx.textAlign = 'left';
       const r = rahmenVon(el, this);
