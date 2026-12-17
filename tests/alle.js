@@ -868,6 +868,94 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(await ed(() => window.aufmassApp.editor.elemente.length), 2, 'Zurück holt den radierten Strich');
   });
 
+  await test('Winkel: Scheibe antippen ändert den Biegewinkel, geschriebene Zahl mit Grad-Zeichen auch', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await ed(() => { const e = window.aufmassApp.editor; e.elemente.push({ typ: 'linienzug', punkte: [[400, 700], [1000, 700], [1300, 1000]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } }); e._geaendert(); });
+    await p.waitForTimeout(200);
+    const winkel = () => ed(() => { const q = window.aufmassApp.editor.elemente[0].punkte, n = q.length; const a = Math.atan2(q[n - 2][1] - q[n - 3][1], q[n - 2][0] - q[n - 3][0]), b = Math.atan2(q[n - 1][1] - q[n - 2][1], q[n - 1][0] - q[n - 2][0]); return Math.round(Math.abs(b - a) * 180 / Math.PI * 10) / 10; });
+    gleich(await winkel(), 45, 'Ausgang 45 Grad');
+    const w = await ed(() => { const l = window.aufmassApp.editor._wLabels[0]; return l && { m: [(l.minX + l.maxX) / 2, (l.minY + l.maxY) / 2], ecke: l.ecke }; });
+    wahr(w && w.ecke === 1, 'Scheibe an der Ecke fehlt');
+    await p.mouse.click(...await S(...w.m));
+    await p.waitForSelector('#dlgMass[open]');
+    gleich(await p.textContent('#massTitel'), 'Biegewinkel (Grad)', 'Fenstertitel');
+    gleich(await p.inputValue('#massEingabe'), '45', 'bisheriger Winkel');
+    await p.fill('#massEingabe', '80'); await p.click('#massOk');
+    gleich(await winkel(), 80, 'Winkel getippt');
+    const lang = await ed(() => { const q = window.aufmassApp.editor.elemente[0].punkte; return [Math.round(Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1])), Math.round(Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1]))]; });
+    gleich(lang, [600, 424], 'Schenkellängen bleiben');
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].masse), { 0: 20, 1: 14 }, 'Maße bleiben');
+    await p.click('#btnZurueck');
+    gleich(await winkel(), 45, 'Zurück stellt den Winkel wieder her');
+    // geschrieben: "35" mit kleinem Kreis rechts oben, neben der Scheibe
+    const h = 110, x0 = w.m[0] - 60, y0 = w.m[1] + 130;
+    await schreibe('35', x0, y0, h);
+    const kreis = Array.from({ length: 13 }, (_, i) => [x0 + h * 1.55 + 14 * Math.cos(i / 12 * 2 * Math.PI), y0 + 16 + 14 * Math.sin(i / 12 * 2 * Math.PI)]);
+    await strich(kreis, 1);
+    await p.waitForTimeout(2600);
+    gleich(await winkel(), 35, 'Winkel geschrieben');
+    gleich(await ed(() => { const e = window.aufmassApp.editor; return [e.elemente.length, e.elemente[0].masse]; }), [1, { 0: 20, 1: 14 }], 'Handschrift weg, kein Schenkelmaß daraus');
+    // Freihand-Teil: Winkel setzen macht es zum geraden Zug
+    await leeren();
+    await strich([[400, 700], [1000, 700], [1300, 1000]], 30);
+    await p.waitForTimeout(300);
+    await ed(() => { const e = window.aufmassApp.editor; e.schenkelMassSetzen(e.elemente[0], 0, 20); });
+    await p.waitForTimeout(200);
+    const f = await ed(() => { const e = window.aufmassApp.editor, el = e.elemente[0], l = e._wLabels[0]; return { typ: el.typ, kann: e.winkelAenderbar(el), ecke: l?.ecke, ok: l ? e.biegewinkelSetzen(el, l.ecke, 60) : false, danach: el.typ, punkte: el.punkte.length }; });
+    gleich([f.typ, f.kann, f.ok, f.danach, f.punkte], ['strich', true, true, 'linienzug', 3], 'Freihand-Teil');
+    gleich(await winkel(), 60, 'Winkel am Freihand-Teil');
+    await leeren();
+  });
+
+  await test('Maßzahlen stehen waagrecht und frei: nicht auf Linien, nicht aufeinander, Z weicht aus', async () => {
+    await leeren();
+    await ed(() => {
+      const e = window.aufmassApp.editor;
+      // schräger Schenkel, senkrechter Schenkel, Umschlag nach rechts unten zurück (wie ein Tropfblech mit Umschlag)
+      e.elemente.push({ typ: 'linienzug', punkte: [[700, 600], [1100, 500], [1100, 1100], [1118, 1100], [1118, 1020]], ohneMass: [2], farbe: '#111111', breite: 8, masse: { 0: 9, 1: 26, 3: 2 } });
+      e._geaendert();
+    });
+    await p.waitForTimeout(200);
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor, el = e.elemente[0], labels = e._mLabels.filter(l => l.el === el);
+      const aufLinie = labels.some(l => { for (let j = 0; j < el.punkte.length - 1; j++) for (let t = 0; t <= 40; t++) { const x = el.punkte[j][0] + (el.punkte[j + 1][0] - el.punkte[j][0]) * t / 40, y = el.punkte[j][1] + (el.punkte[j + 1][1] - el.punkte[j][1]) * t / 40; if (x > l.minX && x < l.maxX && y > l.minY && y < l.maxY) return true; } return false; });
+      const trifft = (a, b) => a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+      const aufeinander = labels.some((a, i) => labels.some((b, k) => k > i && trifft(a, b)));
+      const z = e._zLabels.find(l => l.el === el);
+      const zAufZahl = z ? labels.some(l => trifft(l, z)) : null;
+      const quer = labels.every(l => (l.maxX - l.minX) >= (l.maxY - l.minY) * 0.5); // waagrechte Schrift: nie hochkant schmal
+      return { anzahl: labels.length, aufLinie, aufeinander, zAufZahl, quer };
+    });
+    gleich(r, { anzahl: 3, aufLinie: false, aufeinander: false, zAufZahl: false, quer: true }, 'Lage der Maßzahlen');
+    // gedruckte Zahl bleibt antippbar
+    const l = await ed(() => { const q = window.aufmassApp.editor._mLabels[0]; return [(q.minX + q.maxX) / 2, (q.minY + q.maxY) / 2]; });
+    wahr(await ed((l) => !!window.aufmassApp.editor._massZahlBei(l), l), 'gedruckte Zahl nicht antippbar');
+    await leeren();
+  });
+
+  await test('Länge geschrieben: Handschrift verschwindet auch bei ausgeschalteter Druckschrift; Kantliste-Haken ab Werk an; Stift-Test', async () => {
+    await leeren();
+    await ed(() => window.aufmassApp.druckschriftSetzen(false));
+    await p.click('[data-wz=stift]');
+    await ed(() => { const e = window.aufmassApp.editor; e.elemente.push({ typ: 'linienzug', punkte: [[400, 700], [1000, 700], [1000, 1100]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } }); e._geaendert(); });
+    const h = 110, x0 = 500, y0 = 1300; // unter dem Teil, nicht auf der Z-Anzeige
+    await schreibe('15', x0, y0, h);
+    const welle = (x, y, b, a) => Array.from({ length: 25 }, (_, i) => [x + b * i / 24, y - a * Math.sin(i / 24 * 4 * Math.PI)]);
+    await strich(welle(x0 + h * 1.75, y0 + h * 0.8, h * 0.8, h * 0.14), 1);
+    await p.waitForTimeout(2600);
+    gleich(await ed(() => { const e = window.aufmassApp.editor; return [e.elemente[0].laenge, e.elemente.length]; }), [15, 1], 'Länge übernommen, Handschrift weg');
+    wahr(await ed(() => document.getElementById('spKantliste').checked), 'Haken Kantliste ist ab Werk gesetzt');
+    await p.click('#btnStiftTest');
+    await p.waitForSelector('#dlgStift[open]');
+    await ed(() => document.getElementById('stiftFeld').dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'pen', button: 2, buttons: 2, pressure: 0.4, bubbles: true, cancelable: true })));
+    const text = await p.textContent('#stiftWerte');
+    wahr(/Gerät: pen/.test(text) && /buttons: 2/.test(text) && /Radieren würde: JA/.test(text), 'Stift-Test zeigt die Werte: ' + text);
+    await p.waitForFunction(() => /aufmass-v\d+/.test(document.getElementById('stiftVersion').textContent));
+    await p.click('#stiftZu');
+    await leeren();
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();

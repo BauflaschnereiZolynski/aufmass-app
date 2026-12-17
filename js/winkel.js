@@ -27,15 +27,15 @@ export function zugZuSchenkeln(punkte, ohneMass = []) {
     if (ohne.has(i) && vor != null && i + 1 < punkte.length - 1) {
       const n = seg(i + 1);
       if (Math.abs(norm(n.r - vor)) > 165) {
-        schenkel.push({ laenge: n.laenge, winkel: 0, seite: norm(s.r - vor) >= 0 ? 1 : -1, umschlag: true, spalt: s.laenge, ohne: ohne.has(i + 1) });
+        schenkel.push({ laenge: n.laenge, winkel: 0, seite: norm(s.r - vor) >= 0 ? 1 : -1, umschlag: true, spalt: s.laenge, ohne: ohne.has(i + 1), ab: i + 1 });
         vor = n.r; i++;
         continue;
       }
     }
-    if (vor == null) schenkel.push({ laenge: s.laenge, richtung: s.r, seite: 1, umschlag: false, ohne: ohne.has(i) });
+    if (vor == null) schenkel.push({ laenge: s.laenge, richtung: s.r, seite: 1, umschlag: false, ohne: ohne.has(i), ab: i });
     else {
       const dreh = norm(s.r - vor);
-      schenkel.push({ laenge: s.laenge, winkel: 180 - Math.abs(dreh), seite: dreh >= 0 ? 1 : -1, umschlag: false, ohne: ohne.has(i) });
+      schenkel.push({ laenge: s.laenge, winkel: 180 - Math.abs(dreh), seite: dreh >= 0 ? 1 : -1, umschlag: false, ohne: ohne.has(i), ab: i }); // ab: Ecke, an der der Schenkel beginnt
     }
     vor = s.r;
   }
@@ -149,7 +149,7 @@ export function biegungen(punkte, ohne = []) {
     const innen = Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1]))) * GRAD;
     const grad = 180 - innen;
     if (grad < 1 || grad > 175 || Math.abs(grad - 90) < 1) continue;
-    liste.push({ p, grad, u, v });
+    liste.push({ p, grad, u, v, i });
   }
   return liste;
 }
