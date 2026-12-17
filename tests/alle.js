@@ -879,10 +879,30 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const w = e._wLabels, m = e._mLabels; let zw = 0, ww = 0;
       for (const x of m) for (const y of w) if (x.minX < y.maxX && x.maxX > y.minX && x.minY < y.maxY && x.maxY > y.minY) zw++;
       const mitte = (l) => [(l.minX + l.maxX) / 2, (l.minY + l.maxY) / 2];
-      for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++) { const a = mitte(w[i]), b = mitte(w[j]); if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 108) ww++; }
-      return { scheiben: w.length >= 6, zahlen: m.length >= 9, zw, ww };
+      for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++) { const a = mitte(w[i]), b = mitte(w[j]); if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 72) ww++; }
+      // v48: jede Zahl steht nah an ihrem Schenkel (Mitte oder freies Ende), kein Hilfsstrich einer Scheibe läuft durch eine Zahl
+      let fern = 0, kreuz = 0;
+      for (const x of m) {
+        const q = x.el.punkte, a = q[x.i], b = q[x.i + 1], c = mitte(x);
+        const d = Math.min(Math.hypot(c[0] - (a[0] + b[0]) / 2, c[1] - (a[1] + b[1]) / 2), Math.hypot(c[0] - a[0], c[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1]));
+        if (d > 110) fern++;
+      }
+      for (const y of w) {
+        if (!y.strich) continue;
+        const c = mitte(y);
+        for (let t = 1; t < 40; t++) { const px = y.px + (c[0] - y.px) * t / 40, py = y.py + (c[1] - y.py) * t / 40; if (m.some(x => px > x.minX && px < x.maxX && py > x.minY && py < x.maxY)) { kreuz++; break; } }
+      }
+      return { scheiben: w.length >= 6, zahlen: m.length >= 9, zw, ww, fern, kreuz, radius: w[0].r };
     });
-    gleich(r, { scheiben: true, zahlen: true, zw: 0, ww: 0 }, 'Überdeckungen');
+    gleich(r, { scheiben: true, zahlen: true, zw: 0, ww: 0, fern: 0, kreuz: 0, radius: 36 }, 'Überdeckungen');
+    // Scheibe von Hand ziehen: Lage wird am Teil gespeichert, kurzer Tipp öffnet weiter das Winkelfeld
+    await p.click('[data-wz=stift]');
+    const n0 = await ed(() => window.aufmassApp.editor.elemente.filter(x => x.typ === 'strich').length);
+    const sm = await ed(() => { const l = window.aufmassApp.editor._wLabels[0]; return [(l.minX + l.maxX) / 2, (l.minY + l.maxY) / 2, l.ecke]; });
+    const [ax, ay] = await S(sm[0], sm[1]), [bx, by] = await S(sm[0] - 200, sm[1] - 150);
+    await p.mouse.move(ax, ay); await p.mouse.down(); await p.mouse.move((ax + bx) / 2, (ay + by) / 2, { steps: 4 }); await p.mouse.move(bx, by, { steps: 4 }); await p.mouse.up();
+    const nach = await ed((ecke) => { const e = window.aufmassApp.editor, l = e._wLabels[0]; return { off: !!l.el.wOff?.[ecke], m: [(l.minX + l.maxX) / 2, (l.minY + l.maxY) / 2], n: e.elemente.filter(x => x.typ === 'strich').length, dlg: document.getElementById('dlgMass').open }; }, sm[2]);
+    wahr(nach.off && Math.abs(nach.m[0] - (sm[0] - 200)) < 6 && Math.abs(nach.m[1] - (sm[1] - 150)) < 6 && nach.n === n0 && !nach.dlg, 'Scheibe verschoben: ' + JSON.stringify(nach));
     await ed(() => { const e = window.aufmassApp.editor; e.elemente.length = 0; e.zeichnen(); });
   });
 
