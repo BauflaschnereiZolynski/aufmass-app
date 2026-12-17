@@ -1943,27 +1943,9 @@ $('stiftAktualisieren').onclick = () => jetztAktualisieren('aufmass', (text) => 
   window.addEventListener('blur', () => los());
 }
 
-// ---------- Stift-Test (v45): zeigt, was der Stift meldet, damit der Knopf am Stift richtig eingestellt werden kann ----------
+// ---------- Version (v55): zeigt die Fassung und lädt auf Wunsch die neueste. Der Stift-Test ist entfallen. ----------
 {
-  const feld = $('stiftFeld'), aus = $('stiftWerte');
-  let hoechst = {};
-  const zeigen = (e, art) => {
-    e.preventDefault();
-    hoechst = { buttons: Math.max(hoechst.buttons || 0, e.buttons || 0), button: Math.max(hoechst.button ?? -1, e.button ?? -1) };
-    aus.textContent = [
-      `Ereignis: ${art}`,
-      `Gerät: ${e.pointerType || '?'}`,
-      `button: ${e.button}    buttons: ${e.buttons}`,
-      `höchster Wert bisher: button ${hoechst.button}, buttons ${hoechst.buttons}`,
-      `Druck: ${(e.pressure ?? 0).toFixed(2)}    Neigung: ${e.tiltX ?? 0} / ${e.tiltY ?? 0}`,
-      `Radieren würde: ${e.pointerType === 'pen' && (((e.buttons || 0) & 34) !== 0 || e.button === 5 || e.button === 2) ? 'JA' : 'nein'}`,
-    ].join('\n');
-  };
-  for (const art of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) feld.addEventListener(art, (e) => zeigen(e, art));
-  feld.addEventListener('contextmenu', (e) => { e.preventDefault(); aus.textContent += `\nKontextmenü ausgelöst (gemeldet als: ${e.pointerType || 'ohne Angabe'})`; });
   $('btnStiftTest').onclick = () => {
-    hoechst = {};
-    aus.textContent = 'Noch nichts gemeldet.';
     $('stiftVersion').textContent = 'Version wird gelesen …';
     fetch('sw.js', { cache: 'no-store' }).then(r => r.text()).then(t => { $('stiftVersion').textContent = 'Version: ' + (t.match(/VERSION = '([^']+)'/)?.[1] || 'unbekannt'); }).catch(() => { $('stiftVersion').textContent = 'Version: nicht lesbar'; });
     $('dlgStift').showModal();

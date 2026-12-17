@@ -191,3 +191,29 @@ table.kant button.abschnittKnopf { white-space: pre-line; text-align: right; min
 .winkelTabelle button.schenkelWeg { min-width: 40px; color: #b3261e; }
 .schenkelDazu { flex: 1 1 100%; justify-content: flex-start; gap: 8px; margin-top: 6px; }
 .detailListe button.standardGeaendert { border-style: solid; border-color: #303F70; }
+
+/* v55: zweite Zeile oben mit Schaltern und Befehlen (Raster, Grundriss, Finger, Druck, Blatt, Kantliste, Ordnen, Öffnen, Version, Neu) */
+:root { --oben: 58px; }
+.leisteOben { position: fixed; top: var(--kopf); left: var(--leiste); right: 0; height: var(--oben); background: var(--hell); border-bottom: 1px solid var(--rand); display: flex; align-items: center; gap: 4px; padding: 0 8px; overflow-x: auto; overflow-y: hidden; z-index: 1; scrollbar-width: none; }
+.leisteOben::-webkit-scrollbar { display: none; }
+.leisteOben button { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 66px; height: 50px; padding: 2px 6px; border-color: transparent; background: transparent; }
+.leisteOben button small { font-size: 11px; white-space: nowrap; }
+.leisteOben button svg { width: 24px; height: 24px; }
+.leisteOben button.aktiv { background: #dbe8f7; border-color: var(--akzent); color: var(--blau); }
+.leisteOben button:disabled { opacity: 0.35; }
+.leisteOben .schalter:not(.aktiv) { opacity: 0.55; }
+.leisteOben button[hidden] { display: none; }
+.flaeche { top: calc(var(--kopf) + var(--oben)); }
+@media print { .leisteOben { display: none; } }
+/* niedriger Bildschirm (Tablet quer): Werkzeuge links in zwei Spalten, damit nichts geschoben werden muss */
+@media (max-height: 760px) {
+  :root { --leiste: 128px; }
+  .leiste .gruppe:first-child { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .leiste .st { width: 23%; flex: 0 0 23%; }
+  .leiste .farben { justify-content: flex-start; gap: 8px; }
+}
+/* schmaler Bildschirm (Tablet hoch): die obere Zeile bricht in zwei Reihen um */
+@media (max-width: 760px) {
+  :root { --oben: 112px; }
+  .leisteOben { flex-wrap: wrap; align-content: center; overflow: hidden; row-gap: 2px; }
+}
