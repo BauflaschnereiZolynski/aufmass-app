@@ -33,6 +33,7 @@ const Z = {
 
 const ergebnisse = [];
 async function test(name, fn) {
+  if (process.env.NUR && !name.includes(process.env.NUR)) return; // einzelne Tests: NUR="Grundriss" node tests/alle.js
   try { await fn(); ergebnisse.push([true, name]); console.log('  ok     ', name); }
   catch (e) { ergebnisse.push([false, name]); console.log('  FEHLER ', name, '\n          ', String(e.message || e).split('\n')[0]); }
 }
@@ -50,7 +51,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
   const p = await kontext.newPage();
   const fehler = [];
   p.on('pageerror', e => fehler.push(String(e)));
-  p.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) fehler.push(m.text()); });
+  p.on('console', m => { if (process.env.NUR && /^DBG/.test(m.text())) console.log(m.text()); if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) fehler.push(m.text()); });
   await p.goto(basis);
   await p.waitForFunction(() => window.aufmassApp);
   await p.waitForTimeout(600);
@@ -868,6 +869,52 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(await ed(() => window.aufmassApp.editor.elemente.length), 2, 'Zurück holt den radierten Strich');
   });
 
+  await test('Knopf am Stift als Menü-Befehl: Knopf plus Tipp schaltet den Radierer an und aus, der Tipp hinterlässt nichts', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await strich([[400, 600], [700, 650], [1000, 600]]);
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor, c = e.canvas, b = c.getBoundingClientRect(), v = e.view;
+      const halten = c.setPointerCapture; c.setPointerCapture = () => {};
+      const ev = (x, y, buttons) => ({ pointerId: 78, pointerType: 'pen', clientX: b.left + v.ox + x * v.s, clientY: b.top + v.oy + y * v.s, buttons, button: buttons ? 0 : -1, pressure: 0.5, preventDefault() {} });
+      const menue = (typ) => c.dispatchEvent(new PointerEvent('contextmenu', { pointerType: typ, bubbles: true, cancelable: true }));
+      const erg = {};
+      // Tipp auf eine freie Stelle setzt einen Punkt, danach kommt der Menü-Befehl
+      e._down(ev(1500, 1500, 1)); e._up(ev(1500, 1500, 0));
+      erg.mitPunkt = e.elemente.length;
+      erg.unterdrueckt = !menue('pen');
+      erg.an = [e.werkzeug, e.elemente.length, document.querySelector('.wz.aktiv').dataset.wz];
+      // Finger lange halten schaltet nicht um
+      e._stiftZeit = 0; e._knopfZeit = 0;
+      menue('touch');
+      erg.finger = e.werkzeug;
+      // Zurückschalten: Tipp mit dem Radierer auf den Strich würde ihn löschen, das wird zurückgenommen
+      e._down(ev(700, 650, 1)); e._up(ev(700, 650, 0));
+      erg.radiert = e.elemente.length;
+      menue('pen');
+      erg.aus = [e.werkzeug, e.elemente.length];
+      // Menü-Befehl während des Strichs: Strich wird verworfen
+      e._knopfZeit = 0;
+      e._down(ev(400, 1000, 1)); e._move(ev(420, 1005, 1));
+      menue('pen');
+      e._up(ev(420, 1005, 0));
+      erg.waehrend = [e.werkzeug, e.elemente.length];
+      e._knopfZeit = 0; e._knopfTipp = null; menue('pen');
+      erg.ende = e.werkzeug;
+      c.setPointerCapture = halten;
+      return erg;
+    });
+    gleich(r.mitPunkt, 2, 'Tipp setzt zunächst einen Punkt');
+    wahr(r.unterdrueckt, 'Menü des Tablets wird unterdrückt');
+    gleich(r.an, ['radierer', 1, 'radierer'], 'Radierer an, Punkt wieder weg, Leiste zeigt es');
+    gleich(r.finger, 'radierer', 'Finger schaltet nicht um');
+    gleich(r.radiert, 0, 'Tipp mit dem Radierer löscht zunächst');
+    gleich(r.aus, ['stift', 1], 'zurück auf Freihand, der Strich ist wieder da');
+    gleich(r.waehrend, ['radierer', 1], 'Strich verworfen, Radierer an');
+    gleich(r.ende, 'stift', 'am Ende wieder Freihand');
+    await leeren();
+  });
+
   await test('Winkelscheiben und Maßzahlen überdecken sich nicht (kurzer Schenkel zwischen zwei Biegungen)', async () => {
     await p.reload(); await p.waitForFunction(() => window.aufmassApp); await p.waitForTimeout(300);
     const r = await ed(() => {
@@ -1026,6 +1073,36 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     z = await stand();
     gleich([z.l, z.n], [[3, null], 2], 'Länge mit Meter-Zeichen am näheren Teil');
     await ed(() => window.aufmassApp.editor.schenkelWaehlen(null));
+  });
+  await test('Grundriss: Zahl mit Meter-Zeichen neben einer Seite wird Seitenmaß, auch mit flacher schräger Welle und kleiner 0 vor dem Komma', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await ed(() => { const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[300, 600], [900, 600], [900, 1000]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } });
+      e.elemente.push({ typ: 'linienzug', punkte: [[1900, 500], [1900, 1000], [2500, 1000], [2500, 500]], farbe: '#111111', breite: 8, kantteil: false, summe: true });
+      e._geaendert(); });
+    await p.waitForTimeout(200);
+    // flache Welle, die schräg nach unten läuft (wie von Hand geschrieben)
+    const welle = (x, y, b, a, schraeg) => Array.from({ length: 31 }, (_, i) => [x + b * i / 30, y + schraeg * i / 30 - a * Math.sin(i / 30 * 5 * Math.PI)]);
+    const h = 100;
+    await schreibe('2', 2050, 660, h);
+    await strich(welle(2050 + h * 0.9, 660 + h * 0.75, h * 1.1, h * 0.07, h * 0.12), 1);
+    await p.waitForTimeout(2600);
+    const stand = () => ed(() => { const e = window.aufmassApp.editor; return { seiten: e.elemente[1].seiten || {}, l: e.elemente[0].laenge ?? null, striche: e.elemente.filter(x => x.typ === 'strich').length }; });
+    let z = await stand();
+    gleich([z.seiten, z.l, z.striche], [{ 0: 2 }, null, 0], 'Seitenmaß links, Profil bleibt ohne Länge, Handschrift weg');
+    // 0,5 mit kleiner Null an der unteren Seite
+    const x0 = 2100, y0 = 790; // über der unteren Seite; darunter steht die Anzeige der Gesamtlänge
+    // der Hinweis "übernommen" darf die Schreibfläche nicht mehr verdecken
+    for (const q of [[x0, y0], [x0 + 300, y0 + 120]]) { const [tx, ty] = await S(...q); await p.waitForFunction(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', [tx, ty], { timeout: 15000 }); }
+    // langsam gezogen, sonst gilt der kleine Kreis im verkleinerten Blatt als Tipp
+    await strich(arc(x0 + 22, y0 + h * 0.62, 20, 26, -90, 270, 20), 3);
+    await strich([[x0 + 55, y0 + h * 0.95], [x0 + 50, y0 + h * 1.12]]);
+    for (const st of Z['5']) await strich(st.map(([u, w]) => [x0 + 62 + u * h, y0 + w * h]));
+    await strich(welle(x0 + 62 + h * 0.85, y0 + h * 0.75, h * 1.1, h * 0.07, h * 0.1), 1);
+    await p.waitForTimeout(2600);
+    z = await stand();
+    gleich([z.seiten, z.striche], [{ 0: 2, 1: 0.5 }, 0], '0,5 m an der unteren Seite');
   });
   await test('Abschnitte: mehrere Längen an einem Profil, geschrieben nacheinander und als 3 x 5, Liste zum Ändern, Kantliste', async () => {
     await leeren();

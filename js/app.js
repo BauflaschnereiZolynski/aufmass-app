@@ -22,6 +22,7 @@ const editor = new Editor($('blatt'), {
   onAenderung: entwurfMerken,
   onTextAnfrage: textDialog,
   onZustand: knoepfeAktualisieren,
+  onStiftKnopf: (an) => toast(an ? 'Radierer an. Knopf am Stift und tippen schaltet zurück.' : 'Radierer aus.'),
   onAuswahl: auswahlLeisteZeigen,
   onKopfAntippen: kopfDialog,
   onInfoAntippen: infoDialog,
@@ -80,7 +81,7 @@ function siehtNachZahlAus(striche, erg) {
   if (erg.minP < 0.6) return false;
   for (const t of erg.teile) {
     const w = t.r.maxX - t.r.minX, h = t.r.maxY - t.r.minY;
-    if (h < 0.5 * hoehe) return false; // Ziffern sind etwa gleich hoch
+    if (h < (t.ziffer === '0' && erg.teile.length > 1 ? 0.35 : 0.5) * hoehe) return false; // Ziffern sind etwa gleich hoch; eine 0 vor dem Komma wird oft kleiner geschrieben
     // lange waagrechte Striche sind keine Ziffern; die 1 mit langem Aufstrich darf breiter sein
     if (w > (t.ziffer === '1' ? 1.8 : 1.3) * h) return false;
   }
@@ -348,6 +349,17 @@ async function handAuswerten(gruppe) {
         // für die Länge angetipptes Teil, sonst das Teil, neben dem die Zahl steht; ein angetippter Schenkel zählt nur ohne Teil in der Nähe
         // für die Länge angetipptes Teil (dort wird angehängt), sonst das Teil, neben dem die Zahl steht; ein angetippter Schenkel zählt nur ohne Teil in der Nähe
         const gewaehlt = editor.laengeGewaehlt();
+        // Seite eines Umrisses mit Gesamtlänge (Grundriss), wenn sie näher liegt als jeder Schenkel: Seitenmaß in Metern
+        const weitS = Math.max(350, Math.max(rr.maxX - rr.minX, zh) * 3);
+        const seiteM = gewaehlt ? null : editor.seiteNahe(gelesen.mitte, weitS);
+        const schenkelM = seiteM ? editor.schenkelNahe(gelesen.mitte, weitS) : null;
+        if (seiteM && (!schenkelM || seiteM.d <= schenkelM.d)) {
+          const wert = await seiteSetzen(seiteM.el, seiteM.i, { wert: gelesen.erg.wert, frage: false }, false, false);
+          if (wert == null) return;
+          spaeterEntfernen(klein);
+          toast(`${meterText(wert)} m übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seiteM.el, index: seiteM.i, wert: seiteM.el.seiten?.[seiteM.i], hand: seiteM.el.seitenHand?.[seiteM.i] }) });
+          return;
+        }
         const ziel = gewaehlt || editor.bauteilNahe(gelesen.mitte, Math.max(900, zh * 8)) || editor.gewaehlterSchenkel()?.el;
         if (!ziel) return;
         if (gewaehlt) abschnittAnhaengen(ziel, 1, gelesen.erg.wert);
