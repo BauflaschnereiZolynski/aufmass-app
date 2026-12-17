@@ -22,6 +22,8 @@ const editor = new Editor($('blatt'), {
   onAenderung: entwurfMerken,
   onTextAnfrage: textDialog,
   onZustand: knoepfeAktualisieren,
+  // v52: Wird hier gerade eine Zahl geschrieben? Dann zählt ein Tipp nicht als Antippen von Linie oder Anzeige.
+  schreibtBei: (p) => neueStriche.length > 0 && !weitWeg({ minX: p[0], maxX: p[0], minY: p[1], maxY: p[1] }),
   onStiftKnopf: (an) => toast(an ? 'Radierer an. Knopf am Stift und tippen schaltet zurück.' : 'Radierer aus.'),
   onAuswahl: auswahlLeisteZeigen,
   onKopfAntippen: kopfDialog,
@@ -1147,6 +1149,12 @@ document.querySelectorAll('.fa').forEach(b => b.addEventListener('click', () => 
 $('btnZurueck').onclick = () => editor.rueckgaengig();
 $('btnVor').onclick = () => editor.wiederholen();
 $('btnRaster').onclick = () => { editor.raster = !editor.raster; knoepfeAktualisieren(); editor.zeichnen(); };
+// v52: Zeichenmodus Grundriss
+$('btnGrundriss').onclick = () => {
+  editor.grundriss = !editor.grundriss;
+  knoepfeAktualisieren();
+  toast(editor.grundriss ? 'Grundriss an: Neue Linien sind Grundriss. Zahlen daneben sind Längen in Metern.' : 'Grundriss aus: Neue Linien sind wieder Profile.');
+};
 $('btnFinger').onclick = () => { editor.fingerZeichnet = !editor.fingerZeichnet; knoepfeAktualisieren(); };
 $('btnEinpassen').onclick = () => editor.einpassen();
 $('btnNeu').onclick = async () => {
@@ -1163,6 +1171,7 @@ function knoepfeAktualisieren() {
   $('btnZurueck').disabled = !editor.verlauf.length;
   $('btnVor').disabled = !editor.zukunft.length;
   $('btnRaster').classList.toggle('aktiv', editor.raster);
+  $('btnGrundriss').classList.toggle('aktiv', editor.grundriss);
   $('btnFinger').classList.toggle('aktiv', editor.fingerZeichnet);
   $('btnDruck').classList.toggle('aktiv', druckschrift);
   // Knopf am Stift gedrückt: Die Leiste zeigt den Radierer, danach wieder das gewählte Werkzeug
@@ -1679,6 +1688,7 @@ let oeffnenAnfrage = 0;
 async function oeffnenDialog() {
   const ul = $('oeffnenListe');
   const zeile = (text) => { const li = document.createElement('li'); li.className = 'leer'; li.textContent = text; ul.replaceChildren(li); };
+  $('oeffnenPdfNeu').hidden = true;
   $('dlgOeffnen').showModal();
   const nr = ++oeffnenAnfrage;
   if (!sp.istEingerichtet() || !sp.angemeldet() || !ordner) {
@@ -1705,6 +1715,23 @@ async function oeffnenDialog() {
     if (nr !== oeffnenAnfrage) return;
     if (!dateien.length) { zeile('In diesem Ordner liegt noch keine Zeichnung zum Weiterbearbeiten.'); return; }
     ul.replaceChildren();
+    $('oeffnenPdfNeu').hidden = false;
+    $('oeffnenPdfNeu').onclick = async () => {
+      if (!await frage(`Die PDFs zu ${dateien.length} Zeichnung${dateien.length === 1 ? '' : 'en'} in diesem Ordner werden mit der heutigen Darstellung neu erzeugt. Die alten PDFs bleiben im Versionsverlauf von SharePoint. Die Zeichnungen selbst bleiben unverändert.`, 'Neu erzeugen')) return;
+      $('dlgOeffnen').close();
+      try {
+        const vorhanden = new Set((await sp.dateienImOrdner(ordner.id, '.pdf', lw)).map(x => x.name.toLowerCase()));
+        const e = await pdfsNeuErzeugen(dateien, {
+          text: (d) => sp.dateiText(d.id, lw),
+          hochladen: (name, blob) => sp.hochladen(ordner.id, name, blob, lw, true),
+          vorhanden: (name) => vorhanden.has(name.toLowerCase()),
+          melde: status,
+        });
+        toast(`${e.neu} PDF neu erzeugt` + (e.ohne ? `, ${e.ohne} ohne PDF übersprungen` : '') + (e.fehler.length ? `, ${e.fehler.length} mit Fehler: ${e.fehler.join(', ')}` : '') + '.');
+      } catch (e) {
+        toast('PDFs neu erzeugen fehlgeschlagen: ' + fehlerArt(e).text + '.');
+      } finally { warteschlangeAnzeigen(); }
+    };
     for (const d of dateien) {
       const li = document.createElement('li');
       li.append(document.createTextNode(d.name.replace(/\.aufmass$/i, '')));
@@ -1728,6 +1755,57 @@ async function oeffnenDialog() {
   }
 }
 $('btnOeffnen').onclick = oeffnenDialog;
+
+// PDFs eines Ordners neu erzeugen (v52): jede Zeichnung wird kurz geladen, ihr PDF mit der heutigen Darstellung gebaut
+// und unter dem alten Namen ersetzt. Nur wo schon ein PDF gleichen Namens liegt. Das offene Blatt kommt danach zurück.
+async function pdfsNeuErzeugen(dateien, wege) {
+  const merk = { daten: editor.daten(), name: $('skizzenName').value, geoeffnet, pdf: $('spPdf').checked, png: $('spPng').checked, z: $('spZeichnung').checked, kant: $('spKantliste').checked };
+  const e = { neu: 0, ohne: 0, fehler: [] };
+  try {
+    for (const [i, d] of dateien.entries()) {
+      const basis = d.name.replace(/\.aufmass$/i, '');
+      if (!wege.vorhanden(basis + '.pdf')) { e.ohne++; continue; }
+      wege.melde?.(`PDF ${i + 1} von ${dateien.length}: ${basis}`);
+      try {
+        const inhalt = JSON.parse(await wege.text(d));
+        const daten = inhalt?.art === 'aufmass-zeichnung' ? inhalt.daten : inhalt;
+        if (!daten || !Array.isArray(daten.elemente)) throw new Error('keine Zeichnung');
+        editor.laden(daten);
+        $('skizzenName').value = inhalt?.name || '';
+        geoeffnet = basis;
+        $('spPdf').checked = true; $('spPng').checked = false; $('spZeichnung').checked = false;
+        $('spKantliste').checked = inhalt?.kantliste !== false; // ältere Dateien ohne das Feld: Kantliste anhängen, wenn es Teile gibt
+        const pdf = (await dateienErzeugen()).find(x => x.name.toLowerCase().endsWith('.pdf'));
+        await wege.hochladen(basis + '.pdf', pdf.blob);
+        e.neu++;
+      } catch { e.fehler.push(basis); }
+    }
+  } finally {
+    editor.laden(merk.daten);
+    $('skizzenName').value = merk.name;
+    geoeffnet = merk.geoeffnet;
+    $('spPdf').checked = merk.pdf; $('spPng').checked = merk.png; $('spZeichnung').checked = merk.z; $('spKantliste').checked = merk.kant;
+    editor.einpassen?.();
+    knoepfeAktualisieren();
+    wege.melde?.('');
+  }
+  return e;
+}
+
+// "Jetzt aktualisieren": holt die neueste Fassung sofort, statt beim zweiten Öffnen (eigener Speicher der App wird geleert, Daten in SharePoint bleiben)
+async function jetztAktualisieren(vorsatz, melde) {
+  if (!navigator.onLine) { melde('Ohne Internet geht das Aktualisieren nicht.'); return; }
+  melde('Aktualisiere …');
+  try {
+    const eigen = new URL('./', location.href).href;
+    const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+    await Promise.all(regs.filter(r => r.scope === eigen).map(r => r.unregister()));
+    const namen = await caches.keys();
+    await Promise.all(namen.filter(n => n.startsWith(vorsatz + '-')).map(n => caches.delete(n)));
+  } catch { /* dann lädt die Seite eben nur neu */ }
+  location.reload();
+}
+$('stiftAktualisieren').onclick = () => jetztAktualisieren('aufmass', (text) => { $('stiftVersion').textContent = text; });
 
 // ---------- Stift-Test (v45): zeigt, was der Stift meldet, damit der Knopf am Stift richtig eingestellt werden kann ----------
 {
@@ -1826,4 +1904,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, handAuswerten, druckschriftSetzen, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };
+window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };

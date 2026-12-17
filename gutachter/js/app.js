@@ -1139,7 +1139,31 @@ $('verschOk').onclick = async () => {
 };
 
 // Laufende Version klein unter den Bereichen (v28), damit man sieht, ob das Tablet aktuell ist
-fetch('sw.js', { cache: 'no-store' }).then(r => r.text()).then(t => { const v = t.match(/VERSION = '[a-z]+-v(\d+)'/)?.[1]; if (v && $('version')) $('version').textContent = `Version ${v}`; }).catch(() => {});
+fetch('sw.js', { cache: 'no-store' }).then(r => r.text()).then(t => {
+  const m = t.match(/VERSION = '([a-z]+)-v(\d+)'/);
+  const el = $('version');
+  if (!m || !el) return;
+  // v30: Antippen holt die neueste Fassung sofort
+  el.textContent = `Version ${m[2]} · aktualisieren`;
+  el.title = 'Neueste Fassung jetzt laden';
+  el.classList.add('tippbar');
+  el.onclick = () => jetztAktualisieren(m[1], (text) => { el.textContent = text; });
+}).catch(() => {});
+
+// "Jetzt aktualisieren": holt die neueste Fassung sofort, statt beim zweiten Öffnen (eigener Speicher der App wird geleert, Daten in SharePoint bleiben)
+async function jetztAktualisieren(vorsatz, melde) {
+  if (!navigator.onLine) { melde('Ohne Internet geht das Aktualisieren nicht.'); return; }
+  melde('Aktualisiere …');
+  try {
+    const eigen = new URL('./', location.href).href;
+    const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+    await Promise.all(regs.filter(r => r.scope === eigen).map(r => r.unregister()));
+    const namen = await caches.keys();
+    await Promise.all(namen.filter(n => n.startsWith(vorsatz + '-')).map(n => caches.delete(n)));
+  } catch { /* dann lädt die Seite eben nur neu */ }
+  location.reload();
+}
+
 
 // ---------- Bildbetrachter: an den Bildschirm angepasst, zwei Finger zoomen, wischen blättert ----------
 const schau = { liste: [], i: 0, s: 1, x: 0, y: 0, finger: new Map(), start: null, pdf: null };

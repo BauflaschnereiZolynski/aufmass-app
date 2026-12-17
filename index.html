@@ -66,6 +66,7 @@
   </div>
   <div class="gruppe">
     <button id="btnRaster" class="schalter aktiv" title="Kästchen ein/aus"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16"/></svg><small>Raster</small></button>
+    <button id="btnGrundriss" class="schalter" title="Zeichenmodus Grundriss: neue Linien sind Grundriss, Zahlen daneben sind Längen in Metern"><svg viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11z"/><path d="M4 14h16"/></svg><small>Grundriss</small></button>
     <button id="btnFinger" class="schalter aktiv" title="Mit dem Finger zeichnen ein/aus"><svg viewBox="0 0 24 24"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5M12 10V4a1.5 1.5 0 0 1 3 0v6M15 10V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-3l-2.5-4a1.5 1.5 0 0 1 2.5-1.5L9 14"/></svg><small>Finger</small></button>
  <button id="btnDruck" class="schalter aktiv" title="Handschrift durch Druckschrift ersetzen: erkannte Maße stehen nach kurzer Zeit gedruckt am Schenkel"><svg viewBox="0 0 24 24"><path d="M5 19l3.5-11h1L13 19M6.3 15h5.4"/><path d="M15 12h5M15 16h5M15 8h5"/></svg><small>Druck</small></button>
     <button id="btnDruckAlle" title="Alle handgeschriebenen, erkannten Maße dieses Blatts in Druckschrift umwandeln" hidden><svg viewBox="0 0 24 24"><path d="M4 7h10M4 12h7M4 17h10"/><path d="M16 9l4 3-4 3"/></svg><small>Maße in Druck</small></button>
@@ -160,7 +161,7 @@
   <div id="stiftFeld" style="height:160px;border:2px dashed #8a8f98;border-radius:8px;background:#eef0f3;touch-action:none"></div>
   <pre id="stiftWerte" style="margin:10px 0;font:15px/1.5 monospace;white-space:pre-wrap">Noch nichts gemeldet.</pre>
   <p id="stiftVersion" class="hinweis"></p>
-  <div class="knoepfe"><span class="luecke"></span><button id="stiftZu" class="primaer">Schließen</button></div>
+  <div class="knoepfe"><button id="stiftAktualisieren" title="Neueste Fassung der Zeichen-App jetzt laden. Der Entwurf auf dem Blatt bleibt erhalten.">Jetzt aktualisieren</button><span class="luecke"></span><button id="stiftZu" class="primaer">Schließen</button></div>
 </dialog>
 
 <dialog id="dlgKantliste" class="dlg gross">
@@ -181,6 +182,7 @@
   <ul id="oeffnenListe" class="liste"></ul>
   <div class="knoepfe">
     <button id="oeffnenTablet">Vom Tablet öffnen</button>
+    <button id="oeffnenPdfNeu" hidden>PDFs neu erzeugen</button>
     <span class="luecke"></span>
     <button id="oeffnenAbbrechen">Schließen</button>
   </div>
