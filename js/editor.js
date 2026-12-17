@@ -350,7 +350,7 @@ export class Editor {
     this.canvas.setPointerCapture?.(e.pointerId);
     this.zeiger.set(e.pointerId, { x: e.clientX, y: e.clientY, typ: e.pointerType });
     // Knopf am Stift gedrückt: Der Stift radiert, egal welches Werkzeug gewählt ist. Loslassen = Werkzeug wie vorher.
-    if (stiftKnopf(e) && !this.aktuell && !this.geste) {
+    if ((stiftKnopf(e) || (this.halteRadieren && e.pointerType === 'pen')) && !this.aktuell && !this.geste) {
       this._fingerTipp = null;
       this.aktuell = { id: e.pointerId, radieren: true, geloescht: false, start: this._zuDok(e), bewegt: false, knopf: true };
       this.stiftRadiert = true;
@@ -525,8 +525,8 @@ export class Editor {
   _kontextmenu(e) {
     e.preventDefault();
     const typ = e.pointerType;
-    if (typ === 'touch' || typ === 'mouse') return;
     const jetzt = Date.now();
+    // v53: Manche Tablets kennzeichnen den Befehl als Maus oder Finger. Er zählt, wenn der Stift eben auf dem Blatt war und kein Finger aufliegt.
     if (typ !== 'pen' && (jetzt - (this._stiftZeit || 0) > 1500 || this._fingerAnzahl() > 0)) return;
     if (this.stiftRadiert || jetzt - (this._knopfZeit || 0) < 400) return;
     this._knopfZeit = jetzt;
@@ -538,6 +538,12 @@ export class Editor {
     this._knopfTipp = null;
     if (k && jetzt - k.t < 900 && k.anzahl === this.elemente.length) this.rueckgaengig();
     this.stiftUmschalten();
+  }
+
+  // v53: Haltefeld "Radieren" am Rand. Solange ein Finger darauf liegt, radiert der Stift; ein laufender Radierstrich läuft zu Ende.
+  halteRadierenSetzen(an) {
+    this.halteRadieren = !!an;
+    this.hooks.onZustand?.();
   }
 
   stiftUmschalten() {
