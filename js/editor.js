@@ -282,7 +282,7 @@ export class Editor {
     canvas.addEventListener('pointercancel', e => this._up(e, true));
     canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') this._up(e); });
     canvas.addEventListener('wheel', e => this._wheel(e), { passive: false });
-    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('contextmenu', e => this._kontextmenu(e));
     new ResizeObserver(() => this.groesseAnpassen()).observe(canvas);
     this.groesseAnpassen();
     this.einpassen();
@@ -506,6 +506,34 @@ export class Editor {
     }
   }
 
+  // v50: Manche Tablets melden den Knopf am Stift nicht als Taste, sondern nur als Menü-Befehl (contextmenu).
+  // Dann schaltet Knopf plus Tipp zwischen Radierer und dem Werkzeug davor um.
+  _kontextmenu(e) {
+    e.preventDefault();
+    const typ = e.pointerType;
+    if (typ === 'touch' || typ === 'mouse') return;
+    const jetzt = Date.now();
+    if (typ !== 'pen' && (jetzt - (this._stiftZeit || 0) > 1500 || this._fingerAnzahl() > 0)) return;
+    if (this.stiftRadiert || jetzt - (this._knopfZeit || 0) < 400) return;
+    this._knopfZeit = jetzt;
+    // laufenden Stiftstrich verwerfen, der Tipp gehört zum Knopf
+    const a = this.aktuell;
+    if (a && this.zeiger.get(a.id)?.typ === 'pen') this._up({ pointerId: a.id, clientX: 0, clientY: 0 }, true);
+    // der Tipp hat schon einen Punkt gesetzt oder etwas radiert: zurücknehmen
+    const k = this._knopfTipp;
+    this._knopfTipp = null;
+    if (k && jetzt - k.t < 900 && k.anzahl === this.elemente.length) this.rueckgaengig();
+    this.stiftUmschalten();
+  }
+
+  stiftUmschalten() {
+    if (this.werkzeug === 'radierer') this.werkzeug = this._vorRadierer || 'stift';
+    else { this._vorRadierer = this.werkzeug; this.werkzeug = 'radierer'; this.auswahlAufheben(); }
+    this.hooks.onZustand?.();
+    this.hooks.onStiftKnopf?.(this.werkzeug === 'radierer');
+    this.zeichnen();
+  }
+
   _up(e, abbruch = false) {
     this.zeiger.delete(e.pointerId);
     const ft = this._fingerTipp;
@@ -564,11 +592,14 @@ export class Editor {
         const pts = a.punkte.length === 1 ? [a.punkte[0], [a.punkte[0][0] + 0.1, a.punkte[0][1], a.punkte[0][2]]] : a.punkte;
         const strich = { typ: 'strich', punkte: pts.map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10, Math.round(q[2] * 100) / 100]), farbe: this.farbe, breite: st, druck: !!a.stift };
         this._hinzu(strich);
+        // kurzer Stifttipp: merken, falls gleich darauf der Stiftknopf als Menü-Befehl ankommt
+        if (a.stift && Date.now() - a.t0 < 700 && this._tippWeg(a.punkte) <= STIFT_TIPP_PX / this.view.s) this._knopfTipp = { t: Date.now(), anzahl: this.elemente.length };
         this.hooks.onStrichFertig?.(strich);
       }
     } else if (a.radieren) {
       if (!a.bewegt) this._radieren(a.start, false, a);
       if (a.geloescht) this._geaendert();
+      if (!a.bewegt && a.geloescht && !a.knopf) this._knopfTipp = { t: Date.now(), anzahl: this.elemente.length };
     } else if (a.textTipp) {
       const treffer = this._trefferText(a.textTipp);
       this.hooks.onTextAnfrage?.({ x: a.textTipp[0], y: a.textTipp[1], element: treffer });

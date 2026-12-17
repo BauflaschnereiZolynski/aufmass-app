@@ -204,7 +204,23 @@ export function istMeterZeichen(strich, zHoehe = 0) {
     } else if (y < extrem) extrem = y;
     else if (y - extrem > schwelle) { richtung = 1; wechsel++; extrem = y; }
   }
-  return wechsel >= 2;
+  if (wechsel >= 2) return true;
+  // v50: flache, schräg laufende Welle (echte Handschrift): Schräglage abziehen, dann die Wechsel zählen
+  const p0 = strich.punkte[0], p1 = strich.punkte[strich.punkte.length - 1];
+  if (Math.abs(p1[0] - p0[0]) < 0.6 * w || w < 1.8 * h) return false;        // läuft von links nach rechts durch, deutlich breiter als hoch
+  const st = (p1[1] - p0[1]) / (p1[0] - p0[0]);
+  const rest = strich.punkte.map(q => q[1] - (p0[1] + st * (q[0] - p0[0])));
+  const hr = Math.max(...rest) - Math.min(...rest);
+  if (hr < Math.max(5, 0.05 * w)) return false;                              // ein gerader Strich ist keine Welle
+  const sw = Math.max(2, 0.3 * hr);
+  let w2 = 0, ri = 0, ex = rest[0];
+  for (const y of rest) {
+    if (ri === 0) { if (Math.abs(y - rest[0]) > sw) { ri = y > rest[0] ? 1 : -1; ex = y; } }
+    else if (ri === 1) { if (y > ex) ex = y; else if (ex - y > sw) { ri = -1; w2++; ex = y; } }
+    else if (y < ex) ex = y;
+    else if (y - ex > sw) { ri = 1; w2++; ex = y; }
+  }
+  return w2 >= 2;
 }
 
 /**
