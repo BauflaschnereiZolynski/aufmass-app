@@ -933,6 +933,42 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(await ed(() => window.aufmassApp.editor.elemente.length), 2, 'Zurück holt den radierten Strich');
   });
 
+  await test('Haltefeld Radieren: Finger hält das Feld, der Stift radiert; losgelassen zeichnet er wieder. Menü-Befehl als Maus zählt nach Stiftkontakt', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await strich([[400, 600], [700, 650], [1000, 600]]);
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor, c = e.canvas, b = c.getBoundingClientRect(), v = e.view, h = document.getElementById('halteRadieren');
+      c.setPointerCapture = () => {}; h.setPointerCapture = () => {};
+      const ev = (x, y, buttons) => ({ pointerId: 79, pointerType: 'pen', clientX: b.left + v.ox + x * v.s, clientY: b.top + v.oy + y * v.s, buttons, button: buttons ? 0 : -1, pressure: 0.5, preventDefault() {} });
+      const feld = (art) => h.dispatchEvent(new PointerEvent(art, { pointerId: 5, pointerType: 'touch', bubbles: true, cancelable: true }));
+      const erg = {};
+      feld('pointerdown');
+      erg.an = [e.halteRadieren, h.classList.contains('aktiv'), document.querySelector('.wz.aktiv').dataset.wz];
+      e._down(ev(700, 650, 1)); e._up(ev(700, 650, 0));
+      erg.radiert = e.elemente.length;
+      feld('pointerup');
+      erg.aus = [e.halteRadieren, h.classList.contains('aktiv'), e.werkzeug];
+      e._down(ev(400, 1300, 1)); e._move(ev(700, 1350, 1)); e._move(ev(1000, 1300, 1)); e._up(ev(1000, 1300, 0));
+      erg.zeichnet = e.elemente.length;
+      // Menü-Befehl als Maus gemeldet, kurz nach dem Stift: schaltet um. Ohne Stiftkontakt (echte Maus): nicht.
+      const menue = (typ) => c.dispatchEvent(new PointerEvent('contextmenu', { pointerType: typ, bubbles: true, cancelable: true }));
+      e._knopfZeit = 0; e._knopfTipp = null;
+      menue('mouse');
+      erg.maus = e.werkzeug;
+      e._knopfZeit = 0; menue('mouse');
+      erg.zurueck = e.werkzeug;
+      e._knopfZeit = 0; e._stiftZeit = 0; menue('mouse');
+      erg.echteMaus = e.werkzeug;
+      return erg;
+    });
+    gleich(r.an, [true, true, 'radierer'], 'Feld gehalten: Anzeige Radierer');
+    gleich(r.radiert, 0, 'Stift radiert bei gehaltenem Feld');
+    gleich(r.aus, [false, false, 'stift'], 'losgelassen: Werkzeug wie vorher');
+    gleich(r.zeichnet, 1, 'Stift zeichnet wieder');
+    gleich([r.maus, r.zurueck, r.echteMaus], ['radierer', 'stift', 'stift'], 'Menü-Befehl als Maus');
+  });
+
   await test('Knopf am Stift als Menü-Befehl: Knopf plus Tipp schaltet den Radierer an und aus, der Tipp hinterlässt nichts', async () => {
     await leeren();
     await p.click('[data-wz=stift]');

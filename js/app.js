@@ -1175,7 +1175,8 @@ function knoepfeAktualisieren() {
   $('btnFinger').classList.toggle('aktiv', editor.fingerZeichnet);
   $('btnDruck').classList.toggle('aktiv', druckschrift);
   // Knopf am Stift gedrückt: Die Leiste zeigt den Radierer, danach wieder das gewählte Werkzeug
-  const wz = editor.stiftRadiert ? 'radierer' : editor.werkzeug;
+  const wz = editor.stiftRadiert || editor.halteRadieren ? 'radierer' : editor.werkzeug;
+  $('halteRadieren').classList.toggle('aktiv', !!editor.halteRadieren);
   document.querySelectorAll('.wz').forEach(x => x.classList.toggle('aktiv', x.dataset.wz === wz));
   // Knopf für den Bestand: nur, wenn handgeschriebene Maße auf dem Blatt stehen und keines gerade ersetzt wird
   $('btnDruckAlle').hidden = druckOffen > 0 || !editor.handMasse().length;
@@ -1807,6 +1808,17 @@ async function jetztAktualisieren(vorsatz, melde) {
 }
 $('stiftAktualisieren').onclick = () => jetztAktualisieren('aufmass', (text) => { $('stiftVersion').textContent = text; });
 
+// ---------- Haltefeld Radieren (v53): Finger drauf halten, solange radiert der Stift ----------
+{
+  const h = $('halteRadieren');
+  let finger = null;
+  const los = (e) => { if (finger !== null && (!e || e.pointerId === finger)) { finger = null; editor.halteRadierenSetzen(false); } };
+  h.addEventListener('pointerdown', (e) => { e.preventDefault(); finger = e.pointerId; try { h.setPointerCapture(e.pointerId); } catch {} editor.halteRadierenSetzen(true); });
+  for (const art of ['pointerup', 'pointercancel', 'lostpointercapture']) h.addEventListener(art, los);
+  h.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('blur', () => los());
+}
+
 // ---------- Stift-Test (v45): zeigt, was der Stift meldet, damit der Knopf am Stift richtig eingestellt werden kann ----------
 {
   const feld = $('stiftFeld'), aus = $('stiftWerte');
@@ -1824,7 +1836,7 @@ $('stiftAktualisieren').onclick = () => jetztAktualisieren('aufmass', (text) => 
     ].join('\n');
   };
   for (const art of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) feld.addEventListener(art, (e) => zeigen(e, art));
-  feld.addEventListener('contextmenu', (e) => { e.preventDefault(); aus.textContent += '\nKontextmenü ausgelöst'; });
+  feld.addEventListener('contextmenu', (e) => { e.preventDefault(); aus.textContent += `\nKontextmenü ausgelöst (gemeldet als: ${e.pointerType || 'ohne Angabe'})`; });
   $('btnStiftTest').onclick = () => {
     hoechst = {};
     aus.textContent = 'Noch nichts gemeldet.';
