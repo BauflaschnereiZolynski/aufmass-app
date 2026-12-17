@@ -1138,6 +1138,9 @@ $('verschOk').onclick = async () => {
   }
 };
 
+// Laufende Version klein unter den Bereichen (v28), damit man sieht, ob das Tablet aktuell ist
+fetch('sw.js', { cache: 'no-store' }).then(r => r.text()).then(t => { const v = t.match(/VERSION = '[a-z]+-v(\d+)'/)?.[1]; if (v && $('version')) $('version').textContent = `Version ${v}`; }).catch(() => {});
+
 // ---------- Bildbetrachter: an den Bildschirm angepasst, zwei Finger zoomen, wischen blättert ----------
 const schau = { liste: [], i: 0, s: 1, x: 0, y: 0, finger: new Map(), start: null, pdf: null };
 const schauSetzen = () => { $('bildBild').style.transform = `translate(${schau.x}px, ${schau.y}px) scale(${schau.s})`; };
@@ -1239,8 +1242,9 @@ const pdfNachzeichnen = () => {}; // Bilder brauchen kein Nachzeichnen; PDFs zei
 {
   const feld = $('pdfFeld');
   const lage = (t) => { const r = feld.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; };
-  let griff = null, letzterTipp = 0, tipp = null;
+  let griff = null, letzterTipp = 0, tipp = null, wisch = null;
   feld.addEventListener('touchstart', (e) => {
+    wisch = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
     if (e.touches.length === 2) {
       const [a, b] = [lage(e.touches[0]), lage(e.touches[1])];
       griff = { weite: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: schau.pdf?.zoom || 1 };
@@ -1254,6 +1258,13 @@ const pdfNachzeichnen = () => {}; // Bilder brauchen kein Nachzeichnen; PDFs zei
     pdfZoom(griff.zoom * Math.hypot(a.x - b.x, a.y - b.y) / griff.weite, (a.x + b.x) / 2, (a.y + b.y) / 2);
   }, { passive: false });
   feld.addEventListener('touchend', (e) => {
+    // v28: seitlich wischen wechselt zur nächsten Datei (nur unvergrößert; hoch und runter scrollt durch die Seiten)
+    const t = e.changedTouches[0];
+    if (wisch && t && !e.touches.length && (schau.pdf?.zoom || 1) === 1) {
+      const dx = t.clientX - wisch.x, dy = t.clientY - wisch.y;
+      if (Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy)) { wisch = null; tipp = null; blaettern(dx < 0 ? 1 : -1); return; }
+    }
+    wisch = null;
     if (e.touches.length < 2) griff = null;
     if (!tipp || e.touches.length || Date.now() - tipp.zeit > 300) { tipp = null; return; }
     if (Date.now() - letzterTipp < 350) { pdfZoom((schau.pdf?.zoom || 1) > 1 ? 1 : 2.5, tipp.x, tipp.y); letzterTipp = 0; } // Doppeltipp: groß und zurück
@@ -1276,7 +1287,8 @@ const pdfNachzeichnen = () => {}; // Bilder brauchen kein Nachzeichnen; PDFs zei
 }
 const schauTitel = () => {
   const d = schau.liste[schau.i], p = schau.pdf;
-  $('bildName').textContent = `${d.name} (${schau.i + 1} von ${schau.liste.length})${p?.seiten > 1 ? `, Seite ${p.seite} von ${p.seiten}` : ''}`;
+  // v28: "Datei x von y" zählt die Dateien im Ordner, "Seite" die Blätter des PDFs (stand vorher missverständlich als "(1 von 2)")
+  $('bildName').textContent = `${d.name}  ·  Datei ${schau.i + 1} von ${schau.liste.length}${p?.doc ? `, Seite ${p.seite} von ${p.seiten}` : ''}`;
   $('bildVor').hidden = schau.i === 0; // Pfeile wechseln die Datei; durch die Seiten eines PDFs wird gescrollt
   $('bildNach').hidden = schau.i === schau.liste.length - 1;
 };
@@ -1290,7 +1302,8 @@ async function schauLaden() {
   const pdf = istPdf(d);
   $('bildOriginal').href = d.url;
   $('bildOriginal').textContent = pdf ? 'PDF öffnen' : 'Original';
-  $('bildOriginal').hidden = pdf; // v27: im PDF keine Knöpfe im Kopf; "PDF öffnen" nur, wenn es sich hier nicht zeichnen lässt
+  $('bildOriginal').hidden = pdf; // v27: "PDF öffnen" nur, wenn es sich hier nicht zeichnen lässt
+  $('bildWeiter').hidden = !istZeichnung(d); // v28: Zeichnung der Aufmaß-App direkt weiterzeichnen, Knopf klein in der Kopfzeile
   schauTitel();
   $('bildBild').src = d.bild || ''; // sofort die Miniatur (bildschirmfüllend), dann das Original in voller Qualität
   const zeigen = (adresse) => new Promise((gut, schlecht) => {
@@ -1334,6 +1347,7 @@ const blaettern = (schritt) => {
   schauLaden();
 };
 $('bildZu').onclick = () => $('dlgBild').close();
+$('bildWeiter').onclick = () => { const d = schau.liste[schau.i]; if (d) aufmassOeffnen(d.name.replace(/\.pdf$/i, '')); };
 $('bildVor').onclick = () => blaettern(-1);
 $('bildNach').onclick = () => blaettern(1);
 $('dlgBild').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') blaettern(-1); if (e.key === 'ArrowRight') blaettern(1); });

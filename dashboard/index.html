@@ -40,6 +40,7 @@
     <button id="btnLinks" class="einklappen" type="button" aria-label="Bereiche ein- oder ausklappen" title="Bereiche ein- oder ausklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <h2 class="klein">Bereiche</h2>
     <div id="listeBereiche" class="liste"></div>
+    <small id="version" class="version"></small>
   </nav>
   <section class="spalte baustellen" aria-label="Baustellen">
     <div class="spaltenkopf"><button id="btnListe" class="listeklapp" type="button" aria-expanded="true" aria-label="Liste schmal oder breit" title="Liste schmal oder breit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="bereichName"></h2><span id="bereichAnzahl" class="grau"></span>
@@ -141,7 +142,7 @@
 </dialog>
 
 <dialog id="dlgBild" class="bildschau">
-  <div class="bildkopf"><span id="bildName"></span><a id="bildOriginal" target="_blank" rel="noopener">Original</a>
+  <div class="bildkopf"><span id="bildName"></span><button id="bildWeiter" type="button" hidden>Weiterbearbeiten</button><a id="bildOriginal" target="_blank" rel="noopener">Original</a>
     <button id="bildZu" type="button" aria-label="Schließen">✕</button></div>
   <div id="bildFeld" class="bildfeld"><img id="bildBild" alt="" draggable="false"></div>
   <div id="pdfFeld" class="pdffeld" hidden></div>

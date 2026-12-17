@@ -73,6 +73,7 @@
     <button id="btnKantliste" title="Kantliste: alle bemaßten Kantteile mit Zuschnitt, Stück und Länge"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 10h16M4 14.5h16M9 5v14"/></svg><small>Kantliste</small></button>
     <button id="btnOeffnen" title="Gespeicherte Zeichnung öffnen und weiterbearbeiten"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 9H5z"/></svg><small>Öffnen</small></button>
     <input type="file" id="oeffnenDatei" hidden>
+    <button id="btnStiftTest" title="Stift-Test: zeigt, was der Stift und sein Knopf melden"><svg viewBox="0 0 24 24"><path d="M4 20l4-1L19 8l-3-3L5 16z"/><circle cx="18" cy="18" r="3"/></svg><small>Stift-Test</small></button>
     <button id="btnNeu" title="Neue Skizze"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M12 10v6M9 13h6"/></svg><small>Neu</small></button>
   </div>
 </nav>
@@ -152,6 +153,15 @@
 </dialog>
 
 <!-- Dialog: Kantliste -->
+<dialog id="dlgStift" class="dlg">
+  <h2>Stift-Test</h2>
+  <p class="hinweis">Knopf am Stift gedrückt halten und mit der Spitze in das graue Feld tippen und kurz ziehen. Danach bitte ein Foto dieser Anzeige schicken.</p>
+  <div id="stiftFeld" style="height:160px;border:2px dashed #8a8f98;border-radius:8px;background:#eef0f3;touch-action:none"></div>
+  <pre id="stiftWerte" style="margin:10px 0;font:15px/1.5 monospace;white-space:pre-wrap">Noch nichts gemeldet.</pre>
+  <p id="stiftVersion" class="hinweis"></p>
+  <div class="knoepfe"><span class="luecke"></span><button id="stiftZu" class="primaer">Schließen</button></div>
+</dialog>
+
 <dialog id="dlgKantliste" class="dlg gross">
   <h2 tabindex="-1" autofocus>Kantliste</h2>
   <p id="kantHinweis" class="hinweis"></p>

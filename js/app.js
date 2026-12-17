@@ -157,6 +157,25 @@ function spaeterErsetzen(aktion) {
   };
   setTimeout(lauf, DRUCK_WARTEN);
 }
+// Geschriebenes, das als Länge oder Winkel übernommen wurde, kommt immer vom Blatt (v45): der Wert steht
+// gedruckt am Teil, die Handschrift wäre doppelt. Gilt auch, wenn der Schalter Druckschrift aus ist.
+function spaeterEntfernen(striche) {
+  druckOffen++;
+  const lauf = () => {
+    if (editor.beschaeftigt) { setTimeout(lauf, 300); return; }
+    druckOffen--;
+    editor.stricheEntfernen(striche);
+    knoepfeAktualisieren();
+  };
+  setTimeout(lauf, DRUCK_WARTEN);
+}
+// Winkel setzen, der neben eine Biegung geschrieben wurde
+function winkelUebernehmen(ziel, grad, striche) {
+  if (!(grad >= 1 && grad <= 179) || !editor.biegewinkelSetzen(ziel.el, ziel.ecke, grad)) { toast('Der Winkel ließ sich hier nicht setzen. Bitte 1 bis 179 Grad.'); return false; }
+  toast(`Winkel ${Math.round(grad)}° übernommen`);
+  spaeterEntfernen(striche);
+  return true;
+}
 function massErsetzenPlanen(el, i, feld, striche) {
   spaeterErsetzen(() => {
     const rahmen = hs.stricheRahmen(striche);
@@ -202,6 +221,49 @@ async function handAuswerten(gruppe) {
   const klein = striche.filter(s => { const r = hs.stricheRahmen([s]); return r.maxY - r.minY < 450 && r.maxX - r.minX < 450; });
   if (!klein.length || klein.length < striche.length) return;
 
+  // Grad-Zeichen allein nachgesetzt (nach einer Pause): die Zahl links davon war kein Schenkelmaß, sondern ein Winkel
+  if (klein.length === 1) {
+    const alle = new Map(editor.elemente.filter(x => x.sid).map(x => [x.sid, x]));
+    for (const el of editor.elemente) {
+      for (const [i, sids] of Object.entries(el.masseHand || {})) {
+        if (!Array.isArray(sids) || el.masse?.[i] == null) continue;
+        const st = sids.map(id => alle.get(id)).filter(Boolean);
+        if (st.length !== sids.length) continue;
+        const z = hs.stricheRahmen(st);
+        if (!hs.istGradZeichen(klein[0], z)) continue;
+        const ziel = editor.winkelNahe([(z.minX + z.maxX) / 2, (z.minY + z.maxY) / 2], Math.max(600, (z.maxY - z.minY) * 8));
+        if (!ziel) continue;
+        const wert = el.masse[i];
+        editor.schenkelMassSetzen(el, +i, null, false, true);
+        winkelUebernehmen(ziel, wert, [...st, klein[0]]);
+        return;
+      }
+    }
+    for (const k of kuerzlichErsetzt) {
+      if (Date.now() - k.zeit > 8000 || !editor.elemente.includes(k.el) || k.el.masse?.[k.i] == null || k.el.masseHand?.[k.i]) continue;
+      if (!hs.istGradZeichen(klein[0], k.rahmen)) continue;
+      const z = k.rahmen;
+      const ziel = editor.winkelNahe([(z.minX + z.maxX) / 2, (z.minY + z.maxY) / 2], Math.max(600, (z.maxY - z.minY) * 8));
+      if (!ziel) continue;
+      const wert = k.el.masse[k.i];
+      editor.schenkelMassSetzen(k.el, k.i, null, false, true);
+      kuerzlichErsetzt.splice(kuerzlichErsetzt.indexOf(k), 1);
+      winkelUebernehmen(ziel, wert, klein);
+      return;
+    }
+  }
+  // Zahl mit Grad-Zeichen dahinter, neben einer Biegung: Biegewinkel dieser Ecke
+  if (klein.length >= 2) {
+    const sortiert = [...klein].sort((a, b) => hs.stricheRahmen([a]).minX - hs.stricheRahmen([b]).minX);
+    const letzter = sortiert[sortiert.length - 1], rest = sortiert.slice(0, -1);
+    const rr = hs.stricheRahmen(rest);
+    if (hs.istGradZeichen(letzter, rr)) {
+      const ziel = editor.winkelNahe([(rr.minX + rr.maxX) / 2, (rr.minY + rr.maxY) / 2], Math.max(600, (rr.maxY - rr.minY) * 8));
+      const gelesen = ziel ? zahlLesen(rest, rest) : null;
+      if (gelesen) { winkelUebernehmen(ziel, gelesen.erg.wert, klein); return; }
+    }
+  }
+
   // Meter-Zeichen allein nachgesetzt (nach einer Pause): die Zahl links davon wird zur Länge
   if (klein.length === 1 && hs.istMeterZeichen(klein[0])) {
     const m = hs.stricheRahmen(klein);
@@ -220,7 +282,7 @@ async function handAuswerten(gruppe) {
         editor.schenkelMassSetzen(el, +i, null, false, true);
         laengeUebernehmen(el, wert);
         const weg = [...st, klein[0]];
-        spaeterErsetzen(() => editor.stricheEntfernen(weg));
+        spaeterEntfernen(weg);
         return;
       }
     }
@@ -236,7 +298,7 @@ async function handAuswerten(gruppe) {
       editor.schenkelMassSetzen(k.el, k.i, null, false, true);
       laengeUebernehmen(k.el, wert);
       kuerzlichErsetzt.splice(kuerzlichErsetzt.indexOf(k), 1);
-      spaeterErsetzen(() => editor.stricheEntfernen(klein));
+      spaeterEntfernen(klein);
       return;
     }
     return; // eine Wellenlinie allein ist kein Maß
@@ -254,7 +316,7 @@ async function handAuswerten(gruppe) {
         const ziel = editor.gewaehlterSchenkel()?.el || editor.bauteilNahe(gelesen.mitte, Math.max(900, zh * 8));
         if (!ziel) return;
         laengeUebernehmen(ziel, gelesen.erg.wert);
-        spaeterErsetzen(() => editor.stricheEntfernen(klein));
+        spaeterEntfernen(klein);
       }
       return; // mit Meter-Zeichen nie als Schenkelmaß deuten
     }
@@ -303,9 +365,10 @@ function massDialog(ziel) {
   const dlg = $('dlgMass');
   const istSeite = !!ziel.seite;
   if (istSeite) ziel.bauteil = ziel.seite; // gleiche Wege für Leuchten und Blättern
-  const istLinie = !!ziel.element, istLaenge = !!ziel.laengeVon, istSchenkel = !istLinie && !istLaenge;
-  $('massTitel').textContent = istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils (m)' : istSeite ? 'Länge dieser Seite (m)' : 'Maß für diesen Schenkel (cm)';
-  $('massHinweis').textContent = istLaenge
+  const istWinkel = !!ziel.winkelVon;
+  const istLinie = !!ziel.element, istLaenge = !!ziel.laengeVon, istSchenkel = !istLinie && !istLaenge && !istWinkel;
+  $('massTitel').textContent = istWinkel ? 'Biegewinkel (Grad)' : istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils (m)' : istSeite ? 'Länge dieser Seite (m)' : 'Maß für diesen Schenkel (cm)';
+  $('massHinweis').textContent = istWinkel ? 'Biegewinkel wie an der Maschine: 0 = gerade, 90 = rechter Winkel. Das Teil dreht sich ab dieser Biegung mit, die Maße bleiben.' : istLaenge
     ? 'Länge in Metern, z. B. 18 oder 2,5. Sie steht neben Z und in der Kantliste und zählt nicht zum Zuschnitt.'
     : istSeite ? 'Länge in Metern, z. B. 12,5. Zentimeter mit „cm“ dahinter, z. B. 250 cm. Die Summe steht neben dem Umriss.'
     : 'Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.';
@@ -313,7 +376,7 @@ function massDialog(ziel) {
   $('massAusZeile').hidden = !istSeite;
   if (istSeite) $('massAus').checked = (ziel.seite.seitenAus || []).includes(ziel.index);
   $('massEingabe').value = istLinie ? (ziel.element.text || '') : (ziel.wert != null ? String(ziel.wert).replace('.', ',') : '');
-  $('massLoeschen').style.display = istLinie || ziel.wert != null ? '' : 'none';
+  $('massLoeschen').style.display = !istWinkel && (istLinie || ziel.wert != null) ? '' : 'none';
   $('massWahl').hidden = !istSchenkel;
   dlg.classList.remove('links', 'rechts');
   if (istSchenkel) {
@@ -342,6 +405,12 @@ function massSpeichern() {
     if (t && !e) { toast('Keine gültige Länge. Bitte z. B. 12,5 oder 250 cm eingeben.'); $('massEingabe').select(); return false; }
     editor.seiteAusSetzen(el, i, $('massAus').checked);
     if (e && (e.wert !== alt || e.frage)) { if (!(e.frage && e.wert === alt)) seiteSetzen(el, i, e); }
+    return true;
+  }
+  if (massZiel.winkelVon) {
+    const g = zahlAus(t.replace(/°/g, ''), true);
+    if (!(g >= 1 && g <= 179)) { toast('Bitte einen Winkel von 1 bis 179 Grad eingeben.'); $('massEingabe').select(); return false; }
+    if (g !== massZiel.wert && !editor.biegewinkelSetzen(massZiel.winkelVon, massZiel.ecke, g)) { toast('Der Winkel ließ sich hier nicht setzen.'); return false; }
     return true;
   }
   const z = zahlAus(t, true);
@@ -1181,9 +1250,10 @@ async function dateienErzeugen() {
 const ZEICHNUNGEN = 'Zeichnungen';
 const zielOrdner = (d) => (d.unter && ordner ? { id: null, name: d.unter, pfad: `${ordner.pfad || ordner.name}/${d.unter}`, eltern: ordner } : ordner);
 
+let kantlisteAusDatei = false;
 // Die bearbeitbare Zeichnung: alles, was die App zum Weiterarbeiten braucht (Striche, Maße, Bilder, Blattkopf)
 function zeichnungsDatei() {
-  const inhalt = { art: 'aufmass-zeichnung', version: 1, name: $('skizzenName').value, gespeichert: new Date().toISOString(), daten: editor.daten() };
+  const inhalt = { art: 'aufmass-zeichnung', version: 1, name: $('skizzenName').value, gespeichert: new Date().toISOString(), kantliste: $('spKantliste').checked && editor.kantliste().length > 0, daten: editor.daten() };
   return new Blob([JSON.stringify(inhalt)], { type: 'application/json' });
 }
 
@@ -1210,7 +1280,9 @@ $('spBezeichnung').addEventListener('input', () => { $('skizzenName').value = $(
 $('spAbbrechen').onclick = () => $('dlgSpeichern').close();
 // Haken "Kantliste anhängen" merken
 $('spKantliste').addEventListener('change', () => speicher.schreiben('kantlisteAnhaengen', $('spKantliste').checked));
-speicher.lesen('kantlisteAnhaengen').then(v => { $('spKantliste').checked = !!v; }).catch(() => {});
+// ab Werk an (v45): ohne den Haken fehlte beim erneuten Speichern das Blatt mit der Kantliste
+$('spKantliste').checked = true;
+speicher.lesen('kantlisteAnhaengen').then(v => { if (typeof v === 'boolean' && !kantlisteAusDatei) $('spKantliste').checked = v; }).catch(() => {});
 
 $('spOk').onclick = async () => {
   const dateien = await dateienErzeugen();
@@ -1460,6 +1532,7 @@ async function zeichnungUebernehmen(text, dateiName) {
   if (!daten || !Array.isArray(daten.elemente)) { toast('Die Datei ist keine Aufmaß-Zeichnung.'); return false; }
   if (!editor.istLeer() && !await frage('Die aktuelle Skizze wird durch die geöffnete Zeichnung ersetzt. Nicht Gespeichertes geht verloren.', 'Öffnen')) return false;
   editor.laden(daten);
+  if (inhalt?.kantliste === true) { kantlisteAusDatei = true; $('spKantliste').checked = true; } // Datei hatte ein Kantlisten-Blatt: Haken bleibt an
   geoeffnetSetzen(/\.aufmass$/i.test(dateiName || '') ? dateiName.replace(/\.aufmass$/i, '').replace(/[\\/:*?"<>|#%\n\r\t]+/g, ' ').trim() : null);
   $('skizzenName').value = inhalt?.name || '';
   editor.einpassen?.();
@@ -1522,6 +1595,34 @@ async function oeffnenDialog() {
   }
 }
 $('btnOeffnen').onclick = oeffnenDialog;
+
+// ---------- Stift-Test (v45): zeigt, was der Stift meldet, damit der Knopf am Stift richtig eingestellt werden kann ----------
+{
+  const feld = $('stiftFeld'), aus = $('stiftWerte');
+  let hoechst = {};
+  const zeigen = (e, art) => {
+    e.preventDefault();
+    hoechst = { buttons: Math.max(hoechst.buttons || 0, e.buttons || 0), button: Math.max(hoechst.button ?? -1, e.button ?? -1) };
+    aus.textContent = [
+      `Ereignis: ${art}`,
+      `Gerät: ${e.pointerType || '?'}`,
+      `button: ${e.button}    buttons: ${e.buttons}`,
+      `höchster Wert bisher: button ${hoechst.button}, buttons ${hoechst.buttons}`,
+      `Druck: ${(e.pressure ?? 0).toFixed(2)}    Neigung: ${e.tiltX ?? 0} / ${e.tiltY ?? 0}`,
+      `Radieren würde: ${e.pointerType === 'pen' && (((e.buttons || 0) & 34) !== 0 || e.button === 5 || e.button === 2) ? 'JA' : 'nein'}`,
+    ].join('\n');
+  };
+  for (const art of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) feld.addEventListener(art, (e) => zeigen(e, art));
+  feld.addEventListener('contextmenu', (e) => { e.preventDefault(); aus.textContent += '\nKontextmenü ausgelöst'; });
+  $('btnStiftTest').onclick = () => {
+    hoechst = {};
+    aus.textContent = 'Noch nichts gemeldet.';
+    $('stiftVersion').textContent = 'Version wird gelesen …';
+    fetch('sw.js', { cache: 'no-store' }).then(r => r.text()).then(t => { $('stiftVersion').textContent = 'Version: ' + (t.match(/VERSION = '([^']+)'/)?.[1] || 'unbekannt'); }).catch(() => { $('stiftVersion').textContent = 'Version: nicht lesbar'; });
+    $('dlgStift').showModal();
+  };
+  $('stiftZu').onclick = () => $('dlgStift').close();
+}
 $('oeffnenAbbrechen').onclick = () => $('dlgOeffnen').close();
 $('oeffnenTablet').onclick = () => $('oeffnenDatei').click();
 $('oeffnenDatei').onchange = async () => {

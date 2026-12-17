@@ -207,4 +207,17 @@ export function istMeterZeichen(strich, zHoehe = 0) {
   return wechsel >= 2;
 }
 
+/**
+ * Grad-Zeichen (kleiner Kreis oder Punkt) rechts oben hinter einer Zahl? zahl: Rahmen der Zahl links davon.
+ */
+export function istGradZeichen(strich, zahl) {
+  const r = rahmen([strich]);
+  const w = r.maxX - r.minX, h = r.maxY - r.minY, zh = zahl.maxY - zahl.minY;
+  if (zh < 20 || h > 0.6 * zh || w > 0.7 * zh) return false;       // deutlich kleiner als die Ziffern
+  if (r.maxY > zahl.minY + 0.62 * zh) return false;                 // sitzt oben (ein Komma sitzt unten)
+  if (r.minY < zahl.minY - 0.6 * zh) return false;
+  const luecke = r.minX - zahl.maxX;
+  return luecke > -0.25 * zh && luecke < 1.2 * zh;                  // direkt rechts neben der Zahl
+}
+
 export { rahmen as stricheRahmen };
