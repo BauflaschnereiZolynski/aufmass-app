@@ -952,6 +952,61 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await leeren();
   });
 
+  await test('Länge nachtragen: Tipp auf Pos./Z wählt das Teil, die nächste Zahl wird L ohne Meter-Zeichen; mit Meter-Zeichen zählt das nächste Teil', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await ed(() => { const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[300, 600], [900, 600], [900, 1000]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } });
+      e.elemente.push({ typ: 'linienzug', punkte: [[300, 2000], [900, 2000], [900, 2400]], farbe: '#111111', breite: 8, masse: { 0: 10, 1: 5 } });
+      e._geaendert(); });
+    await p.waitForTimeout(200);
+    const zMitte = (n) => ed((n) => { const e = window.aufmassApp.editor, q = e._zLabels.find(l => l.el === e.elemente[n]); return [(q.minX + q.maxX) / 2, (q.minY + q.maxY) / 2]; }, n);
+    const stand = () => ed(() => { const e = window.aufmassApp.editor; return { l: e.elemente.slice(0, 2).map(x => x.laenge || null), wahl: e.elemente.indexOf(e.laengeGewaehlt()), n: e.elemente.length, masse: e.elemente.slice(0, 2).map(x => Object.keys(x.masse).length), frage: e._lLabels.filter(q => !(q.el.laenge > 0)).length }; });
+    // Tipp auf Pos. 1 (das ältere Teil): gewählt, "L = ?" steht da
+    await p.mouse.click(...await S(...await zMitte(0)));
+    await p.waitForTimeout(150);
+    let z = await stand();
+    gleich([z.wahl, z.frage, z.n], [0, 1, 2], 'Teil 1 gewählt, L = ? sichtbar, kein Punkt auf dem Blatt');
+    // Zahl weit weg vom Teil 1 und nahe an Teil 2 geschrieben, ohne Meter-Zeichen: wird trotzdem L von Teil 1
+    await schreibe('15', 1300, 2100, 110);
+    await p.waitForTimeout(2600);
+    z = await stand();
+    gleich([z.l, z.wahl, z.n, z.masse], [[15, null], -1, 2, [2, 2]], 'Länge an Teil 1, Auswahl beendet, Handschrift weg, Schenkelmaße unberührt');
+    // Tipp auf Pos. 2, dann Tipp auf "L = ?": Eingabefeld
+    {
+      const [tx, ty] = await S(...await zMitte(1)); // die Meldung "Länge übernommen" liegt kurz über dieser Stelle
+      await p.waitForFunction(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', [tx, ty], { timeout: 15000 });
+    }
+    await p.mouse.click(...await S(...await zMitte(1)));
+    await p.waitForTimeout(150);
+    const lq = await ed(() => { const e = window.aufmassApp.editor, q = e._lLabels.find(l => l.el === e.elemente[1]); return q && [(q.minX + q.maxX) / 2, (q.minY + q.maxY) / 2]; });
+    wahr(lq, 'L = ? fehlt an Teil 2');
+    await p.mouse.click(...await S(...lq));
+    await p.waitForSelector('#dlgMass[open]');
+    gleich(await p.textContent('#massTitel'), 'Länge des Teils (m)', 'Fenstertitel');
+    await p.fill('#massEingabe', '6,35'); await p.click('#massOk');
+    z = await stand();
+    gleich([z.l, z.wahl], [[15, 6.35], -1], 'Länge getippt, Auswahl beendet');
+    // Auswahl endet beim Tipp auf eine freie Stelle, ohne Punkt auf dem Blatt
+    await ed(() => { const e = window.aufmassApp.editor; e.bauteilAngabeSetzen(e.elemente[1], { laenge: null }); });
+    await p.mouse.click(...await S(...await zMitte(1)));
+    await p.waitForTimeout(150);
+    gleich((await stand()).wahl, 1, 'Teil 2 gewählt');
+    await p.mouse.click(...await S(1700, 1500));
+    await p.waitForTimeout(150);
+    z = await stand();
+    gleich([z.wahl, z.n, z.frage], [-1, 2, 0], 'freier Tipp beendet die Auswahl');
+    // ohne Antippen: Zahl mit Meter-Zeichen geht an das Teil, neben dem sie steht, auch wenn am anderen ein Schenkel leuchtet
+    await ed(() => { const e = window.aufmassApp.editor; e.schenkelWaehlen(e.elemente[1], 0); });
+    const welle = (x, y, b, a) => Array.from({ length: 25 }, (_, i) => [x + b * i / 24, y - a * Math.sin(i / 24 * 4 * Math.PI)]);
+    await ed(() => { const e = window.aufmassApp.editor; e.bauteilAngabeSetzen(e.elemente[0], { laenge: null }); });
+    await schreibe('3', 1150, 700, 110);
+    await strich(welle(1150 + 110 * 0.9, 700 + 110 * 0.8, 110 * 0.8, 110 * 0.14), 1);
+    await p.waitForTimeout(2600);
+    z = await stand();
+    gleich([z.l, z.n], [[3, null], 2], 'Länge mit Meter-Zeichen am näheren Teil');
+    await ed(() => window.aufmassApp.editor.schenkelWaehlen(null));
+  });
   await test('Länge geschrieben: Handschrift verschwindet auch bei ausgeschalteter Druckschrift; Kantliste-Haken ab Werk an; Stift-Test', async () => {
     await leeren();
     await ed(() => window.aufmassApp.druckschriftSetzen(false));
