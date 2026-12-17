@@ -353,6 +353,27 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     for (const n of neu) wahr(/ \d{4}-\d{2}-\d{2}\.(pdf|aufmass)$/.test(n), 'Name ohne Datum: ' + n);
   });
 
+  await test('PDFs neu erzeugen: jede Zeichnung mit vorhandenem PDF wird ersetzt, das offene Blatt bleibt', async () => {
+    const text = fs.readFileSync(path.join(require('os').tmpdir(), 'aufmass_test.aufmass'), 'utf8');
+    const vorher = await ed(() => JSON.stringify(window.aufmassApp.editor.daten().elemente));
+    const name = await p.inputValue('#skizzenName');
+    const e = await ed(async (text) => {
+      const hoch = [];
+      const r = await window.aufmassApp.pdfsNeuErzeugen([{ name: 'Alt A.aufmass' }, { name: 'Ohne Pdf.aufmass' }, { name: 'Kaputt.aufmass' }], {
+        text: async (d) => (d.name.startsWith('Kaputt') ? '{"x":1}' : text),
+        hochladen: async (n, blob) => { hoch.push([n, blob.size > 500, new TextDecoder().decode(new Uint8Array(await blob.slice(0, 5).arrayBuffer()))]); },
+        vorhanden: (n) => n !== 'Ohne Pdf.pdf',
+      });
+      return { r, hoch };
+    }, text);
+    gleich(e.r, { neu: 1, ohne: 1, fehler: ['Kaputt'] }, 'Ergebnis');
+    gleich(e.hoch, [['Alt A.pdf', true, '%PDF-']], 'hochgeladen');
+    gleich(await ed(() => JSON.stringify(window.aufmassApp.editor.daten().elemente)), vorher, 'offenes Blatt');
+    gleich(await p.inputValue('#skizzenName'), name, 'Bezeichnung');
+    const namen = await ed(async () => (await window.aufmassApp.dateienErzeugen()).map(d => d.name));
+    wahr(namen.every(n => / \d{4}-\d{2}-\d{2}\./.test(n)), 'Dateiname des offenen Blatts verändert: ' + namen.join(', '));
+  });
+
   await test('Öffnen: fremde Datei wird abgelehnt, Skizze bleibt', async () => {
     const n = await ed(() => window.aufmassApp.editor.elemente.length);
     await p.click('#btnOeffnen');
@@ -996,6 +1017,30 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await ed(() => { const e = window.aufmassApp.editor; e.elemente.length = 0; e.zeichnen(); });
   });
 
+  await test('Winkel an einem Teil mit runder Biegung: spitze Ecke lässt sich ändern, Bogen und Maße bleiben', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const w = await import('./js/winkel.js');
+      const e = window.aufmassApp.editor;
+      // Schenkel, Ecke mit 60 Grad, Schenkel, runde Biegung (Bogenmitte Index 3), Schenkel
+      e.einfuegen([{ typ: 'linienzug', punkte: [[400, 1000], [800, 1000], [1000, 654], [1150, 560], [1300, 654]], rund: [3], farbe: '#111111', breite: 8 }]);
+      const el = e.elemente[0];
+      e.schenkelMassSetzen(el, 0, 10); e.schenkelMassSetzen(el, 1, 10);
+      e.zeichnen();
+      const vor = w.biegungen(el.punkte, [2, 3, 4]).map(b => [b.i, Math.round(b.grad)]);
+      const bogenVor = Math.hypot(el.punkte[4][0] - el.punkte[2][0], el.punkte[4][1] - el.punkte[2][1]);
+      const ok = e.winkelAenderbar(el) && e.biegewinkelSetzen(el, 1, 30);
+      const nach = w.biegungen(el.punkte, [2, 3, 4]).map(b => [b.i, Math.round(b.grad)]);
+      const bogenNach = Math.hypot(el.punkte[4][0] - el.punkte[2][0], el.punkte[4][1] - el.punkte[2][1]);
+      const laenge = Math.round(Math.hypot(el.punkte[2][0] - el.punkte[1][0], el.punkte[2][1] - el.punkte[1][1]));
+      return { ok, vor, nach, bogen: Math.abs(bogenVor - bogenNach) < 1, laenge, masse: el.masse, rund: el.rund, gesperrt: e.biegewinkelSetzen(el, 2, 30) };
+    });
+    wahr(r.ok, 'Winkel nicht geändert');
+    gleich([r.vor, r.nach], [[[1, 60]], [[1, 30]]], 'Ecke 60 Grad wird 30 Grad');
+    gleich([r.bogen, r.laenge, r.masse, r.rund, r.gesperrt], [true, 400, { 0: 10, 1: 10 }, [3], false], 'Bogen, Schenkellänge und Maße bleiben; Ecke am Bogen bleibt gesperrt');
+    await leeren();
+  });
+
   await test('Winkel: Scheibe antippen ändert den Biegewinkel, geschriebene Zahl mit Grad-Zeichen auch', async () => {
     await leeren();
     await p.click('[data-wz=stift]');
@@ -1146,6 +1191,41 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.waitForTimeout(2600);
     z = await stand();
     gleich([z.seiten, z.striche], [{ 0: 2, 1: 0.5 }, 0], '0,5 m an der unteren Seite');
+  });
+  await test('Zeichenmodus Grundriss: neue Linie ist Grundriss, Zahl ohne Meter-Zeichen wird Seitenlänge (ab 100 Rückfrage), Stift schreibt über Anzeigen hinweg', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await p.click('#btnGrundriss');
+    await p.waitForTimeout(100);
+    await strich([[1500, 1300], [1500, 700], [2100, 700], [2100, 1300]], 6);
+    await p.waitForTimeout(900);
+    let z = await ed(() => { const e = window.aufmassApp.editor, el = e.elemente[0]; return [e.elemente.length, el.kantteil, el.summe, document.getElementById('btnGrundriss').classList.contains('aktiv')]; });
+    gleich(z, [1, false, true, true], 'gezeichnete Linie ist Grundriss mit Seitenlängen');
+    for (const q of [[1650, 760], [1950, 900]]) { const [tx, ty] = await S(...q); await p.waitForFunction(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', [tx, ty], { timeout: 15000 }); }
+    await schreibe('135', 1660, 760, 100);
+    await p.waitForSelector('#dlgFrage[open]', { timeout: 8000 });
+    await p.click('#frageJa'); await p.waitForTimeout(300);
+    z = await ed(() => { const e = window.aufmassApp.editor; return Object.values(e.elemente[0].seiten || {}); });
+    gleich(z, [1.35], '135 wird nach Rückfrage 1,35 m an der oberen Seite');
+    // Stift zieht über die Summen-Anzeige: Schrift, die Anzeige bleibt stehen
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor, c = e.canvas, b = c.getBoundingClientRect(), v = e.view;
+      e.zeichnen();
+      const l = e._sLabels[0], mx = (l.minX + l.maxX) / 2, my = (l.minY + l.maxY) / 2;
+      const halten = c.setPointerCapture; c.setPointerCapture = () => {};
+      const ev = (x, y, buttons) => ({ pointerId: 79, pointerType: 'pen', clientX: b.left + v.ox + x * v.s, clientY: b.top + v.oy + y * v.s, buttons, button: 0, pressure: 0.5, preventDefault() {} });
+      const vor = e.elemente.filter(x => x.typ === 'strich').length;
+      e._down(ev(mx - 40, my, 1)); e._move(ev(mx, my + 30, 1)); e._move(ev(mx + 40, my, 1)); e._up(ev(mx + 40, my, 0));
+      c.setPointerCapture = halten;
+      return { neu: e.elemente.filter(x => x.typ === 'strich').length - vor, zOff: e.elemente[0].zOff || null };
+    });
+    gleich([r.neu, r.zOff], [1, null], 'Strich entsteht, Anzeige nicht verschoben');
+    await p.click('#btnGrundriss');
+    await leeren();
+    await strich([[400, 700], [400, 1100], [900, 1100]], 6);
+    await p.waitForTimeout(300);
+    gleich(await ed(() => { const el = window.aufmassApp.editor.elemente[0]; return [el.kantteil ?? null, el.summe ?? null]; }), [null, null], 'Modus aus: Linie ist wieder Profil');
+    await leeren();
   });
   await test('Abschnitte: mehrere Längen an einem Profil, geschrieben nacheinander und als 3 x 5, Liste zum Ändern, Kantliste', async () => {
     await leeren();

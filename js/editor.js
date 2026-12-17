@@ -257,6 +257,7 @@ export class Editor {
     this.farbe = '#111111';
     this.staerke = 'mittel';
     this.raster = true;
+    this.grundriss = false; // v52: Zeichenmodus Grundriss: neue Linien gelten als Grundriss mit Seitenlängen in Metern
     this.fingerZeichnet = true; // false: Finger verschieben/zoomen nur, Stift zeichnet (Handballen stört nicht)
     this.view = { s: 1, ox: 0, oy: 0 };
     this.zeiger = new Map();    // aktive Pointer
@@ -394,9 +395,14 @@ export class Editor {
       this.aktuell = { id: e.pointerId, kopfTipp: true };
       return;
     }
-    const ziel = this.werkzeug !== 'hand' && this.werkzeug !== 'radierer' ? this._tippZiel(p) : null;
+    let ziel = this.werkzeug !== 'hand' && this.werkzeug !== 'radierer' ? this._tippZiel(p) : null;
+    // v52: Schreiben hat Vorrang. Mitten in einer geschriebenen Zahl zählt eine Anzeige unter der Stiftspitze nicht als Ziel,
+    // und mit dem Stift im Freihand-Werkzeug wird eine Anzeige nur angetippt, nicht gezogen (Ziehen wird zum Strich).
+    const stiftSchreibt = e.pointerType === 'pen' && this.werkzeug === 'stift';
+    if (ziel && stiftSchreibt && (ziel.zTipp || ziel.lTipp || ziel.sTipp) && this.hooks.schreibtBei?.(p)) ziel = null;
     if (ziel && (ziel.infoTipp || ziel.handLabel || ziel.wTipp || ziel.zTipp || ziel.lTipp || ziel.sTipp)) {
       this.aktuell = { id: e.pointerId, ...ziel, start: p };
+      if (stiftSchreibt && (ziel.zTipp || ziel.lTipp || ziel.sTipp)) this.aktuell.schreiben = { druck, t0: Date.now(), sx: e.clientX, sy: e.clientY };
       return;
     }
     if (this.werkzeug === 'form') {
@@ -482,6 +488,14 @@ export class Editor {
         l.el.wOff = { ...(l.el.wOff || {}), [l.ecke]: [Math.round(a.zBasis[0] + p[0] - a.start[0]), Math.round(a.zBasis[1] + p[1] - a.start[1])] };
         this._planen();
       }
+    } else if ((a.zTipp || a.lTipp || a.sTipp) && a.schreiben) {
+      // v52: Stift zieht über eine Anzeige: das ist Schrift, kein Verschieben
+      const p = this._zuDok(e);
+      if (Math.hypot(p[0] - a.start[0], p[1] - a.start[1]) > 12 / this.view.s) {
+        const w = a.schreiben;
+        this.aktuell = { id: a.id, punkte: [[a.start[0], a.start[1], w.druck], [p[0], p[1], e.pressure || 0.5]], typFinger: false, stift: true, t0: w.t0, sx: w.sx, sy: w.sy };
+        this._planen();
+      }
     } else if (a.zTipp || a.lTipp || a.sTipp) {
       // Zuschnittsanzeige verschieben: Lage relativ zum Rahmen des Teils, wandert mit dem Teil mit
       const p = this._zuDok(e), l = a.zTipp || a.lTipp || a.sTipp;
@@ -564,7 +578,8 @@ export class Editor {
     if (abbruch) { this.zeichnen(); return; }
 
     // Kurzer Tipp mit Stift (oder zeichnendem Finger) auf einen Schenkel: Maß eingeben statt Punkt setzen
-    if (a.punkte && a.punkte.length && Date.now() - a.t0 < STIFT_TIPP_MS
+    // v52: nicht mitten in einer geschriebenen Zahl (Komma oder Punkt dicht an einer Linie ist Schrift)
+    if (a.punkte && a.punkte.length && Date.now() - a.t0 < STIFT_TIPP_MS && !this.hooks.schreibtBei?.(a.punkte[0])
         && Math.hypot(e.clientX - a.sx, e.clientY - a.sy) <= STIFT_TIPP_PX && this._tippWeg(a.punkte) <= STIFT_TIPP_PX / this.view.s) {
       const t = this._schenkelBei(a.punkte[0]);
       if (t) {
@@ -1844,14 +1859,37 @@ export class Editor {
   /** Lässt sich an diesem Teil ein Winkel setzen? Gerade Züge immer, Freihand-Teile ohne Rundung auch (sie werden dabei gerade). */
   winkelAenderbar(el) {
     if (this.schenkelTabelle(el)) return true;
-    if (el?.typ !== 'strich' || !istBauteil(el)) return false;
+    if (!el || !istBauteil(el)) return false;
+    // v52: auch Teile mit runder Biegung (frei gezeichnet oder Vorlage): die spitzen Ecken lassen sich ändern
     const f = bauteilForm(el);
-    return f.punkte?.length >= 3 && !(f.rund?.length);
+    if (el.typ !== 'strich' && !(f.rund?.length)) return false;
+    return f.punkte?.length >= 3;
   }
   /** Biegewinkel (0 = gerade, 90 = rechter Winkel) an der Ecke setzen. Alles hinter der Ecke dreht mit, die Maße bleiben. */
   biegewinkelSetzen(el, ecke, grad) {
     if (!this.elemente.includes(el) || !this.winkelAenderbar(el) || !(grad >= 1 && grad <= 179)) return false;
     this._sichern();
+    const form = bauteilForm(el);
+    if (form.rund?.length) {
+      // v52: Teil mit runder Biegung: alles hinter der Ecke dreht starr um die Ecke mit (Bögen bleiben, wie sie sind)
+      const pts = form.punkte.map(q => [q[0], q[1]]);
+      const a = pts[ecke - 1], c = pts[ecke], b = pts[ecke + 1];
+      const gesperrt = form.rund.some(r => ecke >= r - 1 && ecke <= r + 1);
+      if (!a || !b || gesperrt) { this._geaendert(); return false; }
+      const d1 = [c[0] - a[0], c[1] - a[1]], d2 = [b[0] - c[0], b[1] - c[1]];
+      const jetzt = Math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1]);
+      const dreh = (jetzt < 0 ? -1 : 1) * grad * Math.PI / 180 - jetzt, co = Math.cos(dreh), si = Math.sin(dreh);
+      for (let k = ecke + 1; k < pts.length; k++) {
+        const x = pts[k][0] - c[0], y = pts[k][1] - c[1];
+        pts[k] = [Math.round((c[0] + x * co - y * si) * 10) / 10, Math.round((c[1] + x * si + y * co) * 10) / 10];
+      }
+      if (el.typ === 'strich') { el.typ = 'linienzug'; el.rund = [...form.rund]; el.ohneMass = []; }
+      el.punkte = pts;
+      this._rahmenCache = new WeakMap();
+      this._geaendert();
+      this.zeichnen();
+      return true;
+    }
     if (el.typ === 'strich') { // Freihand-Teil: zum geraden Zug machen, Schenkel und Maße bleiben an ihrer Stelle
       const f = bauteilForm(el);
       el.punkte = f.punkte.map(q => [q[0], q[1]]);
@@ -1894,6 +1932,8 @@ export class Editor {
 
   _hinzu(el) {
     if (el.typ !== 'strich') this._lWahl = null; // neues Teil gezeichnet: Auswahl für die Länge endet
+    // v52: Zeichenmodus Grundriss: neue Linien sind Grundriss (kein Kantteil), Seitenlängen in Metern
+    if (this.grundriss && el.kantteil == null && kannBauteil(el)) { el.kantteil = false; el.summe = true; }
     this._sichern();
     this.elemente.push(el);
     this._geaendert();

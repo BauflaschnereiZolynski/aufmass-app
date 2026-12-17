@@ -305,3 +305,6 @@ dialog.bildschau[open] { display: flex; flex-direction: column; }
 /* v28: Weiterbearbeiten klein in der Kopfzeile des Betrachters, Versionsanzeige unter den Bereichen */
 .bildkopf #bildWeiter { min-width: 0; min-height: 36px; padding: 4px 14px; border-radius: 6px; font-size: 14px; }
 .version { display: block; margin-top: auto; padding: 10px 6px 2px; color: var(--grau); font-size: 11px; }
+
+/* v30: Versionszeile antippbar (Jetzt aktualisieren) */
+.version.tippbar { cursor: pointer; text-decoration: underline; padding: 10px 0; }
