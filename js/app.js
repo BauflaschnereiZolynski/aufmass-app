@@ -52,6 +52,7 @@ function handStrich(strich) {
   // Große Striche sind Zeichnung, keine Schrift: wartende Zahl auswerten, Strich nicht dazunehmen
   if (Math.max(r.maxX - r.minX, r.maxY - r.minY) >= 450) {
     if (neueStriche.length) { const alt = neueStriche; neueStriche = []; clearTimeout(handTimer); handAuswerten(alt); }
+    editor.laengeWaehlen(null); // neues Profil gezeichnet: Auswahl für die Länge endet
     return;
   }
   // Neuer Strich weit weg von der wartenden Gruppe: Gruppe sofort auswerten
@@ -313,15 +314,27 @@ async function handAuswerten(gruppe) {
     if (lr.minX > rr.maxX - 0.15 * (lr.maxX - lr.minX) && hs.istMeterZeichen(letzter, zh)) {
       const gelesen = zahlLesen(rest, klein);
       if (gelesen) {
-        const ziel = editor.gewaehlterSchenkel()?.el || editor.bauteilNahe(gelesen.mitte, Math.max(900, zh * 8));
+        // für die Länge angetipptes Teil, sonst das Teil, neben dem die Zahl steht; ein angetippter Schenkel zählt nur ohne Teil in der Nähe
+        const ziel = editor.laengeGewaehlt() || editor.bauteilNahe(gelesen.mitte, Math.max(900, zh * 8)) || editor.gewaehlterSchenkel()?.el;
         if (!ziel) return;
         laengeUebernehmen(ziel, gelesen.erg.wert);
+        editor.laengeWaehlen(null);
         spaeterEntfernen(klein);
       }
       return; // mit Meter-Zeichen nie als Schenkelmaß deuten
     }
   }
 
+  // Teil für die Länge angetippt (Pos./Z ist blau): die Zahl wird seine Länge in Metern, ohne Meter-Zeichen
+  const lWahl = editor.gewaehlterSchenkel() ? null : editor.laengeGewaehlt();
+  if (lWahl) {
+    const gel = zahlLesen(klein);
+    if (!gel) return;
+    laengeUebernehmen(lWahl, gel.erg.wert);
+    editor.laengeWaehlen(null);
+    spaeterEntfernen(klein);
+    return;
+  }
   // Ist ein Schenkel angetippt (er leuchtet), geht die Zahl dorthin, egal wo sie steht
   const wahl = editor.gewaehlterSchenkel();
   // Seite eines Umrisses mit eingeschalteter Gesamtlänge, wenn sie näher liegt als jeder Schenkel
@@ -415,7 +428,7 @@ function massSpeichern() {
   }
   const z = zahlAus(t, true);
   if (z == null && t) { toast('Keine gültige Zahl. Bitte z. B. 15 oder 2,5 eingeben.'); $('massEingabe').select(); return false; }
-  if (massZiel.laengeVon) { editor.bauteilAngabeSetzen(massZiel.laengeVon, { laenge: z > 0 ? z : null }); return true; }
+  if (massZiel.laengeVon) { editor.bauteilAngabeSetzen(massZiel.laengeVon, { laenge: z > 0 ? z : null }); editor.laengeWaehlen(null); return true; }
   const alt = massZiel.bauteil.masse?.[massZiel.index];
   if (z == null && alt == null) return true;       // leer gelassen: nichts ändern
   if (z === alt) return true;                       // unverändert

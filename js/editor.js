@@ -470,6 +470,7 @@ export class Editor {
         else if (this.werkzeug !== 'hand' && this.werkzeug !== 'radierer') {
           const u = this._massZahlBei(pt) || this._seiteBei(pt);
           if (u) setTimeout(() => this._massFragen(u), 0);
+          else if (this._lWahl) this.laengeWaehlen(null);
         }
       }
     }
@@ -500,6 +501,8 @@ export class Editor {
       // Seite eines Umrisses mit Gesamtlänge oder eine gedruckte Maßzahl: Maßfenster
       const u = this._seiteBei(a.punkte[0]) || this._massZahlBei(a.punkte[0]);
       if (u) { this._massFragen(u); this.zeichnen(); return; }
+      // Tipp auf eine freie Stelle beendet die Auswahl für die Länge (kein Punkt auf dem Blatt)
+      if (this._lWahl) { this.laengeWaehlen(null); return; }
     }
     if (a.punkte && a.punkte.length) {
       const st = STAERKEN[this.staerke];
@@ -604,7 +607,9 @@ export class Editor {
     } else if (a.lTipp) {
       this.hooks.onMassAnfrage?.({ laengeVon: a.lTipp.el, wert: a.lTipp.el.laenge });
     } else if (a.zTipp) {
-      this.handWerteZeigen(a.zTipp.el);
+      // erster Tipp wählt das Teil für die Länge (die nächste geschriebene Zahl wird L), zweiter zeigt die Handmaße
+      if (this.laengeGewaehlt() === a.zTipp.el) this.handWerteZeigen(a.zTipp.el);
+      else this.laengeWaehlen(a.zTipp.el);
     } else if (a.sTipp) {
       this.hooks.onSummeAntippen?.(a.sTipp.el);
     } else if (a.infoTipp) {
@@ -1049,7 +1054,17 @@ export class Editor {
   // Gewählter Schenkel: leuchtet, bis eine Zahl für ihn erkannt ist oder ein anderer gewählt wird
   schenkelWaehlen(el, i) {
     this._wahl = el ? { el, i } : null;
+    if (el) this._lWahl = null;
     this.schenkelMarkieren(el || null, i);
+  }
+  // Für die Länge gewähltes Teil (Tipp auf "Pos. n  Z = …"): die nächste geschriebene Zahl wird seine Länge in Metern
+  laengeWaehlen(el) {
+    this._lWahl = el || null;
+    if (el && this._wahl) { this._wahl = null; this._mark = null; }
+    this.zeichnen();
+  }
+  laengeGewaehlt() {
+    return this._lWahl && this.elemente.includes(this._lWahl) ? this._lWahl : null;
   }
   gewaehlterSchenkel() {
     const w = this._wahl;
@@ -1476,17 +1491,26 @@ export class Editor {
       ctx.textBaseline = 'top';
       const text = (pos.has(el) ? `Pos. ${pos.get(el)}   ` : '') + (z.fehlend ? `Z = ? (${z.fehlend} ${z.fehlend === 1 ? 'Maß fehlt' : 'Maße fehlen'})` : `Z = ${zahlText(z.summe)} cm`);
       // Länge des Teils in Metern steht hinter Z (zählt nicht zum Zuschnitt)
-      const lText = el.laenge > 0 ? `L = ${el.laenge.toFixed(2).replace('.', ',')} m` : '';
+      const lGewaehlt = this._lWahl === el && this._amBildschirm;
+      const lText = el.laenge > 0 ? `L = ${el.laenge.toFixed(2).replace('.', ',')} m` : (lGewaehlt ? 'L = ?' : '');
       const zw = ctx.measureText(text).width, abstand = lText ? ctx.measureText('    ').width : 0;
       const stempelAb = el.konisch ? ctx.measureText('    ').width : 0, stempelBreit = el.konisch ? gr * 4.6 : 0;
       const tw = zw + abstand + (lText ? ctx.measureText(lText).width : 0) + stempelAb + stempelBreit;
       // von Hand verschoben (el.zOff, relativ zum Rahmen des Teils) oder freier Platz neben dem Teil
       const [zx, zy] = Array.isArray(el.zOff) ? [r.minX + el.zOff[0], r.minY + el.zOff[1]] : this._zPlatz(el, r, tw, gr + 6);
+      if (lGewaehlt) {
+        // gewählt für die Länge: blau hinterlegt
+        const bw = tw - stempelAb - stempelBreit;
+        ctx.save();
+        ctx.fillStyle = 'rgba(21,101,192,0.14)'; ctx.strokeStyle = '#1565c0'; ctx.lineWidth = Math.max(3, 2 / this.view.s);
+        ctx.beginPath(); ctx.rect(zx - 12, zy - 10, bw + 24, gr + 26); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
       if (z.fehlend) ctx.fillStyle = '#8a8f98';
       ctx.fillText(text, zx, zy);
       this._zLabels.push({ minX: zx - 10, maxX: zx + 10 + zw, minY: zy - 10, maxY: zy + gr + 16, el, zx, zy });
       if (lText) {
-        ctx.fillStyle = el.farbe;
+        ctx.fillStyle = lGewaehlt ? '#1565c0' : el.farbe;
         ctx.fillText(lText, zx + zw + abstand, zy);
         this._lLabels.push({ minX: zx + zw + abstand - 10, maxX: zx + tw - stempelAb - stempelBreit + 10, minY: zy - 10, maxY: zy + gr + 16, el, zx, zy });
       }
@@ -1641,6 +1665,7 @@ export class Editor {
   }
 
   _hinzu(el) {
+    if (el.typ !== 'strich') this._lWahl = null; // neues Teil gezeichnet: Auswahl für die Länge endet
     this._sichern();
     this.elemente.push(el);
     this._geaendert();
@@ -1982,6 +2007,7 @@ export class Editor {
     };
     for (const el of this.elemente) if (el.typ === 'bild' && drin(el)) this._element(ctx, el);
     for (const el of this.elemente) if (el.typ !== 'bild' && drin(el)) this._element(ctx, el);
+    this._amBildschirm = !!bildschirm;
     this._zuschnittZeichnen(ctx);
     if (bildschirm) { this._handWerteZeichnen(ctx); this._markZeichnen(ctx); }
   }
