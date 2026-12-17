@@ -149,9 +149,11 @@ function bauteilBiegungen(el) {
 }
 
 // Biegewinkel als Zahl mit ° in grauer Scheibe innen an der Ecke (Darstellung wie an der Variobend).
-// T: Umrechnung Blatt -> Ziel, r: Radius der Scheibe im Ziel
-function winkelScheiben(ctx, el, T, r) {
+// winkelPlaetze legt nur die Lage fest (T: Umrechnung Blatt -> Ziel, r: Radius im Ziel, belegt: schon gesetzte Scheiben).
+// Liegt innen schon eine Scheibe (kurzer Schenkel zwischen zwei Biegungen), rückt die neue weiter nach innen, sonst nach außen.
+function winkelPlaetze(el, T, r, belegt = []) {
   const liste = [];
+  const frei = (cx, cy) => ![...belegt, ...liste].some(l => Math.hypot((l.minX + l.maxX) / 2 - cx, (l.minY + l.maxY) / 2 - cy) < 2 * r + 4);
   for (const b of bauteilBiegungen(el)) {
     let wx = b.u[0] + b.v[0], wy = b.u[1] + b.v[1];
     const wl = Math.hypot(wx, wy);
@@ -160,17 +162,29 @@ function winkelScheiben(ctx, el, T, r) {
     const halb = Math.acos(Math.max(-1, Math.min(1, b.u[0] * b.v[0] + b.u[1] * b.v[1]))) / 2;
     const d = (r * 1.15) / Math.max(Math.sin(halb), 0.2);
     const [px, py] = T(b.p);
-    const cx = px + wx * d, cy = py + wy * d;
+    const wahl = [d, d + 1.1 * r, d + 2.2 * r, -(r * 1.3), -(r * 2.4), d + 3.3 * r];
+    const w = wahl.find(x => frei(px + wx * x, py + wy * x)) ?? d;
+    const cx = px + wx * w, cy = py + wy * w;
+    liste.push({ minX: cx - r, maxX: cx + r, minY: cy - r, maxY: cy + r, el, ecke: b.i, grad: b.grad, px, py, r });
+  }
+  return liste;
+}
+function winkelScheibenZeichnen(ctx, liste) {
+  for (const l of liste) {
+    const r = l.r, cx = (l.minX + l.maxX) / 2, cy = (l.minY + l.maxY) / 2;
     ctx.save();
+    // weggerückte Scheibe: dünner Strich zur Ecke, damit klar bleibt, wohin sie gehört
+    if (Math.hypot(cx - l.px, cy - l.py) > r * 2.2) {
+      ctx.strokeStyle = '#aab0b9'; ctx.lineWidth = Math.max(1, r * 0.06);
+      ctx.beginPath(); ctx.moveTo(l.px, l.py); ctx.lineTo(cx, cy); ctx.stroke();
+    }
     ctx.fillStyle = '#d9dde3';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#222222'; ctx.font = `bold ${Math.round(r * 0.72)}px sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(biegewinkelText(b.grad), cx, cy + r * 0.04);
+    ctx.fillText(biegewinkelText(l.grad), cx, cy + r * 0.04);
     ctx.restore();
-    liste.push({ minX: cx - r, maxX: cx + r, minY: cy - r, maxY: cy + r, el, ecke: b.i, grad: b.grad });
   }
-  return liste;
 }
 
 // Roter Stempel KONISCH (Tropfbleche: konisch kanten, damit die Stöße überlappen). Gibt die Breite zurück.
@@ -1392,11 +1406,18 @@ export class Editor {
             if (x > k.minX - rand && x < k.maxX + rand && y > k.minY - rand && y < k.maxY + rand) return true;
           }
         }
-        return this._mLabels.some(l => l.minX < k.maxX && l.maxX > k.minX && l.minY < k.maxY && l.maxY > k.minY);
+        const m = 4;
+        return [...this._mLabels, ...this._wLabels].some(l => l.minX - m < k.maxX && l.maxX + m > k.minX && l.minY - m < k.maxY && l.maxY + m > k.minY);
       };
-      const wahl = [platz(1, 0), platz(-1, 0), platz(1, gr * 0.9), platz(-1, gr * 0.9), platz(1, gr * 1.8)];
+      const wahl = [platz(1, 0), platz(-1, 0), platz(1, gr * 0.9), platz(-1, gr * 0.9), platz(1, gr * 1.8), platz(-1, gr * 1.8), platz(1, gr * 2.7), platz(-1, gr * 2.7), platz(1, gr * 3.6), platz(-1, gr * 3.6)];
       const k = wahl.find(x => !belegt(x)) || wahl[0];
       ctx.save();
+      // weggerückte Zahl (kurzer Schenkel zwischen Winkelscheiben): dünner Strich zum Schenkel
+      if (Math.hypot(k.mx - st.m[0], k.my - st.m[1]) > ab + gr * 1.6 + Math.max(hw, hh)) {
+        const l = Math.hypot(k.mx - st.m[0], k.my - st.m[1]), ex = (k.mx - st.m[0]) / l, ey = (k.my - st.m[1]) / l;
+        ctx.strokeStyle = '#aab0b9'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(st.m[0] + ex * ab, st.m[1] + ey * ab); ctx.lineTo(k.mx - ex * (Math.max(hw, hh) + 6), k.my - ey * (Math.max(hw, hh) + 6)); ctx.stroke();
+      }
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(text, k.mx, k.my);
       ctx.restore();
@@ -1439,11 +1460,16 @@ export class Editor {
       ctx.fillStyle = el.farbe;
       ctx.font = `${gr}px sans-serif`;
       // eingetippte Maße (nicht die handschriftlichen, die stehen schon da)
+      // erst die Lage der Winkelscheiben, dann die Zahlen (sie weichen den Scheiben aus), dann die Scheiben zeichnen
+      const scheiben = winkelPlaetze(el, (q) => q, 54, this._wLabels);
+      this._wLabels.push(...scheiben);
       for (const [i, wert] of Object.entries(el.masse || {})) {
         if (el.masseHand?.[i]) continue;
         zahlAmSchenkel(el, i, zahlText(wert), gr, false);
       }
-      this._wLabels.push(...winkelScheiben(ctx, el, (q) => q, 54));
+      ctx.font = `${gr}px sans-serif`;
+      winkelScheibenZeichnen(ctx, scheiben);
+      ctx.fillStyle = el.farbe;
       ctx.textAlign = 'left';
       const r = rahmenVon(el, this);
       ctx.font = `bold ${gr + 6}px sans-serif`;

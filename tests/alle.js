@@ -868,6 +868,24 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(await ed(() => window.aufmassApp.editor.elemente.length), 2, 'Zurück holt den radierten Strich');
   });
 
+  await test('Winkelscheiben und Maßzahlen überdecken sich nicht (kurzer Schenkel zwischen zwei Biegungen)', async () => {
+    await p.reload(); await p.waitForFunction(() => window.aufmassApp); await p.waitForTimeout(300);
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.elemente.push(
+        { typ: 'linienzug', punkte: [[700, 600], [700, 900], [757, 957], [757, 1400], [739, 1400], [739, 1300]], ohneMass: [3], farbe: '#111111', breite: 8, masse: { 0: 13, 1: 2, 2: 20, 4: 2 }, masseHand: {} },
+        { typ: 'linienzug', punkte: [[1300, 870], [1265, 815], [1245, 635], [1770, 675], [1790, 870], [1755, 920]], ohneMass: [], farbe: '#111111', breite: 8, masse: { 0: 2, 1: 8, 2: 23, 3: 10, 4: 2 }, masseHand: {} });
+      e.zeichnen();
+      const w = e._wLabels, m = e._mLabels; let zw = 0, ww = 0;
+      for (const x of m) for (const y of w) if (x.minX < y.maxX && x.maxX > y.minX && x.minY < y.maxY && x.maxY > y.minY) zw++;
+      const mitte = (l) => [(l.minX + l.maxX) / 2, (l.minY + l.maxY) / 2];
+      for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++) { const a = mitte(w[i]), b = mitte(w[j]); if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 108) ww++; }
+      return { scheiben: w.length >= 6, zahlen: m.length >= 9, zw, ww };
+    });
+    gleich(r, { scheiben: true, zahlen: true, zw: 0, ww: 0 }, 'Überdeckungen');
+    await ed(() => { const e = window.aufmassApp.editor; e.elemente.length = 0; e.zeichnen(); });
+  });
+
   await test('Winkel: Scheibe antippen ändert den Biegewinkel, geschriebene Zahl mit Grad-Zeichen auch', async () => {
     await leeren();
     await p.click('[data-wz=stift]');
