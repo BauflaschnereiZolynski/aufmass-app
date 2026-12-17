@@ -155,6 +155,24 @@ export function zahlText(z) {
 }
 
 /**
+ * Abschnitte eines Kantteils: [{stueck, laenge (m)}]. Ein Teil mit einer Länge hat einen Abschnitt (el.laenge, el.stueck),
+ * mehrere stehen in el.abschnitte (v49: z. B. 1 x 1 m, 1 x 2 m, 4 x 4 m vom selben Profil).
+ */
+export function abschnitteVon(el) {
+  if (Array.isArray(el.abschnitte)) {
+    const l = el.abschnitte.filter(a => a && a.laenge > 0).map(a => ({ stueck: a.stueck > 0 ? Math.round(a.stueck) : 1, laenge: a.laenge }));
+    if (l.length) return l;
+  }
+  return el.laenge > 0 ? [{ stueck: el.stueck > 0 ? el.stueck : 1, laenge: el.laenge }] : [];
+}
+/** Längenangabe als Text: "6,35 m" oder "1 × 1,00 + 4 × 4,00 m" */
+export function abschnitteText(liste) {
+  if (!liste.length) return '';
+  if (liste.length === 1 && liste[0].stueck === 1) return `${meterText(liste[0].laenge)} m`;
+  return liste.map(a => `${a.stueck} × ${meterText(a.laenge)}`).join(' + ') + ' m';
+}
+
+/**
  * Kantliste: alle Kantteile mit mindestens einem Maß, in Zeichenreihenfolge.
  * z in cm (null, solange Maße fehlen), laenge in m, flaeche in m² (Z x Länge x Stück).
  */
@@ -164,14 +182,16 @@ export function kantliste(elemente) {
     if (!istBauteil(el)) continue;
     const z = zuschnitt(el, elemente);
     if (!Object.keys(z.werte).length) continue;
-    const stueck = el.stueck > 0 ? el.stueck : 1;
-    const laenge = el.laenge > 0 ? el.laenge : null;
+    const ab = abschnitteVon(el), mehrere = ab.length > 1;
+    const stueck = mehrere ? ab.reduce((a, x) => a + x.stueck, 0) : (el.stueck > 0 ? el.stueck : 1);
+    const laenge = mehrere ? null : (el.laenge > 0 ? el.laenge : null);
+    const meter = ab.length ? Math.round(ab.reduce((a, x) => a + x.stueck * x.laenge, 0) * 1000) / 1000 : null;
     const summe = z.fehlend ? null : z.summe;
     liste.push({
       pos: liste.length + 1, el, name: el.name || '',
       schenkel: schenkelListe(el).map(i => z.werte[i] ?? null),
-      z: summe, fehlend: z.fehlend, stueck, laenge,
-      flaeche: summe != null && laenge != null ? Math.round(summe / 100 * laenge * stueck * 1000) / 1000 : null,
+      z: summe, fehlend: z.fehlend, stueck, laenge, meter, abschnitte: mehrere ? ab : null,
+      flaeche: summe != null && meter != null ? Math.round(summe / 100 * meter * 1000) / 1000 : null,
     });
   }
   return liste;

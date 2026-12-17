@@ -244,9 +244,24 @@
   <p id="massHinweis" class="hinweis">Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.</p>
   <div class="knoepfe">
     <button id="massLoeschen" class="warn">Entfernen</button>
+    <button id="massMehr" hidden>Mehrere Abschnitte</button>
     <span class="luecke"></span>
     <button id="massAbbrechen">Abbrechen</button>
     <button id="massOk" class="primaer">Übernehmen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: mehrere Abschnitte eines Profils (Stück und Länge) -->
+<dialog id="dlgAbschnitte" class="dlg">
+  <h2>Abschnitte</h2>
+  <p class="hinweis">Je Zeile ein Abschnitt dieses Profils: Stück und Länge in Metern.</p>
+  <div id="abschnittListe" class="abschnitte"></div>
+  <p id="abschnittSumme" class="hinweis"></p>
+  <div class="knoepfe">
+    <button id="abschnittNeu">+ Abschnitt</button>
+    <span class="luecke"></span>
+    <button id="abschnittAbbrechen">Abbrechen</button>
+    <button id="abschnittOk" class="primaer">Übernehmen</button>
   </div>
 </dialog>
 

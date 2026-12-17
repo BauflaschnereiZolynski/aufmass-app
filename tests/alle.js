@@ -991,7 +991,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await schreibe('15', 1300, 2100, 110);
     await p.waitForTimeout(2600);
     z = await stand();
-    gleich([z.l, z.wahl, z.n, z.masse], [[15, null], -1, 2, [2, 2]], 'Länge an Teil 1, Auswahl beendet, Handschrift weg, Schenkelmaße unberührt');
+    gleich([z.l, z.wahl, z.n, z.masse], [[15, null], 0, 2, [2, 2]], 'Länge an Teil 1, Teil bleibt für weitere Abschnitte gewählt, Handschrift weg, Schenkelmaße unberührt');
     // Tipp auf Pos. 2, dann Tipp auf "L = ?": Eingabefeld
     {
       const [tx, ty] = await S(...await zMitte(1)); // die Meldung "Länge übernommen" liegt kurz über dieser Stelle
@@ -1026,6 +1026,52 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     z = await stand();
     gleich([z.l, z.n], [[3, null], 2], 'Länge mit Meter-Zeichen am näheren Teil');
     await ed(() => window.aufmassApp.editor.schenkelWaehlen(null));
+  });
+  await test('Abschnitte: mehrere Längen an einem Profil, geschrieben nacheinander und als 3 x 5, Liste zum Ändern, Kantliste', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await ed(() => { const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[300, 600], [900, 600], [900, 1000]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } });
+      e._geaendert(); });
+    await p.waitForTimeout(200);
+    const stand = () => ed(() => { const e = window.aufmassApp.editor, el = e.elemente[0], k = e.kantliste()[0]; return { ab: e.abschnitte(el).map(a => [a.stueck, a.laenge]), l: el.laenge ?? null, st: el.stueck ?? null, n: e.elemente.length, k: [k.stueck, k.laenge, k.meter, k.flaeche], wahl: e.laengeGewaehlt() === el }; });
+    const zM = await ed(() => { const q = window.aufmassApp.editor._zLabels[0]; return [(q.minX + q.maxX) / 2, (q.minY + q.maxY) / 2]; });
+    await p.mouse.click(...await S(...zM));
+    await p.waitForTimeout(150);
+    const h = 110;
+    await schreibe('2', 400, 1300, h);
+    await p.waitForTimeout(2600);
+    let z = await stand();
+    gleich([z.ab, z.l, z.wahl, z.n], [[[1, 2]], 2, true, 1], 'erste Länge, Teil bleibt gewählt');
+    await schreibe('1', 400, 1600, h);
+    await p.waitForTimeout(2600);
+    z = await stand();
+    gleich([z.ab, z.l, z.wahl, z.n], [[[1, 2], [1, 1]], null, true, 1], 'zweiter Abschnitt angehängt');
+    // 3 x 5: Stückzahl, zwei gekreuzte Striche, Länge
+    const x0 = 400, y0 = 1900;
+    await schreibe('3', x0, y0, h);
+    await strich([[x0 + h * 0.85, y0 + h * 0.45], [x0 + h * 1.25, y0 + h * 0.9]], 3);
+    await strich([[x0 + h * 1.25, y0 + h * 0.45], [x0 + h * 0.85, y0 + h * 0.9]], 3);
+    await schreibe('5', x0 + h * 1.55, y0, h);
+    await p.waitForTimeout(2600);
+    z = await stand();
+    gleich([z.ab, z.n, z.k], [[[1, 2], [1, 1], [3, 5]], 1, [5, null, 18, 6.12]], 'drei Abschnitte, Kantliste: 5 Stück, 18 m, 0,34 m x 18 m');
+    // Tipp auf die Längenzeile: Liste, einen Abschnitt ändern, einen entfernen
+    const lq = await ed(() => { const q = window.aufmassApp.editor._lLabels[0]; return [(q.minX + q.maxX) / 2, (q.minY + q.maxY) / 2]; });
+    { const [tx, ty] = await S(...lq); await p.waitForFunction(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', [tx, ty], { timeout: 15000 }); }
+    await p.mouse.click(...await S(...lq));
+    await p.waitForSelector('#dlgAbschnitte[open]');
+    gleich(await p.locator('#abschnittListe .zeile').count(), 3, 'drei Zeilen in der Liste');
+    await p.locator('#abschnittListe .zeile').nth(0).locator('.la').fill('4');
+    await p.locator('#abschnittListe .zeile').nth(1).locator('button').click();
+    await p.click('#abschnittOk');
+    z = await stand();
+    gleich([z.ab, z.wahl], [[[1, 4], [3, 5]], false], 'Liste übernommen');
+    // PDF-Kantliste zeichnet die Abschnitte ohne Fehler; eine einzelne Länge ersetzt die Abschnitte wieder
+    await ed(() => { const e = window.aufmassApp.editor, c = document.createElement('canvas'); c.width = 400; c.height = 400; e._kantlisteZeichnen(c.getContext('2d'), 0); });
+    await ed(() => { const e = window.aufmassApp.editor; e.abschnitteSetzen(e.elemente[0], [{ stueck: 2, laenge: 3 }]); });
+    z = await stand();
+    gleich([z.ab, z.l, z.st, z.k], [[[2, 3]], 3, 2, [2, 3, 6, 2.04]], 'ein Abschnitt wird wieder Länge und Stück');
   });
   await test('Länge geschrieben: Handschrift verschwindet auch bei ausgeschalteter Druckschrift; Kantliste-Haken ab Werk an; Stift-Test', async () => {
     await leeren();
