@@ -465,14 +465,57 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const frei = { ...e._zLabels[0] };
       const b = e.elemente[0].punkte;
       const maxX = Math.max(...b.map(q => q[0])), minY = Math.min(...b.map(q => q[1]));
-      e.elemente.push({ typ: 'kreis', cx: maxX + 250, cy: minY + 20, r: 120, farbe: '#111111', breite: 8 });
+      const minX = Math.min(...b.map(q => q[0])), maxY = Math.max(...b.map(q => q[1]));
+      e.elemente.push({ typ: 'kreis', cx: minX + 120, cy: maxY + 150, r: 90, farbe: '#111111', breite: 8 });
       e.zeichnen();
-      const l = e._zLabels[0], k = e.elemente[1];
+      const l = e._zLabels[0].kasten, k = e.elemente[1];
       const ueberdeckt = l.maxX >= k.cx - k.r && l.minX <= k.cx + k.r && l.maxY >= k.cy - k.r && l.minY <= k.cy + k.r;
-      return { rechtsOben: Math.abs(frei.minX - (maxX + 40)) < 1 && Math.abs(frei.minY - (minY - 10)) < 1, ueberdeckt };
+      // v51: ohne Hindernis steht das Kästchen unter dem Teil, links bündig
+      return { darunter: Math.abs(frei.kasten.minX - minX) < 1 && frei.kasten.minY > maxY && frei.kasten.minY < maxY + 60, ueberdeckt };
     });
-    wahr(r.rechtsOben, 'ohne Hindernis steht Z nicht mehr rechts oben');
+    wahr(r.darunter, 'ohne Hindernis steht das Kästchen nicht unter dem Teil');
     wahr(!r.ueberdeckt, 'Z liegt über dem Kreis');
+  });
+
+  await test('Kästchen am Teil: Längen untereinander, fehlende Maße rot und kurz; Ordnen stellt Teile in Reihen, Rest bleibt', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([
+        { typ: 'linienzug', punkte: [[300, 700], [300, 1100], [800, 1100]], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[420, 760], [420, 1000], [900, 1000]], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[1500, 500], [1500, 900], [2100, 900], [2100, 500], [1500, 500]], farbe: '#111111', breite: 8 },
+      ]);
+      const [a, b, u] = e.elemente;
+      e.schenkelMassSetzen(a, 0, 15); e.schenkelMassSetzen(a, 1, 35);
+      e.schenkelMassSetzen(b, 0, 10);
+      e.abschnitteSetzen(a, [{ stueck: 1, laenge: 1.64 }, { stueck: 2, laenge: 0.98 }]);
+      e.zeichnen();
+      const za = e._zLabels.find(l => l.el === a), zb = e._zLabels.find(l => l.el === b), la = e._lLabels.find(l => l.el === a);
+      const erg = { hoeheA: za.kasten.maxY - za.kasten.minY, hoeheB: zb.kasten.maxY - zb.kasten.minY, lA: !!la, lB: !!e._lLabels.find(l => l.el === b) };
+      const rahmen = (el) => { const xs = el.punkte.map(q => q[0]), ys = el.punkte.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+      const kreuzt = (p, q) => p[2] > q[0] && p[0] < q[2] && p[3] > q[1] && p[1] < q[3];
+      erg.vorher = kreuzt(rahmen(a), rahmen(b));
+      const uVor = JSON.stringify(u.punkte), n = e.verlauf.length;
+      erg.ordnen = e.ordnen();
+      erg.nachher = kreuzt(rahmen(a), rahmen(b)) || kreuzt(rahmen(a), rahmen(u)) || kreuzt(rahmen(b), rahmen(u));
+      erg.umrissBleibt = JSON.stringify(u.punkte) === uVor;
+      erg.schritte = e.verlauf.length - n;
+      e.zeichnen();
+      const k = e._zLabels.map(l => l.kasten);
+      erg.kaestenFrei = !kreuzt([k[0].minX, k[0].minY, k[0].maxX, k[0].maxY], [k[1].minX, k[1].minY, k[1].maxX, k[1].maxY])
+        && !e.elemente.some(el => k.some(q => kreuzt([q.minX, q.minY, q.maxX, q.maxY], rahmen(el))));
+      erg.nochmal = e.ordnen().bewegt;
+      e.rueckgaengig();
+      erg.zurueck = kreuzt(rahmen(e.elemente[0]), rahmen(e.elemente[1]));
+      return erg;
+    });
+    wahr(r.hoeheA > r.hoeheB + 90 && r.lA && !r.lB, 'zwei Längenzeilen stehen unter Pos./Z: ' + JSON.stringify(r));
+    wahr(r.vorher && !r.nachher, 'nach dem Ordnen überdecken sich die Teile nicht mehr und nicht den Grundriss');
+    gleich([r.ordnen.bewegt > 0, r.ordnen.uebrig, r.umrissBleibt, r.schritte, r.nochmal], [true, 0, true, 1, 0], 'Grundriss bleibt, ein Zurück-Schritt, zweites Ordnen ändert nichts');
+    wahr(r.kaestenFrei, 'Kästchen liegen frei');
+    wahr(r.zurueck, 'Zurück stellt die alte Lage her');
+    await leeren();
   });
 
   await test('Grundriss: geschlossener Umriss ist Skizze, Schalter macht jede Linie zu Skizze oder Kantteil', async () => {

@@ -2,7 +2,7 @@
  "name": "Gutachten",
  "short_name": "Gutachten",
  "start_url": "./",
- "scope": "./",
+ "scope": "../",
  "display": "standalone",
  "background_color": "#1f2933",
  "theme_color": "#23403a",

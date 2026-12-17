@@ -728,6 +728,12 @@ function kantlisteZeigen() {
   $('kantSumme').textContent = mit.length ? `Blech gesamt: ${mit.reduce((a, k) => a + k.flaeche, 0).toFixed(2).replace('.', ',')} m²${mit.length < liste.length ? ` (ohne ${liste.length - mit.length} Position(en), bei denen Maß oder Länge fehlt)` : ''}` : '';
 }
 $('btnKantliste').onclick = () => { kantlisteZeigen(); $('dlgKantliste').showModal(); };
+// v51: Kantteile in Reihen stellen
+$('btnOrdnen').onclick = () => {
+  const r = editor.ordnen();
+  if (!r.bewegt && !r.uebrig) toast('Die Kantteile stehen schon geordnet.');
+  else toast(`${r.bewegt} ${r.bewegt === 1 ? 'Kantteil' : 'Kantteile'} geordnet.${r.uebrig ? ` ${r.uebrig} ohne freien Platz bleiben stehen.` : ''} „Zurück“ macht es rückgängig.`);
+};
 $('kantZu').onclick = () => $('dlgKantliste').close();
 
 // ---------- Eigene Standardprofile ----------
