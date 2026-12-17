@@ -4,7 +4,7 @@
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
 import { zugZuSchenkeln, schenkelZuZug, zuegeVerbinden, biegungen, biegewinkelText } from './winkel.js';
-import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, istUmriss, umrissSumme, meterText } from './zuschnitt.js';
+import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, istUmriss, umrissSumme, meterText, abschnitteVon, abschnitteText } from './zuschnitt.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
@@ -1150,12 +1150,24 @@ export class Editor {
   /** Angaben eines Kantteils für die Kantliste: {name, stueck, laenge (m)} */
   bauteilAngabeSetzen(el, angabe) {
     this._sichern();
+    if ('laenge' in angabe) delete el.abschnitte; // eine einzelne Länge ersetzt die Abschnitte
     for (const [k, v] of Object.entries(angabe)) {
       if (v == null || v === '') delete el[k]; else el[k] = v;
     }
     this._geaendert();
   }
 
+  /** Abschnitte eines Kantteils setzen: [{stueck, laenge}]; einer wird zu laenge/stueck, keiner entfernt die Länge */
+  abschnitteSetzen(el, liste) {
+    const l = (liste || []).filter(a => a && a.laenge > 0).map(a => ({ stueck: a.stueck > 0 ? Math.round(a.stueck) : 1, laenge: Math.round(a.laenge * 1000) / 1000 }));
+    this._sichern();
+    delete el.abschnitte;
+    if (!l.length) { delete el.laenge; }
+    else if (l.length === 1) { el.laenge = l[0].laenge; if (l[0].stueck > 1) el.stueck = l[0].stueck; else delete el.stueck; }
+    else { el.abschnitte = l; delete el.laenge; delete el.stueck; }
+    this._geaendert();
+  }
+  abschnitte(el) { return abschnitteVon(el); }
   kantliste() { return kantliste(this.elemente); }
   /** Biegewinkel eines Kantteils als Text (z. B. ['55°', '135°']), wie sie am Blatt in den Scheiben stehen */
   biegewinkelListe(el) { return bauteilBiegungen(el).map(b => biegewinkelText(b.grad)); }
@@ -1249,8 +1261,21 @@ export class Editor {
       if (wl.length) { ctx.fillStyle = '#555b66'; ctx.font = '36px sans-serif'; ctx.fillText(kuerzen('Winkel ' + wl.join(' / '), X.z - 330 - X.schenkel), X.schenkel, y + 62); ctx.font = '44px sans-serif'; ctx.fillStyle = '#111111'; }
       ctx.textAlign = 'right';
       ctx.fillText(k.z == null ? '?' : zahlText(k.z), X.z, y);
-      ctx.fillText(String(k.stueck), X.stueck, y);
-      ctx.fillText(k.laenge == null ? '' : zahlText(k.laenge), X.laenge, y);
+      if (k.abschnitte) {
+        // mehrere Abschnitte: je Abschnitt eine Zeile mit Stück und Länge, darunter die Summe der Meter
+        const zeigen = k.abschnitte.length > 4 ? k.abschnitte.slice(0, 3) : k.abschnitte;
+        const zh = 40, n = zeigen.length + (zeigen.length < k.abschnitte.length ? 1 : 0) + 1;
+        let yy = oben + (KANTLISTE_ZEILE - n * zh) / 2;
+        ctx.font = '36px sans-serif';
+        for (const a of zeigen) { ctx.fillText(String(a.stueck), X.stueck, yy); ctx.fillText(meterText(a.laenge), X.laenge, yy); yy += zh; }
+        if (zeigen.length < k.abschnitte.length) { ctx.fillText(`und ${k.abschnitte.length - zeigen.length} weitere`, X.laenge, yy); yy += zh; }
+        ctx.fillStyle = '#555b66'; ctx.font = 'bold 34px sans-serif';
+        ctx.fillText(`gesamt ${k.stueck} Stück, ${meterText(k.meter)} m`, X.laenge, yy + 4);
+        ctx.fillStyle = '#111111'; ctx.font = '44px sans-serif';
+      } else {
+        ctx.fillText(String(k.stueck), X.stueck, y);
+        ctx.fillText(k.laenge == null ? '' : zahlText(k.laenge), X.laenge, y);
+      }
       ctx.fillText(k.flaeche == null ? '' : zahlText(k.flaeche.toFixed(2)), X.flaeche, y);
       y = oben + KANTLISTE_ZEILE;
       linie(2, '#c9d1db');
@@ -1318,7 +1343,7 @@ export class Editor {
   /** Kantteile des Blatts für die Zuweisung der Summe als Länge */
   kantteile() {
     const liste = kantliste(this.elemente), pos = new Map(liste.map(k => [k.el, k.pos]));
-    return this.elemente.filter(istBauteil).map(el => ({ el, pos: pos.get(el) || null, name: el.name || '', laenge: el.laenge > 0 ? el.laenge : null }));
+    return this.elemente.filter(istBauteil).map(el => ({ el, pos: pos.get(el) || null, name: el.name || '', laenge: el.laenge > 0 ? el.laenge : null, abschnitte: abschnitteVon(el) }));
   }
 
   // ---------- Handschrift durch Druckschrift ersetzen ----------
@@ -1564,7 +1589,9 @@ export class Editor {
       const text = (pos.has(el) ? `Pos. ${pos.get(el)}   ` : '') + (z.fehlend ? `Z = ? (${z.fehlend} ${z.fehlend === 1 ? 'Maß fehlt' : 'Maße fehlen'})` : `Z = ${zahlText(z.summe)} cm`);
       // Länge des Teils in Metern steht hinter Z (zählt nicht zum Zuschnitt)
       const lGewaehlt = this._lWahl === el && this._amBildschirm;
-      const lText = el.laenge > 0 ? `L = ${el.laenge.toFixed(2).replace('.', ',')} m` : (lGewaehlt ? 'L = ?' : '');
+      const abschn = abschnitteVon(el);
+      const lText = abschn.length > 1 ? `L = ${abschnitteText(abschn)}${lGewaehlt ? '  + ?' : ''}`
+        : el.laenge > 0 ? `L = ${el.laenge.toFixed(2).replace('.', ',')} m${lGewaehlt ? '  + ?' : ''}` : (lGewaehlt ? 'L = ?' : '');
       const zw = ctx.measureText(text).width, abstand = lText ? ctx.measureText('    ').width : 0;
       const stempelAb = el.konisch ? ctx.measureText('    ').width : 0, stempelBreit = el.konisch ? gr * 4.6 : 0;
       const tw = zw + abstand + (lText ? ctx.measureText(lText).width : 0) + stempelAb + stempelBreit;
