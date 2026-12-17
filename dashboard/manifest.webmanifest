@@ -2,7 +2,7 @@
   "name": "Zolynski Baustellen",
   "short_name": "Baustellen",
   "start_url": "./",
-  "scope": "./",
+  "scope": "../",
   "display": "standalone",
   "background_color": "#1f2933",
   "theme_color": "#1f2933",

@@ -1463,12 +1463,18 @@ export class Editor {
   // Freien Platz für die Z-Beschriftung suchen: rechts oben am Teil, sonst rechts unten, darunter,
   // darüber, links. Frei heißt: auf dem Blatt, nicht über anderer Zeichnung und nicht über einer
   // schon gesetzten Beschriftung. Passt nichts, bleibt es bei rechts oben.
-  _zPlatz(el, r, tw, th) {
+  _zPlatz(el, r, tw, th, darunter = false) {
     const seite = Math.max(0, Math.floor(r.minY / SEITE));
     const oben = seite * SEITE + KOPF_HOEHE + 10, unten = seite * SEITE + BLATT_HOEHE - 70;
-    const plaetze = [
+    // v51: Kästchen eines Kantteils: fester Platz unter dem Teil, links bündig; nur wenn dort etwas steht, weicht es aus.
+    // Die Summe eines Umrisses bleibt rechts oben (unter dem Umriss wird oft geschrieben).
+    const plaetze = !darunter ? [
       [r.maxX + 50, r.minY], [r.maxX + 50, r.maxY - th], [r.minX, r.maxY + 40], [r.minX, r.minY - th - 40], [r.minX - tw - 50, r.minY],
       [r.maxX + 50, (r.minY + r.maxY) / 2 - th / 2], [r.minX - tw - 50, r.maxY - th],
+    ] : [
+      [r.minX, r.maxY + 50], [r.minX, r.maxY + 130], [r.maxX - tw, r.maxY + 50], [r.minX, r.maxY + 220],
+      [r.maxX + 50, r.maxY - th], [r.maxX + 50, r.minY], [r.minX, r.minY - th - 50], [r.minX - tw - 50, r.maxY - th], [r.minX - tw - 50, r.minY],
+      [r.maxX + 50, (r.minY + r.maxY) / 2 - th / 2], [r.maxX + 140, r.maxY - th], [r.minX, r.minY - th - 140], [r.minX, r.maxY + 320],
     ];
     const eigene = new Set([...Object.values(el.masseHand || {}), ...Object.values(el.seitenHand || {})].flat());
     const andere = [];
@@ -1479,11 +1485,20 @@ export class Editor {
     }
     const frei = ([x, y]) => {
       if (x < 20 || x + tw > BLATT_BREITE - 20 || y < oben || y + th > unten) return false;
-      const m = 12;
+      const m = 16;
       const trifft = (q) => q.maxX + m >= x && q.minX - m <= x + tw && q.maxY + m >= y && q.minY - m <= y + th;
-      return !andere.some(trifft) && !this._zLabels.some(trifft) && !(this._sLabels || []).some(trifft) && !(this._wLabels || []).some(trifft) && !(this._mLabels || []).some(trifft);
+      return !andere.some(trifft) && !this._zLabels.some(l => trifft(l.kasten || l)) && !(this._sLabels || []).some(trifft) && !(this._wLabels || []).some(trifft) && !(this._mLabels || []).some(trifft);
     };
-    return plaetze.find(frei) || plaetze[0];
+    const erster = plaetze.find(frei);
+    if (erster || !darunter) return erster || plaetze[0];
+    // v51: nichts frei am Teil: in wachsendem Abstand ringsum suchen, damit das Kästchen nie auf etwas liegt
+    for (let k = 1; k <= 8; k++) {
+      const d = k * 90;
+      const ring = [[r.minX + d, r.maxY + 50], [r.minX - d, r.maxY + 50], [r.minX, r.maxY + 50 + d], [r.maxX + 50 + d, r.maxY - th], [r.minX - tw - 50 - d, r.maxY - th], [r.minX, r.minY - th - 50 - d], [r.maxX + 50 + d, r.minY], [r.minX + d, r.maxY + 50 + d], [r.minX - d, r.maxY + 50 + d]];
+      const treffer = ring.find(frei);
+      if (treffer) return treffer;
+    }
+    return plaetze[0];
   }
 
   // Eingetippte Maße an den Schenkeln und Z neben dem Bauteil
@@ -1608,45 +1623,128 @@ export class Editor {
       const z = zuschnitt(el, this.elemente);
       const anzahl = Object.keys(z.werte).length;
       if (!anzahl) continue;
-      const gr = 50;
+      // v51: Kästchen unter dem Teil. Oben "Pos. n  Z = …", darunter jede Länge in einer eigenen Zeile.
+      const gr = 46, klein = 40, zh = klein + 14, pad = 14;
       ctx.save();
-      ctx.fillStyle = el.farbe;
-      ctx.font = `${gr}px sans-serif`;
-      ctx.fillStyle = el.farbe;
       ctx.textAlign = 'left';
-      const r = rahmenVon(el, this);
-      ctx.font = `bold ${gr + 6}px sans-serif`;
       ctx.textBaseline = 'top';
-      const text = (pos.has(el) ? `Pos. ${pos.get(el)}   ` : '') + (z.fehlend ? `Z = ? (${z.fehlend} ${z.fehlend === 1 ? 'Maß fehlt' : 'Maße fehlen'})` : `Z = ${zahlText(z.summe)} cm`);
-      // Länge des Teils in Metern steht hinter Z (zählt nicht zum Zuschnitt)
+      const r = rahmenVon(el, this);
+      const fett = `bold ${gr}px sans-serif`, normal = `${klein}px sans-serif`;
+      ctx.font = fett;
+      const text = (pos.has(el) ? `Pos. ${pos.get(el)}   ` : '') + (z.fehlend ? 'Z = ?' : `Z = ${zahlText(z.summe)} cm`);
+      // Längen des Teils in Metern (zählen nicht zum Zuschnitt)
       const lGewaehlt = this._lWahl === el && this._amBildschirm;
       const abschn = abschnitteVon(el);
-      const lText = abschn.length > 1 ? `L = ${abschnitteText(abschn)}${lGewaehlt ? '  + ?' : ''}`
-        : el.laenge > 0 ? `L = ${el.laenge.toFixed(2).replace('.', ',')} m${lGewaehlt ? '  + ?' : ''}` : (lGewaehlt ? 'L = ?' : '');
-      const zw = ctx.measureText(text).width, abstand = lText ? ctx.measureText('    ').width : 0;
-      const stempelAb = el.konisch ? ctx.measureText('    ').width : 0, stempelBreit = el.konisch ? gr * 4.6 : 0;
-      const tw = zw + abstand + (lText ? ctx.measureText(lText).width : 0) + stempelAb + stempelBreit;
-      // von Hand verschoben (el.zOff, relativ zum Rahmen des Teils) oder freier Platz neben dem Teil
-      const [zx, zy] = Array.isArray(el.zOff) ? [r.minX + el.zOff[0], r.minY + el.zOff[1]] : this._zPlatz(el, r, tw, gr + 6);
-      if (lGewaehlt) {
-        // gewählt für die Länge: blau hinterlegt
-        const bw = tw - stempelAb - stempelBreit;
+      const zeilen = abschn.length === 1 && abschn[0].stueck === 1 ? [`L = ${meterText(abschn[0].laenge)} m`]
+        : abschn.map(a => `${a.stueck} × ${meterText(a.laenge)} m`);
+      if (lGewaehlt) zeilen.push(abschn.length ? '+ ?' : 'L = ?');
+      const zw = ctx.measureText(text).width;
+      const stempelAb = el.konisch ? ctx.measureText('  ').width : 0, stempelBreit = el.konisch ? gr * 4.6 : 0;
+      ctx.font = normal;
+      const lw = Math.max(0, ...zeilen.map(t => ctx.measureText(t).width));
+      const tw = Math.max(zw + stempelAb + stempelBreit, lw), th = gr + 6 + zeilen.length * zh;
+      // von Hand verschoben (el.zOff, relativ zum Rahmen des Teils) oder freier Platz am Teil, zuerst darunter
+      const [zx, zy] = Array.isArray(el.zOff) ? [r.minX + el.zOff[0], r.minY + el.zOff[1]] : this._zPlatz(el, r, tw + 2 * pad, th + 2 * pad, true).map(v => v + pad);
+      ctx.save();
+      ctx.fillStyle = lGewaehlt ? 'rgba(227,239,252,0.96)' : 'rgba(255,255,255,0.92)';
+      ctx.strokeStyle = lGewaehlt ? '#1565c0' : (z.fehlend ? '#c62828' : '#b9bfc9');
+      ctx.lineWidth = lGewaehlt ? 4 : 2.5;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(zx - pad, zy - pad, tw + 2 * pad, th + 2 * pad, 12); else ctx.rect(zx - pad, zy - pad, tw + 2 * pad, th + 2 * pad);
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+      ctx.font = fett;
+      ctx.fillStyle = z.fehlend ? '#c62828' : el.farbe;
+      ctx.fillText(text, zx, zy);
+      this._zLabels.push({ minX: zx - pad, maxX: zx + tw + pad, minY: zy - pad, maxY: zy + gr + 8, el, zx, zy, kasten: { minX: zx - pad, minY: zy - pad, maxX: zx + tw + pad, maxY: zy + th + pad } });
+      if (zeilen.length) {
+        ctx.font = normal;
+        zeilen.forEach((t, i) => {
+          ctx.fillStyle = lGewaehlt && i === zeilen.length - 1 ? '#1565c0' : el.farbe;
+          ctx.fillText(t, zx, zy + gr + 12 + i * zh);
+        });
+        this._lLabels.push({ minX: zx - pad, maxX: zx + tw + pad, minY: zy + gr + 8, maxY: zy + th + pad, el, zx, zy });
+      }
+      // Schenkel ohne Maß: am Bildschirm rot gestrichelt
+      if (z.fehlend && this._amBildschirm) {
         ctx.save();
-        ctx.fillStyle = 'rgba(21,101,192,0.14)'; ctx.strokeStyle = '#1565c0'; ctx.lineWidth = Math.max(3, 2 / this.view.s);
-        ctx.beginPath(); ctx.rect(zx - 12, zy - 10, bw + 24, gr + 26); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = '#c62828'; ctx.lineWidth = Math.max(5, 3 / this.view.s); ctx.setLineDash([18, 14]); ctx.lineCap = 'butt';
+        for (const i of schenkelListe(el)) {
+          if (z.werte[i] != null) continue;
+          const st = schenkelStrecke(el, i);
+          if (!st?.a || !st?.b) continue;
+          ctx.beginPath(); ctx.moveTo(st.a[0], st.a[1]); ctx.lineTo(st.b[0], st.b[1]); ctx.stroke();
+        }
         ctx.restore();
       }
-      if (z.fehlend) ctx.fillStyle = '#8a8f98';
-      ctx.fillText(text, zx, zy);
-      this._zLabels.push({ minX: zx - 10, maxX: zx + 10 + zw, minY: zy - 10, maxY: zy + gr + 16, el, zx, zy });
-      if (lText) {
-        ctx.fillStyle = lGewaehlt ? '#1565c0' : el.farbe;
-        ctx.fillText(lText, zx + zw + abstand, zy);
-        this._lLabels.push({ minX: zx + zw + abstand - 10, maxX: zx + tw - stempelAb - stempelBreit + 10, minY: zy - 10, maxY: zy + gr + 16, el, zx, zy });
-      }
-      if (el.konisch) stempelKonisch(ctx, zx + tw - stempelBreit, zy - gr * 0.12, gr * 0.82);
+      if (el.konisch) stempelKonisch(ctx, zx + zw + stempelAb, zy - gr * 0.12, gr * 0.82);
       ctx.restore();
     }
+    // v51: Grundrisse (Skizzen aus mehreren Seiten) sind als solche gekennzeichnet, damit sie nicht wie ein Profil wirken
+    for (const el of this.elemente) {
+      if (!istUmriss(el) || (bauteilForm(el).punkte || []).length < 4) continue;
+      const r = rahmenVon(el, this), gr = 36;
+      ctx.save();
+      ctx.font = `${gr}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      const tw = ctx.measureText('Grundriss').width, x = r.minX, y = r.minY - gr - 60;
+      const trifft = (q) => q.maxX + 8 >= x && q.minX - 8 <= x + tw && q.maxY + 8 >= y && q.minY - 8 <= y + gr;
+      const belegt = this.elemente.some(o => o !== el && trifft(this._rahmen(o))) || [...this._zLabels.map(l => l.kasten), ...this._sLabels, ...this._mLabels, ...this._wLabels].some(trifft);
+      if (!belegt && y > Math.floor(r.minY / SEITE) * SEITE + KOPF_HOEHE) { ctx.fillStyle = '#6b7280'; ctx.fillText('Grundriss', x, y); }
+      ctx.restore();
+    }
+  }
+
+  // v51: Kantteile sauber in Reihen stellen. Grundriss, Text, Bilder und freie Handschrift bleiben stehen,
+  // die Teile weichen ihnen aus. Geschriebene Maße wandern mit ihrem Teil. Ein Zurück-Schritt.
+  ordnen() {
+    const teile = this.elemente.filter(el => istBauteil(el));
+    if (!teile.length) return { bewegt: 0, uebrig: 0 };
+    const nachSid = new Map(this.elemente.filter(x => x.sid).map(x => [x.sid, x]));
+    const gruppen = teile.map(el => {
+      const hand = [...new Set(Object.values(el.masseHand || {}).flat())].map(id => nachSid.get(id)).filter(Boolean);
+      const r = rahmenVon(el, this);
+      for (const h of hand) { const q = this._rahmen(h); r.minX = Math.min(r.minX, q.minX); r.minY = Math.min(r.minY, q.minY); r.maxX = Math.max(r.maxX, q.maxX); r.maxY = Math.max(r.maxY, q.maxY); }
+      const zeilen = abschnitteVon(el).length;
+      // Platz für Maßzahlen und Winkelscheiben ringsum, darunter das Kästchen
+      const rand = 90, kasten = 50 + 28 + 52 + zeilen * 54 + 30;
+      return { el, hand, r, b: Math.max(r.maxX - r.minX + 2 * rand, 420), h: r.maxY - r.minY + 2 * rand + kasten, rand };
+    });
+    const fest = new Set(gruppen.flatMap(g => [g.el, ...g.hand]));
+    const hindernisse = this.elemente.filter(x => !fest.has(x)).map(x => this._rahmen(x));
+    const trifft = (x, y, b, h, q, m = 30) => q.maxX + m > x && q.minX - m < x + b && q.maxY + m > y && q.minY - m < y + h;
+    const jeSeite = new Map();
+    for (const g of gruppen) { const sn = Math.max(0, Math.floor(g.r.minY / SEITE)); if (!jeSeite.has(sn)) jeSeite.set(sn, []); jeSeite.get(sn).push(g); }
+    const plan = [];
+    let uebrig = 0;
+    for (const [sn, liste] of jeSeite) {
+      const links = 40, rechts = BLATT_BREITE - 40, oben = sn * SEITE + KOPF_HOEHE + 30, unten = sn * SEITE + BLATT_HOEHE - 80;
+      const gesetzt = [];
+      const hier = hindernisse.filter(q => q.maxY > oben && q.minY < unten);
+      for (const g of liste) {
+        let ort = null;
+        for (let y = oben; y + g.h <= unten && !ort; y += 40) {
+          for (let x = links; x + g.b <= rechts; x += 40) {
+            if (hier.some(q => trifft(x, y, g.b, g.h, q)) || gesetzt.some(q => trifft(x, y, g.b, g.h, q, 0))) continue;
+            ort = [x, y]; break;
+          }
+        }
+        if (!ort) { uebrig++; gesetzt.push({ minX: g.r.minX - g.rand, minY: g.r.minY - g.rand, maxX: g.r.maxX + g.rand, maxY: g.r.maxY + g.rand }); continue; }
+        gesetzt.push({ minX: ort[0], minY: ort[1], maxX: ort[0] + g.b, maxY: ort[1] + g.h });
+        plan.push({ g, dx: Math.round(ort[0] + g.rand - g.r.minX), dy: Math.round(ort[1] + g.rand - g.r.minY) });
+      }
+    }
+    const aendern = plan.filter(q => q.dx || q.dy || q.g.el.zOff);
+    if (!aendern.length) return { bewegt: 0, uebrig };
+    this._sichern();
+    this.auswahl = []; this._auswahlMelden();
+    for (const { g, dx, dy } of aendern) {
+      for (const x of [g.el, ...g.hand]) verschieben(x, dx, dy);
+      delete g.el.zOff;
+    }
+    this._rahmenCache = new WeakMap();
+    this._geaendert();
+    this.zeichnen();
+    return { bewegt: aendern.length, uebrig };
   }
 
   // Nach dem Vergrößern oder Verkleinern: Der Spalt eines Umschlags bleibt so breit wie vorher (er ist kein Maß des Teils)
