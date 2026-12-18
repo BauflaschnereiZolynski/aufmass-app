@@ -148,7 +148,52 @@ export function zuegeVerbinden(zuege, tol = 20) {
       }
     }
   }
-  return liste.map(z => ({ ...z, punkte: z.punkte.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]) }));
+  return liste.map(z => { const r = { ...z, punkte: z.punkte.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]) }; zugPutzen(r); return r; });
+}
+
+/**
+ * v62 (Stefan, 18.12.2026): Versteckte Mini-Schenkel entfernen. Beim Ansetzen mit dem Stift entstehen manchmal Schenkel,
+ * die man nicht sieht und nicht bemaßen kann; dann bleibt der Zuschnitt auf "Z = ?".
+ * - Schenkel am Anfang oder Ende, der genau auf dem Nachbarn zurückläuft: beide werden ein Schenkel.
+ * - Schenkel kürzer als MINI (ein halber Millimeter auf dem Blatt), ohne Maß und kein Umschlag-Verbinder: entfällt.
+ * Maße, Verbinder und verschobene Winkelscheiben (wOff) rücken mit. Ändert z an Ort und Stelle.
+ * @param {{punkte:number[][], ohneMass?:number[], masse?:object, masseHand?:object, wOff?:object}} z
+ * @returns {boolean} true, wenn etwas entfernt wurde
+ */
+export const MINI = 5;
+export function zugPutzen(z) {
+  const P = z.punkte;
+  if (!Array.isArray(P) || P.length < 4) return false;
+  let geaendert = false;
+  const lang = (i) => Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]);
+  const hat = (i) => (z.ohneMass || []).includes(i) || z.masse?.[i] != null || z.masseHand?.[i] != null;
+  // Punkt r entfällt, Schenkel s entfällt: alle Nummern dahinter rücken um eins vor
+  const weg = (r, s) => {
+    P.splice(r, 1);
+    if (z.ohneMass) z.ohneMass = z.ohneMass.filter(i => i !== s).map(i => i > s ? i - 1 : i);
+    for (const feld of ['masse', 'masseHand']) {
+      if (!z[feld]) continue;
+      const m = {};
+      for (const [k, v] of Object.entries(z[feld])) { const i = +k; if (i !== s) m[i > s ? i - 1 : i] = v; }
+      z[feld] = m;
+    }
+    if (z.wOff) {
+      const m = {};
+      for (const [k, v] of Object.entries(z.wOff)) { const i = +k; if (i !== r) m[i > r ? i - 1 : i] = v; }
+      z.wOff = m;
+    }
+    geaendert = true;
+  };
+  const nah = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 2;
+  // doppelt gezogener Schenkel am Anfang und am Ende
+  if (P.length >= 4 && nah(P[0], P[2]) && lang(0) >= MINI && !hat(0) && !hat(1)) weg(0, 0);
+  if (P.length >= 4) { const n = P.length - 1; if (nah(P[n], P[n - 2]) && lang(n - 1) >= MINI && !hat(n - 1) && !hat(n - 2)) weg(n, n - 1); }
+  // Stummel
+  for (let i = 0; i < P.length - 1 && P.length > 2;) {
+    if (lang(i) < MINI && !hat(i)) weg(i === P.length - 2 ? i + 1 : i === 0 ? 0 : i + 1, i);
+    else i++;
+  }
+  return geaendert;
 }
 
 // ---------- Biegewinkel für die Anzeige (wie an der Variobend) ----------

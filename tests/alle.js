@@ -1470,6 +1470,29 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     z = await stand();
     gleich([z.ab, z.l, z.st, z.k], [[[2, 3]], 3, 2, [2, 3, 6, 2.04]], 'ein Abschnitt wird wieder Länge und Stück');
   });
+  await test('Mini-Schenkel v62: doppelt gezogener Schenkel am Ende und Stummel verschwinden beim Öffnen, Maße bleiben an ihren Schenkeln, Umschlag bleibt', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const m = await import('./js/zuschnitt.js');
+      const e = window.aufmassApp.editor, d = e.daten();
+      d.elemente = [
+        // vorn doppelt gezogen (Punkt 2 liegt auf Punkt 0), hinten ein Stummel von 0,3 Einheiten
+        { typ: 'linienzug', punkte: [[100, 100], [110, 85], [100, 100], [140, 108], [120, 400], [120, 400.3], [120, 430]], farbe: '#111111', breite: 8, ohneMass: [], kantteil: true, masse: { 2: 2.5, 3: 23 }, masseHand: {}, wOff: { 3: [40, -70] } },
+        // echter Umschlag mit Verbinder: bleibt, wie er ist
+        { typ: 'linienzug', punkte: [[600, 100], [600, 400], [582, 400], [582, 320]], farbe: '#111111', breite: 8, ohneMass: [1], masse: { 0: 30, 2: 2 }, masseHand: {} },
+      ];
+      e.laden(d);
+      const a = e.elemente[0], b = e.elemente[1];
+      const vor = m.zuschnitt(a, e.elemente);
+      e.schenkelMassSetzen(a, 0, 1.5); e.schenkelMassSetzen(a, 3, 2);
+      const nach = m.zuschnitt(a, e.elemente);
+      return { n: a.punkte.length, start: a.punkte[0], masse: a.masse, wOff: a.wOff, fehltVor: vor.fehlend, summe: nach.summe, fehlt: nach.fehlend, b: [b.punkte.length, b.ohneMass, m.zuschnitt(b, e.elemente).summe] };
+    });
+    gleich([r.n, r.start, r.fehltVor], [5, [110, 85], 2], 'fünf Punkte, Anfang ist die Spitze des neuen Schenkels, nur die zwei echten Schenkel ohne Maß');
+    gleich([r.masse, r.wOff], [{ 0: 1.5, 1: 2.5, 2: 23, 3: 2 }, { 2: [40, -70] }], 'Maße und Winkelscheibe rücken mit');
+    gleich([r.summe, r.fehlt, r.b], [29, 0, [4, [1], 32]], 'Z rechnet wieder, der Umschlag bleibt unberührt');
+  });
+
   await test('Winkel ändern v61: die Seite mit mehr Blech bleibt liegen, die kürzere dreht (Zeichnung und Form bearbeiten)', async () => {
     await leeren();
     const r = await ed(() => {

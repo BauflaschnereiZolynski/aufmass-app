@@ -3,7 +3,7 @@
 // Das spätere Dashboard bindet ihn genauso ein wie die App selbst.
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
-import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, biegungen, biegewinkelText } from './winkel.js';
+import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, zugPutzen, knickAendern, biegungen, biegewinkelText } from './winkel.js';
 import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, abschnitteVon, abschnitteText, laengeText } from './zuschnitt.js';
 import { CONFIG } from './config.js';
 
@@ -2141,6 +2141,8 @@ export class Editor {
   laden(daten) {
     this.auswahl = []; this._auswahlMelden();
     this.elemente = Array.isArray(daten?.elemente) ? daten.elemente : [];
+    // v62: versteckte Mini-Schenkel aus älteren Zeichnungen entfernen (siehe zugPutzen)
+    for (const el of this.elemente) if (el.typ === 'linienzug' && !el.bogen && !el.rund?.length && el.kantteil !== false) zugPutzen(el);
     if (daten?.kopf) this.kopf = { ...this.kopf, ...daten.kopf };
     this.bilder = { ...(daten?.bilder || {}) };
     this._bildCache.clear();
