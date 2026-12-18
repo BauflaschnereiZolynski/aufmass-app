@@ -1937,6 +1937,14 @@ $('stiftAktualisieren').onclick = () => jetztAktualisieren('aufmass', (text) => 
 
 // v56: Das Haltefeld Radieren (v53) ist entfallen, es störte auf dem Blatt.
 
+// ---------- Obere Leiste (v58): so hoch wie ihr Inhalt, das Blatt beginnt direkt darunter ----------
+{
+  const o = $('leisteOben');
+  const setzen = () => document.documentElement.style.setProperty('--oben', o.offsetHeight + 'px');
+  new ResizeObserver(setzen).observe(o);
+  setzen();
+}
+
 // ---------- Version (v55): zeigt die Fassung und lädt auf Wunsch die neueste. Der Stift-Test ist entfallen. ----------
 {
   $('btnStiftTest').onclick = () => {

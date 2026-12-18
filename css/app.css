@@ -226,8 +226,8 @@ table.kant button.abschnittKnopf { white-space: pre-line; text-align: right; min
 .leisteOben .gruppe.staerken .st { height: 34px; min-height: 0; }
 .leisteOben .gruppe.farben button.fa, .leisteOben .gruppe.farben button.fa.aktiv { flex: 0 0 28px; width: 28px; height: 28px; }
 /* passt nicht alles in eine Zeile, stehen die Werkzeuge oben in zwei Reihen */
-@media (max-width: 1180px) { :root { --oben: 112px; } }
-@media (max-width: 520px) { :root { --oben: 166px; } }
+/* v58: Die Höhe richtet sich nach dem Inhalt (eine Reihe, wenn alles hineinpasst). app.js trägt die echte Höhe in --oben ein. VERALTET: feste Höhen je Bildschirmbreite */
+.leisteOben { height: auto; min-height: 58px; padding-top: 4px; padding-bottom: 4px; }
 /* niedriger Bildschirm: Befehle links in zwei Spalten */
 @media (max-height: 640px) {
   :root { --leiste: 132px; }
