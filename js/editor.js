@@ -2013,9 +2013,10 @@ export class Editor {
     if (el.typ !== 'strich' && !(f.rund?.length)) return false;
     return f.punkte?.length >= 3;
   }
-  /** Biegewinkel (0 = gerade, 90 = rechter Winkel) an der Ecke setzen. Alles hinter der Ecke dreht mit, die Maße bleiben. */
+  /** Biegewinkel (0 = gerade, 90 = rechter Winkel, 180 = Umschlag, v60) an der Ecke setzen. Alles hinter der Ecke dreht mit, die Maße bleiben. */
   biegewinkelSetzen(el, ecke, grad) {
-    if (!this.elemente.includes(el) || !this.winkelAenderbar(el) || !(grad >= 1 && grad <= 179)) return false;
+    if (!this.elemente.includes(el) || !this.winkelAenderbar(el) || !(grad >= 1 && grad <= 180)) return false;
+    if (grad >= 180 && bauteilForm(el).rund?.length) return false; // Umschlag nur bei geraden Zügen
     this._sichern();
     const form = bauteilForm(el);
     if (form.rund?.length) {
@@ -2047,7 +2048,7 @@ export class Editor {
     const t = this.schenkelTabelle(el);
     const s = t?.schenkel.find(x => x.ab === ecke && !x.umschlag && x.winkel != null);
     if (!s) { this._geaendert(); return false; }
-    s.winkel = 180 - grad;
+    if (grad >= 180) { s.umschlag = true; s.winkel = 0; } else s.winkel = 180 - grad;
     return this.schenkelTabelleSetzen(el, t.schenkel, true);
   }
   /** Nächste Winkelscheibe zu p (für den geschriebenen Winkel) */

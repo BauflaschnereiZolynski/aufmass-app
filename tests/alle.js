@@ -640,7 +640,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.click('#auswahlWinkel');
     const zeile = (n) => p.locator('#winkelTabelle tr').nth(n);
     gleich(await zeile(2).locator('input[type="text"]').nth(1).inputValue(), '90', 'Winkel Schenkel 2');
-    await zeile(2).locator('input[type="text"]').nth(1).fill('135');
+    await zeile(2).locator('input[type="text"]').nth(1).fill('45'); // v60: Biegewinkel 45 = 135 zwischen den Schenkeln
     await zeile(2).locator('input[type="text"]').nth(1).blur();
     await zeile(3).locator('input[type="checkbox"]').check();
     await p.click('#winkelOk');
@@ -665,7 +665,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await knopf.dispatchEvent('pointerup');
     await p.click('#profilForm');
     wahr((await p.locator('#winkelTitel').textContent()).includes('Testwinkel'), 'Fenster für die Vorlage fehlt');
-    gleich(await zeile(3).locator('td').nth(3).textContent(), 'Umschlag', 'Umschlag in der Vorlage');
+    gleich(await zeile(3).locator('input[data-leucht="winkel"]').inputValue(), '180', 'Umschlag in der Vorlage (v60: Biegewinkel 180)');
     await zeile(3).locator('input[type="checkbox"]').uncheck();
     await p.click('#winkelOk');
     await p.waitForTimeout(200);
@@ -1470,6 +1470,38 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     z = await stand();
     gleich([z.ab, z.l, z.st, z.k], [[[2, 3]], 3, 2, [2, 3, 6, 2.04]], 'ein Abschnitt wird wieder Länge und Stück');
   });
+  await test('Biegewinkel v60: 180 an der Biegung und in der Tabelle ergibt einen Umschlag, kleiner als 180 löst ihn wieder', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [400, 0], [400, 300]], farbe: '#111111', breite: 8 }]);
+      const el = e.elemente[e.elemente.length - 1];
+      e.schenkelMassSetzen(el, 0, 10); e.schenkelMassSetzen(el, 1, 2);
+      const ok = e.biegewinkelSetzen(el, 1, 180);
+      const t = e.schenkelTabelle(el);
+      e.auswahl = [el]; e._auswahlMelden();
+      return { ok, um: t.schenkel.map(s => !!s.umschlag), ohne: el.ohneMass, n: el.punkte.length };
+    });
+    gleich([r.ok, r.um, r.n], [true, [false, true], 4], '180 an der Ecke macht den zweiten Schenkel zum Umschlag');
+    await p.click('#auswahlWinkel');
+    await p.waitForSelector('#dlgWinkel[open]');
+    const w = p.locator('#winkelTabelle tr').nth(2).locator('input[data-leucht="winkel"]');
+    gleich(await w.inputValue(), '180', 'Tabelle zeigt 180 beim Umschlag');
+    gleich(await p.locator('#winkelTabelle tr').nth(2).locator('input[type="checkbox"]').isChecked(), true, 'Haken gesetzt');
+    await w.fill('90'); await w.blur();
+    gleich(await p.locator('#winkelTabelle tr').nth(2).locator('input[type="checkbox"]').isChecked(), false, '90 löst den Umschlag');
+    await p.locator('#winkelTabelle tr').nth(2).locator('input[data-leucht="winkel"]').fill('180');
+    await p.locator('#winkelTabelle tr').nth(2).locator('input[data-leucht="winkel"]').blur();
+    gleich(await p.locator('#winkelTabelle tr').nth(2).locator('input[type="checkbox"]').isChecked(), true, '180 in der Tabelle setzt den Haken');
+    await p.click('#winkelOk');
+    const z = await ed(async () => {
+      const m = await import('./js/zuschnitt.js');
+      const e = window.aufmassApp.editor, el = e.elemente[e.elemente.length - 1];
+      return { ohne: el.ohneMass?.length, summe: m.zuschnitt(el, e.elemente).summe };
+    });
+    gleich([z.ohne, z.summe], [1, 12], 'Verbinder ohne Maß, Zuschnitt zählt beide Schenkel');
+  });
+
   await test('Längen v59: ohne Komma Zentimeter, mit Komma Meter; Zugabe 3,0 + 5 getippt und geschrieben, steht getrennt und zählt mit', async () => {
     await leeren();
     await p.click('[data-wz=stift]');
