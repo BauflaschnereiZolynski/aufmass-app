@@ -1015,13 +1015,13 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.fill('#massEingabe', '250 cm'); await p.click('#massOk');
     z = await um();
     gleich([z.seiten[0], z.seiten[1], z.summe, z.anzahl], [4.5, 2.5, 7, 2], 'getippt, cm umgerechnet');
-    // ganze Zahl ab 100: Rückfrage
+    // ganze Zahl ab 100: gilt als Zentimeter (v58, vorher Rückfrage)
     await tipp(3);
     await p.fill('#massEingabe', '300'); await p.click('#massOk');
-    await p.waitForSelector('#dlgFrage[open]');
-    await p.click('#frageJa'); await p.waitForTimeout(150);
+    await p.waitForTimeout(250);
+    wahr(!(await p.$('#dlgFrage[open]')), 'keine Rückfrage mehr (v58)');
     z = await um();
-    gleich([z.seiten[3], z.summe], [3, 10], 'Rückfrage Zentimeter');
+    gleich([z.seiten[3], z.summe], [3, 10], '300 gilt als Zentimeter');
     // Zahl danebenschreiben: Meter an der nächsten Seite, Kantteil bleibt ohne Maß
     await ed(() => { window.aufmassApp.druckschriftSetzen(true); window.aufmassApp.druckWartenSetzen(500); });
     await schreibe('5', (u[2][0] + u[3][0]) / 2 - 44, u[2][1] + 50, 110);
@@ -1389,7 +1389,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     z = await stand();
     gleich([z.seiten, z.striche], [{ 0: 2, 1: 0.5 }, 0], '0,5 m an der unteren Seite');
   });
-  await test('Zeichenmodus Grundriss: neue Linie ist Grundriss, Zahl ohne Meter-Zeichen wird Seitenlänge (ab 100 Rückfrage), Stift schreibt über Anzeigen hinweg', async () => {
+  await test('Zeichenmodus Grundriss: neue Linie ist Grundriss, Zahl ohne Meter-Zeichen wird Seitenlänge (ab 100 Zentimeter), Stift schreibt über Anzeigen hinweg', async () => {
     await leeren();
     await p.click('[data-wz=stift]');
     await p.click('#btnGrundriss');
@@ -1400,10 +1400,10 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(z, [1, false, true, true], 'gezeichnete Linie ist Grundriss mit Seitenlängen');
     for (const q of [[1650, 760], [1950, 900]]) { const [tx, ty] = await S(...q); await p.waitForFunction(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', [tx, ty], { timeout: 15000 }); }
     await schreibe('135', 1660, 760, 100);
-    await p.waitForSelector('#dlgFrage[open]', { timeout: 8000 });
-    await p.click('#frageJa'); await p.waitForTimeout(300);
+    await p.waitForFunction(() => Object.values(window.aufmassApp.editor.elemente[0].seiten || {}).length > 0, null, { timeout: 8000 });
+    wahr(!(await p.$('#dlgFrage[open]')), 'keine Rückfrage mehr (v58)');
     z = await ed(() => { const e = window.aufmassApp.editor; return Object.values(e.elemente[0].seiten || {}); });
-    gleich(z, [1.35], '135 wird nach Rückfrage 1,35 m an der oberen Seite');
+    gleich(z, [1.35], '135 wird ohne Rückfrage 1,35 m an der oberen Seite');
     // Stift zieht über die Summen-Anzeige: Schrift, die Anzeige bleibt stehen
     const r = await ed(() => {
       const e = window.aufmassApp.editor, c = e.canvas, b = c.getBoundingClientRect(), v = e.view;
@@ -1469,6 +1469,32 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await ed(() => { const e = window.aufmassApp.editor; e.abschnitteSetzen(e.elemente[0], [{ stueck: 2, laenge: 3 }]); });
     z = await stand();
     gleich([z.ab, z.l, z.st, z.k], [[[2, 3]], 3, 2, [2, 3, 6, 2.04]], 'ein Abschnitt wird wieder Länge und Stück');
+  });
+  await test('Länge ab 100 ist Zentimeter (v58): 164 am gewählten Profil wird 1,64 m', async () => {
+    await leeren();
+    const r = await ed(() => { const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[400, 700], [1000, 700], [1000, 1100]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } }); e._geaendert();
+      window.aufmassApp.test.abschnittAnhaengen(e.elemente[0], 2, 164); window.aufmassApp.test.abschnittAnhaengen(e.elemente[0], 1, 98); window.aufmassApp.test.abschnittAnhaengen(e.elemente[0], 1, 2.5);
+      return e.abschnitte(e.elemente[0]).map(a => [a.stueck, a.laenge]); });
+    gleich(r, [[2, 1.64], [1, 98], [1, 2.5]], 'nur ganze Zahlen ab 100 werden umgerechnet');
+  });
+  await test('Positionskästchen lässt sich im Freihand-Werkzeug mit dem Stift verschieben (v58)', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await ed(() => { const e = window.aufmassApp.editor; e.elemente.push({ typ: 'linienzug', punkte: [[400, 700], [1000, 700], [1000, 1100]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } }); e._geaendert(); });
+    await p.waitForTimeout(200);
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor, c = e.canvas, b = c.getBoundingClientRect(), v = e.view;
+      const halten = c.setPointerCapture; c.setPointerCapture = () => {};
+      const ev = (x, y, buttons) => ({ pointerId: 81, pointerType: 'pen', clientX: b.left + v.ox + x * v.s, clientY: b.top + v.oy + y * v.s, buttons, button: buttons ? 0 : -1, pressure: 0.5, preventDefault() {} });
+      const l = e._zLabels[0], mx = (l.minX + l.maxX) / 2, my = (l.minY + l.maxY) / 2;
+      e._down(ev(mx, my, 1)); e._move(ev(mx + 150, my + 100, 1)); e._move(ev(mx + 300, my + 200, 1)); e._up(ev(mx + 300, my + 200, 0));
+      c.setPointerCapture = halten;
+      const n = e._zLabels[0];
+      return { striche: e.elemente.filter(x => x.typ === 'strich').length, zOff: Array.isArray(e.elemente[0].zOff), dx: Math.round((n.minX + n.maxX) / 2 - mx), dy: Math.round((n.minY + n.maxY) / 2 - my) };
+    });
+    gleich([r.striche, r.zOff], [0, true], 'kein Strich, Kästchen ist versetzt');
+    wahr(Math.abs(r.dx - 300) < 20 && Math.abs(r.dy - 200) < 20, 'Kästchen folgt dem Stift: ' + JSON.stringify(r));
   });
   await test('Länge geschrieben: Handschrift verschwindet auch bei ausgeschalteter Druckschrift; Kantliste-Haken ab Werk an; Fenster Version', async () => {
     await leeren();

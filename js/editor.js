@@ -404,7 +404,9 @@ export class Editor {
     if (ziel && stiftSchreibt && (ziel.zTipp || ziel.lTipp || ziel.sTipp) && this.hooks.schreibtBei?.(p)) ziel = null;
     if (ziel && (ziel.infoTipp || ziel.handLabel || ziel.wTipp || ziel.zTipp || ziel.lTipp || ziel.sTipp)) {
       this.aktuell = { id: e.pointerId, ...ziel, start: p };
-      if (stiftSchreibt && (ziel.zTipp || ziel.lTipp || ziel.sTipp)) this.aktuell.schreiben = { druck, t0: Date.now(), sx: e.clientX, sy: e.clientY };
+      // v58: Das Positionskästchen (Zeile Pos./Z und die Längenzeilen) lässt sich auch mit dem Stift verschieben.
+      // Nur über der Summen-Anzeige am Grundriss bleibt Ziehen mit dem Stift Schrift.
+      if (stiftSchreibt && ziel.sTipp) this.aktuell.schreiben = { druck, t0: Date.now(), sx: e.clientX, sy: e.clientY };
       return;
     }
     if (this.werkzeug === 'form') {
