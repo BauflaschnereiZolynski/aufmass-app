@@ -42,6 +42,24 @@ export function zugZuSchenkeln(punkte, ohneMass = []) {
   return { start: [punkte[0][0], punkte[0][1]], schenkel };
 }
 
+/**
+ * v61 (Stefan, 18.12.2026): Knick an Zeile k ändern (aendern() setzt Winkel, Seite oder Umschlag). Die Seite der Biegung
+ * mit mehr Blechlänge gibt die Lage vor und bleibt liegen, die kürzere dreht. Liegt hinter der Biegung mehr Blech,
+ * gleicht die Richtung des ersten Schenkels die Drehung aus.
+ * @returns {boolean} true: das Ende des Teils bleibt liegen (der Anfang dreht), false: wie bisher der Anfang
+ */
+export function knickAendern(schenkel, k, aendern) {
+  const s = schenkel[k];
+  const dreh = () => s.umschlag ? 180 : (s.seite < 0 ? -1 : 1) * (180 - s.winkel);
+  const alt = dreh();
+  if (aendern() === false) return false;
+  if (k < 1) return false;
+  const summe = (von, bis) => schenkel.slice(von, bis).reduce((a, x) => a + (x.laenge || 0), 0);
+  if (!(summe(k) > summe(0, k) + 0.5)) return false;
+  schenkel[0].richtung = Math.round(norm((schenkel[0].richtung || 0) - (dreh() - alt)) * 10) / 10;
+  return true;
+}
+
 /** @returns {{punkte:number[][], ohneMass:number[]}} */
 export function schenkelZuZug(start, schenkel, spalt = UMSCHLAG_SPALT) {
   const punkte = [[start[0], start[1]]], ohneMass = [];
