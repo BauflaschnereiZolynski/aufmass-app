@@ -194,21 +194,19 @@ function alleInDruckschrift() {
   toast(n ? `${n} ${n === 1 ? 'Maß steht' : 'Maße stehen'} jetzt in Druckschrift. „Zurück“ bringt die Handschrift wieder.` : 'Keine handgeschriebenen Maße auf dem Blatt.');
 }
 
-// Seitenmaß eines Umrisses in Metern setzen; ganze Zahl ab 100 ohne Einheit: einmal nachfragen
+// v58 (Stefan, 18.12.2026): Eine Länge ab 100 ohne Komma ist immer in Zentimetern gemeint und wird in Meter umgerechnet (164 = 1,64 m).
+function cmAlsMeter(wert) { return Number.isInteger(wert) && wert >= 100 ? Math.round(wert * 10) / 1000 : wert; }
+
+// Seitenmaß eines Umrisses in Metern setzen; ganze Zahl ab 100 ohne Einheit gilt als Zentimeter (VERALTET: Rückfrage)
 async function seiteSetzen(el, i, eingabe, hand = false, ohneVerlauf = false) {
-  let wert = eingabe.wert;
-  if (eingabe.frage) {
-    const cm = await frage(`${String(wert).replace('.', ',')} ist für Meter sehr viel. Sind Zentimeter gemeint?`, `Ja, ${meterText(wert / 100)} m`, `Nein, ${String(wert)} m`);
-    if (cm) wert = Math.round(wert * 10) / 1000;
-    if (!editor.elemente.includes(el)) return null;
-    ohneVerlauf = false; // nach der Rückfrage ein eigener Schritt
-  }
+  const wert = eingabe.frage ? cmAlsMeter(eingabe.wert) : eingabe.wert;
   editor.seiteMassSetzen(el, i, wert, hand, ohneVerlauf);
   return wert;
 }
 
 // Länge in Metern setzen (geschrieben mit m oder Wellenlinie, oder im Fenster getippt)
 function laengeUebernehmen(el, wert) {
+  wert = cmAlsMeter(wert);
   editor.bauteilAngabeSetzen(el, { laenge: wert });
   const text = wert.toFixed(2).replace('.', ',');
   toast(`Länge ${text} m übernommen`, { text: 'Ändern', aktion: () => massDialog({ laengeVon: el, wert: el.laenge }) });
@@ -216,6 +214,7 @@ function laengeUebernehmen(el, wert) {
 
 // Weiteren Abschnitt an ein Profil hängen (Profil ist über Pos./Z gewählt): 1 m, 2 m, 4 m vom selben Profil
 function abschnittAnhaengen(el, stueck, laenge) {
+  laenge = cmAlsMeter(laenge);
   const liste = [...editor.abschnitte(el), { stueck, laenge }];
   editor.abschnitteSetzen(el, liste);
   const was = `${stueck > 1 ? stueck + ' × ' : ''}${meterText(laenge)} m`;
@@ -356,7 +355,7 @@ async function handAuswerten(gruppe) {
         const seiteM = gewaehlt ? null : editor.seiteNahe(gelesen.mitte, weitS);
         const schenkelM = seiteM ? editor.schenkelNahe(gelesen.mitte, weitS) : null;
         if (seiteM && (!schenkelM || seiteM.d <= schenkelM.d)) {
-          const wert = await seiteSetzen(seiteM.el, seiteM.i, { wert: gelesen.erg.wert, frage: false }, false, false);
+          const wert = await seiteSetzen(seiteM.el, seiteM.i, { wert: gelesen.erg.wert, frage: true }, false, false);
           if (wert == null) return;
           spaeterEntfernen(klein);
           toast(`${meterText(wert)} m übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seiteM.el, index: seiteM.i, wert: seiteM.el.seiten?.[seiteM.i], hand: seiteM.el.seitenHand?.[seiteM.i] }) });
@@ -492,7 +491,7 @@ function massDialog(ziel) {
   $('massTitel').textContent = istWinkel ? 'Biegewinkel (Grad)' : istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils (m)' : istSeite ? 'Länge dieser Seite (m)' : 'Maß für diesen Schenkel (cm)';
   $('massHinweis').textContent = istWinkel ? 'Biegewinkel wie an der Maschine: 0 = gerade, 90 = rechter Winkel. Das Teil dreht sich ab dieser Biegung mit, die Maße bleiben.' : istLaenge
     ? 'Länge in Metern, z. B. 18 oder 2,5. Sie steht neben Z und in der Kantliste und zählt nicht zum Zuschnitt.'
-    : istSeite ? 'Länge in Metern, z. B. 12,5. Zentimeter mit „cm“ dahinter, z. B. 250 cm. Die Summe steht neben dem Umriss.'
+    : istSeite ? 'Länge in Metern, z. B. 12,5. Ganze Zahlen ab 100 gelten als Zentimeter (164 = 1,64 m). Die Summe steht neben dem Umriss.'
     : 'Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.';
   $('massEingabe').inputMode = istSeite ? 'text' : 'decimal';
   $('massAusZeile').hidden = !istSeite;
@@ -2024,4 +2023,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };
+window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };
