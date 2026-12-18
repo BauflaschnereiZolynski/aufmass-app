@@ -651,7 +651,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const z = m.zuschnitt(el, e.elemente);
       return { n: q.length, w1: Math.round(w(1)), gegen: Math.round(Math.abs(w(3) - w(1))), ohne: el.ohneMass, summe: z.summe, fehlend: z.fehlend, len: Math.round(Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1])) };
     });
-    gleich([r.n, r.w1, r.gegen, r.ohne, r.len], [5, 45, 180, [2], 300], 'Punkte, Richtung, Umschlag gegenläufig, Verbinder ohne Maß, Länge');
+    gleich([r.n, r.w1, r.gegen, r.ohne, r.len], [5, 90, 180, [2], 300], 'Punkte, Richtung (v61: der längere hintere Teil bleibt liegen), Umschlag gegenläufig, Verbinder ohne Maß, Länge');
     gleich([r.summe, r.fehlend], [60, 0], 'Maße nach dem Ändern');
     // eigene Vorlage: Form bearbeiten
     await p.click('#btnDetails');
@@ -1470,6 +1470,39 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     z = await stand();
     gleich([z.ab, z.l, z.st, z.k], [[[2, 3]], 3, 2, [2, 3, 6, 2.04]], 'ein Abschnitt wird wieder Länge und Stück');
   });
+  await test('Winkel ändern v61: die Seite mit mehr Blech bleibt liegen, die kürzere dreht (Zeichnung und Form bearbeiten)', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      // kurzer Schenkel vorn (50), langer hinten (600): der lange bleibt liegen
+      e.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [50, 0], [50, 600]], farbe: '#111111', breite: 8 }]);
+      const a = e.elemente[e.elemente.length - 1], vorA = a.punkte.map(q => [...q]);
+      const okA = e.biegewinkelSetzen(a, 1, 45);
+      // langer Schenkel vorn: wie bisher bleibt der Anfang
+      e.einfuegen([{ typ: 'linienzug', punkte: [[1000, 0], [1600, 0], [1600, 50]], farbe: '#111111', breite: 8 }]);
+      const b = e.elemente[e.elemente.length - 1], vorB = b.punkte.map(q => [...q]);
+      const okB = e.biegewinkelSetzen(b, 1, 45);
+      const nah = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1;
+      e.auswahl = [a]; e._auswahlMelden();
+      return { okA, okB, aEnde: nah(a.punkte[1], vorA[1]) && nah(a.punkte[2], vorA[2]), aAnfang: nah(a.punkte[0], vorA[0]),
+        bAnfang: nah(b.punkte[0], vorB[0]) && nah(b.punkte[1], vorB[1]), bEnde: nah(b.punkte[2], vorB[2]),
+        lenA: Math.round(Math.hypot(a.punkte[1][0] - a.punkte[0][0], a.punkte[1][1] - a.punkte[0][1])), stand: [a.punkte[1], a.punkte[2]].flat().map(Math.round) };
+    });
+    gleich([r.okA, r.aEnde, r.aAnfang, r.lenA], [true, true, false, 50], 'langer Schenkel hinten bleibt, kurzer vorn dreht, Länge bleibt');
+    gleich([r.okB, r.bAnfang, r.bEnde], [true, true, false], 'langer Schenkel vorn bleibt, kurzer hinten dreht');
+    // Form bearbeiten: gleiche Regel
+    await p.click('#auswahlWinkel');
+    await p.waitForSelector('#dlgWinkel[open]');
+    const w = p.locator('#winkelTabelle tr').nth(2).locator('input[data-leucht="winkel"]');
+    await w.fill('90'); await w.blur();
+    await p.click('#winkelOk');
+    const t = await ed(() => {
+      const e = window.aufmassApp.editor, a = e.elemente[0], q = a.punkte;
+      return { ende: [Math.round(q[1][0]), Math.round(q[1][1]), Math.round(q[2][0]), Math.round(q[2][1])], recht: Math.round(Math.abs((q[1][0] - q[0][0]) * (q[2][0] - q[1][0]) + (q[1][1] - q[0][1]) * (q[2][1] - q[1][1]))) };
+    });
+    gleich([t.ende, t.recht], [r.stand, 0], 'Tabelle: langer Schenkel bleibt an seinem Platz, Winkel ist 90');
+  });
+
   await test('Biegewinkel v60: 180 an der Biegung und in der Tabelle ergibt einen Umschlag, kleiner als 180 löst ihn wieder', async () => {
     await leeren();
     const r = await ed(() => {

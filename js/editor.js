@@ -3,7 +3,7 @@
 // Das spätere Dashboard bindet ihn genauso ein wie die App selbst.
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
-import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, biegungen, biegewinkelText } from './winkel.js';
+import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, biegungen, biegewinkelText } from './winkel.js';
 import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, abschnitteVon, abschnitteText, laengeText } from './zuschnitt.js';
 import { CONFIG } from './config.js';
 
@@ -1871,10 +1871,14 @@ export class Editor {
     return zugZuSchenkeln(el.punkte, el.ohneMass || []);
   }
   /** Geänderte Schenkel übernehmen. Die Maße bleiben an ihren Schenkeln (Reihenfolge), auch wenn ein Umschlag dazukommt. */
-  schenkelTabelleSetzen(el, schenkel, ohneSichern = false) {
+  schenkelTabelleSetzen(el, schenkel, ohneSichern = false, ankerEnde = false) {
     if (!this.schenkelTabelle(el) || !schenkel?.length) return false;
     const alt = schenkelListe(el);
     const z = schenkelZuZug(el.punkte[0], schenkel);
+    if (ankerEnde) { // v61: das Ende des Teils bleibt, wo es war (der kürzere Anfang hat gedreht)
+      const a = el.punkte[el.punkte.length - 1], n = z.punkte[z.punkte.length - 1], dx = a[0] - n[0], dy = a[1] - n[1];
+      z.punkte = z.punkte.map(q => [Math.round((q[0] + dx) * 10) / 10, Math.round((q[1] + dy) * 10) / 10]);
+    }
     if (!ohneSichern) this._sichern();
     el.punkte = z.punkte; el.ohneMass = z.ohneMass;
     el.typ = z.punkte.length > 2 ? 'linienzug' : 'linie';
@@ -2028,7 +2032,14 @@ export class Editor {
       const d1 = [c[0] - a[0], c[1] - a[1]], d2 = [b[0] - c[0], b[1] - c[1]];
       const jetzt = Math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1]);
       const dreh = (jetzt < 0 ? -1 : 1) * grad * Math.PI / 180 - jetzt, co = Math.cos(dreh), si = Math.sin(dreh);
-      for (let k = ecke + 1; k < pts.length; k++) {
+      // v61: die Seite mit mehr Blech bleibt liegen, die kürzere dreht um die Ecke
+      const lang = (von, bis) => { let l = 0; for (let k = von; k < bis; k++) l += Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]); return l; };
+      if (lang(ecke, pts.length - 1) > lang(0, ecke) + 0.5) {
+        for (let k = 0; k < ecke; k++) {
+          const x = pts[k][0] - c[0], y = pts[k][1] - c[1];
+          pts[k] = [Math.round((c[0] + x * co + y * si) * 10) / 10, Math.round((c[1] - x * si + y * co) * 10) / 10];
+        }
+      } else for (let k = ecke + 1; k < pts.length; k++) {
         const x = pts[k][0] - c[0], y = pts[k][1] - c[1];
         pts[k] = [Math.round((c[0] + x * co - y * si) * 10) / 10, Math.round((c[1] + x * si + y * co) * 10) / 10];
       }
@@ -2048,8 +2059,8 @@ export class Editor {
     const t = this.schenkelTabelle(el);
     const s = t?.schenkel.find(x => x.ab === ecke && !x.umschlag && x.winkel != null);
     if (!s) { this._geaendert(); return false; }
-    if (grad >= 180) { s.umschlag = true; s.winkel = 0; } else s.winkel = 180 - grad;
-    return this.schenkelTabelleSetzen(el, t.schenkel, true);
+    const ende = knickAendern(t.schenkel, t.schenkel.indexOf(s), () => { if (grad >= 180) { s.umschlag = true; s.winkel = 0; } else s.winkel = 180 - grad; });
+    return this.schenkelTabelleSetzen(el, t.schenkel, true, ende);
   }
   /** Nächste Winkelscheibe zu p (für den geschriebenen Winkel) */
   winkelNahe(p, maxAbstand) {

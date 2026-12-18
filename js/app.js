@@ -5,7 +5,7 @@ import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFak
 import { zahlAus, schenkelStrecke, meterAus, meterText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe } from './zuschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
-import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden } from './winkel.js';
+import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern } from './winkel.js';
 import { pdfAusCanvas } from './pdf.js';
 import { pdfVektor } from './pdfvektor.js';
 import { CONFIG } from './config.js';
@@ -992,23 +992,27 @@ function winkelZeigen() {
       weg(z, k);
       return;
     }
+    // v61: Die Seite der Biegung mit mehr Blech bleibt liegen, die kürzere dreht (siehe knickAendern)
+    const knick = (f) => { if (knickAendern(t.schenkel, k, f)) t.ankerEnde = true; };
     // v60 (Stefan, 18.12.2026): Die Tabelle zeigt den Biegewinkel wie an der Zeichnung: 0 = gerade weiter,
     // 90 = rechter Winkel, 180 = Umschlag. Gespeichert bleibt der Winkel zwischen den Schenkeln (180 minus Biegewinkel).
     {
       const i = eingabe(zahlDE(s.umschlag ? 180 : Math.round((180 - s.winkel) * 10) / 10), (v) => {
         if (v < 0 || v > 180) return false;
-        if (v >= 180) { s.umschlag = true; s.winkel = 0; }
-        else { if (s.umschlag) { s.umschlag = false; delete s.spalt; } s.winkel = 180 - v; }
+        knick(() => {
+          if (v >= 180) { s.umschlag = true; s.winkel = 0; }
+          else { if (s.umschlag) { s.umschlag = false; delete s.spalt; } s.winkel = 180 - v; }
+        });
       });
       i.dataset.k = k; i.dataset.leucht = 'winkel'; zw.append(i);
     }
     const seite = document.createElement('button');
     seite.textContent = s.seite < 0 ? '↺' : '↻'; seite.title = 'Knick auf die andere Seite klappen';
-    seite.onclick = () => { s.seite = s.seite < 0 ? 1 : -1; winkelZeigen(); };
+    seite.onclick = () => { knick(() => { s.seite = s.seite < 0 ? 1 : -1; }); winkelZeigen(); };
     zs.append(seite);
     const u = document.createElement('input');
     u.type = 'checkbox'; u.checked = !!s.umschlag; u.title = '180° Umschlag';
-    u.onchange = () => { s.umschlag = u.checked; if (s.umschlag) s.winkel = 0; else { s.winkel = 90; delete s.spalt; } winkelZeigen(); };
+    u.onchange = () => { knick(() => { s.umschlag = u.checked; if (s.umschlag) s.winkel = 0; else { s.winkel = 90; delete s.spalt; } }); winkelZeigen(); };
     zu.append(u);
     weg(z, k);
   });
@@ -1061,7 +1065,7 @@ $('winkelOk').onclick = async () => {
     // der erste Punkt des Teils wandert mit, wenn vorne ein Schenkel dazukam oder wegfiel
     const start = w.teile[0].start;
     if (start && (start[0] !== w.el.punkte[0][0] || start[1] !== w.el.punkte[0][1])) w.el.punkte = [[start[0], start[1]], ...w.el.punkte.slice(1)];
-    editor.schenkelTabelleSetzen(w.el, w.teile[0].schenkel); editor.zeichnen(); return;
+    editor.schenkelTabelleSetzen(w.el, w.teile[0].schenkel, false, !!w.teile[0].ankerEnde); editor.zeichnen(); return;
   }
   const blatt = w.teile.map(winkelZug);
   const teile = profile.teileNormieren(blatt);
