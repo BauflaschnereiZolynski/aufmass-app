@@ -1682,6 +1682,29 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     const r = await ed(() => { const e = window.aufmassApp.editor; const d = e.daten(); const gesp = !!d.elemente[0].mOff; e.ordnen(); return { gesp, weg: !e.elemente[0].mOff }; });
     gleich([r.gesp, r.weg], [true, true], 'Lage wird gespeichert, Ordnen setzt sie zurück');
   });
+  await test('Maßzahl antippen v66: ein Stift-Tipp auf die gedruckte Zahl öffnet das Maßfenster (Freihand und Auswahl), Tipp auf die Linie wählt erst den Schenkel', async () => {
+    await p.waitForTimeout(2500); // Schrift aus dem Test davor ist ausgewertet (mitten im Schreiben zählt ein Tipp als Schrift)
+    const tipp = (wz, aufZahl) => (async () => {
+      await leeren();
+      await ed(() => { const e = window.aufmassApp.editor; e.elemente.push({ typ: 'linienzug', punkte: [[400, 700], [1000, 700], [1000, 1100]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } }); e._geaendert(); });
+      await p.waitForTimeout(200);
+      await p.click(`[data-wz=${wz}]`);
+      return ed(async (aufZahl) => {
+        const e = window.aufmassApp.editor, c = e.canvas, b = c.getBoundingClientRect(), v = e.view;
+        const halten = c.setPointerCapture; c.setPointerCapture = () => {};
+        const l = e._mLabels.find(q => q.i === 0), mx = aufZahl ? (l.minX + l.maxX) / 2 : 480, my = aufZahl ? (l.minY + l.maxY) / 2 : 700;
+        const ev = (buttons) => ({ pointerId: 83, pointerType: 'pen', clientX: b.left + v.ox + mx * v.s, clientY: b.top + v.oy + my * v.s, buttons, button: buttons ? 0 : -1, pressure: 0.5, isPrimary: true, preventDefault() {} });
+        e._down(ev(1)); e._up(ev(0));
+        c.setPointerCapture = halten;
+        await new Promise(r => setTimeout(r, 150));
+        const d = document.getElementById('dlgMass'), offen = d.open; if (offen) d.close();
+        return { offen, gewaehlt: !!e.gewaehlterSchenkel(), n: e.elemente.length };
+      }, aufZahl);
+    })();
+    gleich(await tipp('stift', true), { offen: true, gewaehlt: false, n: 1 }, 'Freihand: Tipp auf die Zahl öffnet sofort');
+    gleich(await tipp('auswahl', true), { offen: true, gewaehlt: false, n: 1 }, 'Auswahl: Tipp auf die Zahl öffnet sofort');
+    gleich(await tipp('stift', false), { offen: false, gewaehlt: true, n: 1 }, 'Tipp auf die Linie wählt erst den Schenkel');
+  });
   await test('Länge geschrieben: Handschrift verschwindet auch bei ausgeschalteter Druckschrift; Kantliste-Haken ab Werk an; Fenster Version', async () => {
     await leeren();
     await ed(() => window.aufmassApp.druckschriftSetzen(false));
