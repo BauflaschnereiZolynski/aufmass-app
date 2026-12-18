@@ -1470,6 +1470,24 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     z = await stand();
     gleich([z.ab, z.l, z.st, z.k], [[[2, 3]], 3, 2, [2, 3, 6, 2.04]], 'ein Abschnitt wird wieder Länge und Stück');
   });
+  await test('Positionskästchen lässt sich im Freihand-Werkzeug mit dem Stift verschieben (v58)', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await ed(() => { const e = window.aufmassApp.editor; e.elemente.push({ typ: 'linienzug', punkte: [[400, 700], [1000, 700], [1000, 1100]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } }); e._geaendert(); });
+    await p.waitForTimeout(200);
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor, c = e.canvas, b = c.getBoundingClientRect(), v = e.view;
+      const halten = c.setPointerCapture; c.setPointerCapture = () => {};
+      const ev = (x, y, buttons) => ({ pointerId: 81, pointerType: 'pen', clientX: b.left + v.ox + x * v.s, clientY: b.top + v.oy + y * v.s, buttons, button: buttons ? 0 : -1, pressure: 0.5, preventDefault() {} });
+      const l = e._zLabels[0], mx = (l.minX + l.maxX) / 2, my = (l.minY + l.maxY) / 2;
+      e._down(ev(mx, my, 1)); e._move(ev(mx + 150, my + 100, 1)); e._move(ev(mx + 300, my + 200, 1)); e._up(ev(mx + 300, my + 200, 0));
+      c.setPointerCapture = halten;
+      const n = e._zLabels[0];
+      return { striche: e.elemente.filter(x => x.typ === 'strich').length, zOff: Array.isArray(e.elemente[0].zOff), dx: Math.round((n.minX + n.maxX) / 2 - mx), dy: Math.round((n.minY + n.maxY) / 2 - my) };
+    });
+    gleich([r.striche, r.zOff], [0, true], 'kein Strich, Kästchen ist versetzt');
+    wahr(Math.abs(r.dx - 300) < 20 && Math.abs(r.dy - 200) < 20, 'Kästchen folgt dem Stift: ' + JSON.stringify(r));
+  });
   await test('Länge geschrieben: Handschrift verschwindet auch bei ausgeschalteter Druckschrift; Kantliste-Haken ab Werk an; Fenster Version', async () => {
     await leeren();
     await ed(() => window.aufmassApp.druckschriftSetzen(false));
