@@ -1291,33 +1291,59 @@ export class Editor {
     const z = zuschnitt(el, this.elemente);
     const mitte = [x + w / 2, y + h / 2];
     ctx.fillStyle = '#1f3a5f'; ctx.font = `${schrift}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (const i of schenkelListe(el)) {
-      if (z.werte[i] == null) continue;
-      const st = schenkelStrecke(el, i);
-      if (!st?.a || !st?.b) continue;
+    // v65: Maße dürfen sich nicht überdecken (Umschlag neben seinem Schenkel, kurze Endschenkel).
+    // Lange Schenkel zuerst an ihren besten Platz, kurze weichen aus: weiter außen, am freien Ende, sonst innen.
+    const liste = schenkelListe(el), gesetzt = [];
+    const linie = pts.map(T);
+    const trifftLinie = (k) => {
+      for (let j = 0; j < linie.length - 1; j++) {
+        const p = linie[j], q = linie[j + 1], n = Math.max(2, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / (schrift * 0.3)));
+        for (let t = 0; t <= n; t++) {
+          const px = p[0] + (q[0] - p[0]) * t / n, py = p[1] + (q[1] - p[1]) * t / n;
+          if (px > k.x0 && px < k.x1 && py > k.y0 && py < k.y1) return true;
+        }
+      }
+      return false;
+    };
+    const frei = (k, mitLinie) => !gesetzt.some(g => g.x0 < k.x1 && g.x1 > k.x0 && g.y0 < k.y1 && g.y1 > k.y0) && !(mitLinie && trifftLinie(k));
+    const reihe = liste.filter(i => z.werte[i] != null).map(i => ({ i, st: schenkelStrecke(el, i) })).filter(q => q.st?.a && q.st?.b)
+      .map(q => ({ ...q, lang: Math.hypot(q.st.b[0] - q.st.a[0], q.st.b[1] - q.st.a[1]) })).sort((p, q) => q.lang - p.lang);
+    for (const { i, st } of reihe) {
       const a = T(st.a), b = T(st.b), m = T(st.m);
       let nx = -(b[1] - a[1]), ny = b[0] - a[0];
       const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
       if ((m[0] - mitte[0]) * nx + (m[1] - mitte[1]) * ny < 0) { nx = -nx; ny = -ny; }
       const text = zahlText(z.werte[i]);
-      const tw = ctx.measureText(text).width;
-      const ab = schrift * 0.75 + Math.abs(nx) * tw / 2;
+      const tw = ctx.measureText(text).width, hh = schrift * 0.5;
       // im Feld halten, damit kein Maß am Rand abgeschnitten wird
-      const tx = Math.min(Math.max(m[0] + nx * ab, x + tw / 2 + 2), x + w - tw / 2 - 2);
-      const ty = Math.min(Math.max(m[1] + ny * ab, y + schrift * 0.6), y + h - schrift * 0.6);
-      ctx.fillText(text, tx, ty);
+      const kasten = (cx, cy) => {
+        const tx = Math.min(Math.max(cx, x + tw / 2 + 2), x + w - tw / 2 - 2), ty = Math.min(Math.max(cy, y + schrift * 0.6), y + h - schrift * 0.6);
+        return { tx, ty, x0: tx - tw / 2 - 1, x1: tx + tw / 2 + 1, y0: ty - hh, y1: ty + hh };
+      };
+      const neben = (ri, weiter) => { const ab = schrift * 0.75 + weiter + Math.abs(nx) * tw / 2; return kasten(m[0] + ri * nx * ab, m[1] + ri * ny * ab); };
+      const wahl = [neben(1, 0)];
+      // freies Ende eines Endschenkels: Zahl in Verlängerung
+      const ende = i === liste[0] ? [a, b] : (i === liste[liste.length - 1] ? [b, a] : null);
+      if (ende && liste.length > 1) {
+        const [fr, fest] = ende, d = Math.hypot(fr[0] - fest[0], fr[1] - fest[1]) || 1, ex = (fr[0] - fest[0]) / d, ey = (fr[1] - fest[1]) / d;
+        for (const weiter of [0, schrift * 0.8]) { const ab = schrift * 0.7 + weiter + Math.abs(ex) * tw / 2; wahl.push(kasten(fr[0] + ex * ab, fr[1] + ey * ab)); }
+      }
+      wahl.push(neben(1, schrift), neben(-1, 0), neben(1, schrift * 2), neben(-1, schrift), neben(1, schrift * 3));
+      const k = wahl.find(q => frei(q, true)) || wahl.find(q => frei(q, false)) || wahl[0];
+      gesetzt.push(k);
+      ctx.fillText(text, k.tx, k.ty);
     }
     ctx.restore();
   }
   /** Skizze als kleines Bild (Canvas) für das Kantliste-Fenster */
-  skizzeBild(el, breite = 116, hoehe = 92) {
+  skizzeBild(el, breite = 190, hoehe = 130) { // v65: größer (vorher 116 x 92)
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     const c = document.createElement('canvas');
     c.width = breite * dpr; c.height = hoehe * dpr;
     c.style.width = breite + 'px'; c.style.height = hoehe + 'px';
     const ctx = c.getContext('2d');
     ctx.scale(dpr, dpr);
-    this.skizzeZeichnen(ctx, el, 0, 0, breite, hoehe, 12);
+    this.skizzeZeichnen(ctx, el, 0, 0, breite, hoehe, 13);
     return c;
   }
   kantlisteSeiten() { return Math.ceil(this.kantliste().length / KANTLISTE_ZEILEN); }
