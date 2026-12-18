@@ -178,7 +178,15 @@ table.kant td.skizze canvas { display: block; }
 .abschnitte .zeile { display: flex; align-items: center; gap: 8px; font-size: 20px; }
 .abschnitte input { width: 96px; min-height: 44px; font-size: 20px; text-align: right; padding: 4px 8px; }
 .abschnitte button { min-width: 44px; min-height: 44px; }
-table.kant button.abschnittKnopf { white-space: pre-line; text-align: right; min-height: 44px; }
+table.kant button.abschnittKnopf { white-space: pre; text-align: right; min-height: 44px; }
+/* v65: Kantliste übersichtlicher: breiteres Fenster, nichts bricht mitten im Posten um */
+#dlgKantliste { width: min(1240px, 97vw); }
+#dlgKantliste .tabelleRahmen { max-height: none; flex: 1 1 auto; }
+table.kant button.abschnittKnopf span { display: block; }
+table.kant button.abschnittKnopf span.summe { font-weight: 700; border-top: 1px solid #9aa7b6; margin-top: 4px; padding-top: 4px; }
+table.kant td.schenkel, table.kant td.schenkel .winkelZeile { white-space: nowrap; }
+table.kant td.schenkel { font-size: 16px; }
+table.kant td input:not(.kurz) { min-width: 210px; }
 
 /* VERALTET seit v56: Haltefeld Radieren (v53) ist aus der Seite entfernt, die Regeln greifen nicht mehr. */
 .halteRadieren { position: absolute; left: 10px; bottom: 14px; z-index: 3; width: 92px; height: 92px; border-radius: 18px; border: 2px solid #303F70; background: rgba(255,255,255,0.92); color: #303F70; font-weight: 700; font-size: 15px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; box-shadow: 0 2px 10px rgba(0,0,0,0.2); }

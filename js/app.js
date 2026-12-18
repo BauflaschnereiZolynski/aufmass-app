@@ -744,7 +744,7 @@ function kantlisteZeigen() {
     const nameZelle = z.insertCell();
     nameZelle.append(feld(k.name, 'Kantteil', false, (v) => editor.bauteilAngabeSetzen(k.el, { name: v.slice(0, 60) })));
     if (k.el.konisch) { const st = document.createElement('div'); st.className = 'stempelKonisch'; st.textContent = 'KONISCH'; nameZelle.append(st); }
-    const sz = z.insertCell();
+    const sz = z.insertCell(); sz.className = k.schenkel.length <= 9 ? 'schenkel' : '';
     sz.textContent = k.schenkel.map(w => (w == null ? '?' : String(w).replace('.', ','))).join(' / ');
     const wl = editor.biegewinkelListe(k.el);
     if (wl.length) { const d = document.createElement('div'); d.className = 'winkelZeile'; d.textContent = 'Winkel ' + wl.join(' / '); sz.append(d); }
@@ -769,7 +769,9 @@ function kantlisteZeigen() {
       // mehrere Abschnitte: Stück gesamt, Knopf mit den Abschnitten öffnet die Liste
       z.insertCell().textContent = String(k.stueck);
       const kn = document.createElement('button'); kn.className = 'abschnittKnopf';
-      kn.textContent = k.abschnitte.map(a => `${a.stueck} × ${meterText(a.laenge)}${a.zugabe > 0 ? ' + ' + String(a.zugabe).replace('.', ',') + ' cm' : ''}`).join('\n') + `\n= ${meterText(k.meter)} m`;
+      // v65: je Zeile ein Posten, die Summe fett darunter
+      for (const a of k.abschnitte) { const d = document.createElement('span'); d.textContent = `${a.stueck} × ${meterText(a.laenge)}${a.zugabe > 0 ? ' + ' + String(a.zugabe).replace('.', ',') + ' cm' : ''}\n`; kn.append(d); }
+      const su = document.createElement('span'); su.className = 'summe'; su.textContent = `= ${meterText(k.meter)} m`; kn.append(su);
       kn.onclick = () => abschnitteDialog(k.el);
       z.insertCell().append(kn);
       const f = z.insertCell(); f.className = 'z'; f.textContent = k.flaeche == null ? '' : k.flaeche.toFixed(2).replace('.', ',');
