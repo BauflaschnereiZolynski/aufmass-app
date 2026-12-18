@@ -1300,7 +1300,6 @@ function knoepfeAktualisieren() {
   $('btnDruck').classList.toggle('aktiv', druckschrift);
   // Knopf am Stift gedrückt: Die Leiste zeigt den Radierer, danach wieder das gewählte Werkzeug
   const wz = editor.stiftRadiert || editor.halteRadieren ? 'radierer' : editor.werkzeug;
-  $('halteRadieren').classList.toggle('aktiv', !!editor.halteRadieren);
   document.querySelectorAll('.wz').forEach(x => x.classList.toggle('aktiv', x.dataset.wz === wz));
   // Knopf für den Bestand: nur, wenn handgeschriebene Maße auf dem Blatt stehen und keines gerade ersetzt wird
   $('btnDruckAlle').hidden = druckOffen > 0 || !editor.handMasse().length;
@@ -1932,16 +1931,7 @@ async function jetztAktualisieren(vorsatz, melde) {
 }
 $('stiftAktualisieren').onclick = () => jetztAktualisieren('aufmass', (text) => { $('stiftVersion').textContent = text; });
 
-// ---------- Haltefeld Radieren (v53): Finger drauf halten, solange radiert der Stift ----------
-{
-  const h = $('halteRadieren');
-  let finger = null;
-  const los = (e) => { if (finger !== null && (!e || e.pointerId === finger)) { finger = null; editor.halteRadierenSetzen(false); } };
-  h.addEventListener('pointerdown', (e) => { e.preventDefault(); finger = e.pointerId; try { h.setPointerCapture(e.pointerId); } catch {} editor.halteRadierenSetzen(true); });
-  for (const art of ['pointerup', 'pointercancel', 'lostpointercapture']) h.addEventListener(art, los);
-  h.addEventListener('contextmenu', (e) => e.preventDefault());
-  window.addEventListener('blur', () => los());
-}
+// v56: Das Haltefeld Radieren (v53) ist entfallen, es störte auf dem Blatt.
 
 // ---------- Version (v55): zeigt die Fassung und lädt auf Wunsch die neueste. Der Stift-Test ist entfallen. ----------
 {
