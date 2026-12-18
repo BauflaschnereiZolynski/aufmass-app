@@ -1493,6 +1493,25 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich([r.summe, r.fehlt, r.b], [29, 0, [4, [1], 32]], 'Z rechnet wieder, der Umschlag bleibt unberührt');
   });
 
+  await test('Mini-Schenkel v63: doppelt gezogener Schenkel wird auch zusammengefasst, wenn einer der beiden schon ein Maß hat', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const m = await import('./js/zuschnitt.js');
+      const e = window.aufmassApp.editor, d = e.daten();
+      d.elemente = [
+        // vorn doppelt (hin mit Maß 1,5, zurück ohne), dann Umschlag-Verbinder; hinten doppelt, Maß am zurücklaufenden
+        { typ: 'linienzug', punkte: [[805.4, 557.4], [819.7, 560.5], [805.4, 557.4], [801.5, 574.9], [840.6, 583.5], [819.6, 424.9], [830, 410], [819.6, 424.9]], farbe: '#111111', breite: 8, ohneMass: [2], kantteil: true, masse: { 0: 1.5, 3: 2.5, 4: 7, 6: 2 }, masseHand: {}, wOff: { 3: [45, -79] } },
+        // widersprüchliche Maße: bleibt, wie es ist
+        { typ: 'linienzug', punkte: [[100, 100], [110, 85], [100, 100], [140, 108]], farbe: '#111111', breite: 8, ohneMass: [], masse: { 0: 1.5, 1: 2 }, masseHand: {} },
+      ];
+      e.laden(d);
+      const a = e.elemente[0], b = e.elemente[1], z = m.zuschnitt(a, e.elemente);
+      return { n: a.punkte.length, masse: a.masse, ohne: a.ohneMass, wOff: a.wOff, summe: z.summe, fehlt: z.fehlend, b: b.punkte.length };
+    });
+    gleich([r.n, r.masse, r.ohne, r.wOff], [6, { 0: 1.5, 2: 2.5, 3: 7, 4: 2 }, [1], { 2: [45, -79] }], 'sechs Punkte, Maße bleiben, Verbinder und Winkelscheibe rücken mit');
+    gleich([r.summe, r.fehlt, r.b], [13, 0, 4], 'Z rechnet; bei widersprüchlichen Maßen wird nichts angefasst');
+  });
+
   await test('Winkel ändern v61: die Seite mit mehr Blech bleibt liegen, die kürzere dreht (Zeichnung und Form bearbeiten)', async () => {
     await leeren();
     const r = await ed(() => {

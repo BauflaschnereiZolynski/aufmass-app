@@ -186,8 +186,13 @@ export function zugPutzen(z) {
   };
   const nah = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 2;
   // doppelt gezogener Schenkel am Anfang und am Ende
-  if (P.length >= 4 && nah(P[0], P[2]) && lang(0) >= MINI && !hat(0) && !hat(1)) weg(0, 0);
-  if (P.length >= 4) { const n = P.length - 1; if (nah(P[n], P[n - 2]) && lang(n - 1) >= MINI && !hat(n - 1) && !hat(n - 2)) weg(n, n - 1); }
+  // v63 (Stefan, 18.12.2026): auch wenn einer der beiden schon ein Maß hat (oder beide dasselbe); das Maß bleibt am Schenkel.
+  // geht = keiner ist Umschlag-Verbinder und die Maße widersprechen sich nicht; das Maß von Schenkel a wandert auf b (b bleibt).
+  const verb = (i) => (z.ohneMass || []).includes(i);
+  const geht = (a, b) => !verb(a) && !verb(b) && ['masse', 'masseHand'].every(f => z[f]?.[a] == null || z[f]?.[b] == null || z[f][a] === z[f][b]);
+  const mit = (a, b) => { for (const f of ['masse', 'masseHand']) if (z[f]?.[a] != null && z[f][b] == null) z[f][b] = z[f][a]; };
+  if (P.length >= 4 && nah(P[0], P[2]) && lang(0) >= MINI && geht(0, 1)) { mit(0, 1); weg(0, 0); }
+  if (P.length >= 4) { const n = P.length - 1; if (nah(P[n], P[n - 2]) && lang(n - 1) >= MINI && geht(n - 1, n - 2)) { mit(n - 1, n - 2); weg(n, n - 1); } }
   // Stummel
   for (let i = 0; i < P.length - 1 && P.length > 2;) {
     if (lang(i) < MINI && !hat(i)) weg(i === P.length - 2 ? i + 1 : i === 0 ? 0 : i + 1, i);
