@@ -2,7 +2,7 @@
 
 import { Editor, STAERKEN, INFO_KNOPF } from './editor.js';
 import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor } from './details.js';
-import { zahlAus, schenkelStrecke, meterAus, meterText, abschnitteText } from './zuschnitt.js';
+import { zahlAus, schenkelStrecke, meterAus, meterText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe } from './zuschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden } from './winkel.js';
@@ -194,31 +194,52 @@ function alleInDruckschrift() {
   toast(n ? `${n} ${n === 1 ? 'Maß steht' : 'Maße stehen'} jetzt in Druckschrift. „Zurück“ bringt die Handschrift wieder.` : 'Keine handgeschriebenen Maße auf dem Blatt.');
 }
 
-// v58 (Stefan, 18.12.2026): Eine Länge ab 100 ohne Komma ist immer in Zentimetern gemeint und wird in Meter umgerechnet (164 = 1,64 m).
-function cmAlsMeter(wert) { return Number.isInteger(wert) && wert >= 100 ? Math.round(wert * 10) / 1000 : wert; }
+// v59 (Stefan, 18.12.2026): Geschriebene Länge ohne Komma ist in Zentimetern gemeint (20 = 0,20 m, 164 = 1,64 m),
+// mit Komma in Metern (20,0 = 20 m). Mit Meter-Zeichen dahinter bleibt die Zahl Meter. VERALTET: Regel "ab 100" (v58).
+function geschriebeneLaenge(erg) { return laengeAus(erg.text)?.laenge ?? erg.wert; }
 
-// Seitenmaß eines Umrisses in Metern setzen; ganze Zahl ab 100 ohne Einheit gilt als Zentimeter (VERALTET: Rückfrage)
+// Seitenmaß eines Umrisses in Metern setzen
 async function seiteSetzen(el, i, eingabe, hand = false, ohneVerlauf = false) {
-  const wert = eingabe.frage ? cmAlsMeter(eingabe.wert) : eingabe.wert;
-  editor.seiteMassSetzen(el, i, wert, hand, ohneVerlauf);
-  return wert;
+  editor.seiteMassSetzen(el, i, eingabe.wert, hand, ohneVerlauf);
+  return eingabe.wert;
 }
 
 // Länge in Metern setzen (geschrieben mit m oder Wellenlinie, oder im Fenster getippt)
 function laengeUebernehmen(el, wert) {
-  wert = cmAlsMeter(wert);
   editor.bauteilAngabeSetzen(el, { laenge: wert });
   const text = wert.toFixed(2).replace('.', ',');
   toast(`Länge ${text} m übernommen`, { text: 'Ändern', aktion: () => massDialog({ laengeVon: el, wert: el.laenge }) });
 }
 
 // Weiteren Abschnitt an ein Profil hängen (Profil ist über Pos./Z gewählt): 1 m, 2 m, 4 m vom selben Profil
-function abschnittAnhaengen(el, stueck, laenge) {
-  laenge = cmAlsMeter(laenge);
-  const liste = [...editor.abschnitte(el), { stueck, laenge }];
+function abschnittAnhaengen(el, stueck, laenge, zugabe = 0) {
+  const neu = { stueck, laenge, ...(zugabe > 0 ? { zugabe } : {}) };
+  const liste = [...editor.abschnitte(el), neu];
   editor.abschnitteSetzen(el, liste);
-  const was = `${stueck > 1 ? stueck + ' × ' : ''}${meterText(laenge)} m`;
+  const was = `${stueck > 1 ? stueck + ' × ' : ''}${laengeText(neu)}`;
   toast(liste.length > 1 ? `Abschnitt ${was} angehängt: ${abschnitteText(liste)}` : `Länge ${was} übernommen`, { text: 'Ändern', aktion: () => abschnitteDialog(el) });
+}
+// v59: "3,0 + 5" geschrieben: ein waagrechter und ein senkrechter gerader Strich, die sich kreuzen, zwischen Länge und Zugabe (cm)
+function plusTeilen(klein) {
+  const gerade = (st) => {
+    const q = st.punkte, a = q[0], b = q[q.length - 1], sehne = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let weg = 0; for (let i = 1; i < q.length; i++) weg += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]);
+    let w = Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI) % 180; if (w > 90) w = 180 - w;
+    return sehne >= 15 && weg / sehne < 1.25 ? { sehne, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], w } : null;
+  };
+  for (let i = 0; i < klein.length; i++) for (let k = 0; k < klein.length; k++) {
+    if (i === k) continue;
+    const g = gerade(klein[i]), h = gerade(klein[k]);
+    if (!g || !h || g.w > 25 || h.w < 65) continue;                                  // g waagrecht, h senkrecht
+    if (Math.hypot(g.m[0] - h.m[0], g.m[1] - h.m[1]) > 0.35 * Math.max(g.sehne, h.sehne)) continue; // kreuzen sich in der Mitte
+    if (Math.max(g.sehne, h.sehne) > 2.2 * Math.min(g.sehne, h.sehne)) continue;      // etwa gleich lang (keine 4, keine 7 mit Querstrich)
+    const r = hs.stricheRahmen([klein[i], klein[k]]);
+    const rest = klein.filter((_, n) => n !== i && n !== k);
+    const links = rest.filter(st => hs.stricheRahmen([st]).maxX <= r.minX + 0.3 * (r.maxX - r.minX));
+    const rechts = rest.filter(st => hs.stricheRahmen([st]).minX >= r.maxX - 0.3 * (r.maxX - r.minX));
+    if (links.length && rechts.length && links.length + rechts.length === rest.length) return { links, rechts };
+  }
+  return null;
 }
 // "3 x 2" geschrieben: zwei gekreuzte gerade Striche zwischen Stückzahl und Länge
 function malTeilen(klein) {
@@ -355,7 +376,7 @@ async function handAuswerten(gruppe) {
         const seiteM = gewaehlt ? null : editor.seiteNahe(gelesen.mitte, weitS);
         const schenkelM = seiteM ? editor.schenkelNahe(gelesen.mitte, weitS) : null;
         if (seiteM && (!schenkelM || seiteM.d <= schenkelM.d)) {
-          const wert = await seiteSetzen(seiteM.el, seiteM.i, { wert: gelesen.erg.wert, frage: true }, false, false);
+          const wert = await seiteSetzen(seiteM.el, seiteM.i, { wert: gelesen.erg.wert }, false, false);
           if (wert == null) return;
           spaeterEntfernen(klein);
           toast(`${meterText(wert)} m übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seiteM.el, index: seiteM.i, wert: seiteM.el.seiten?.[seiteM.i], hand: seiteM.el.seitenHand?.[seiteM.i] }) });
@@ -375,17 +396,24 @@ async function handAuswerten(gruppe) {
   const lWahl = editor.gewaehlterSchenkel() ? null : editor.laengeGewaehlt();
   if (lWahl) {
     // Das Teil bleibt gewählt: jede weitere Zahl hängt einen Abschnitt an, bis woanders hingetippt wird
-    const mal = malTeilen(klein);
+    const plus = plusTeilen(klein), haupt = plus ? plus.links : klein;
+    let zugabe = 0;
+    if (plus) {
+      const zg = zahlLesen(plus.rechts, plus.rechts);
+      if (!zg || zg.erg.wert > 99) return;
+      zugabe = zg.erg.wert;
+    }
+    const mal = malTeilen(haupt);
     if (mal) {
       const st = zahlLesen(mal.links, mal.links), la = zahlLesen(mal.rechts, mal.rechts);
       if (!st || !la || !Number.isInteger(st.erg.wert) || st.erg.wert > 999) return;
-      abschnittAnhaengen(lWahl, st.erg.wert, la.erg.wert);
+      abschnittAnhaengen(lWahl, st.erg.wert, geschriebeneLaenge(la.erg), zugabe);
       spaeterEntfernen(klein);
       return;
     }
-    const gel = zahlLesen(klein);
+    const gel = zahlLesen(haupt, plus ? haupt : null);
     if (!gel) return;
-    abschnittAnhaengen(lWahl, 1, gel.erg.wert);
+    abschnittAnhaengen(lWahl, 1, geschriebeneLaenge(gel.erg), zugabe);
     spaeterEntfernen(klein);
     return;
   }
@@ -400,8 +428,7 @@ async function handAuswerten(gruppe) {
     const gel = zahlLesen(klein, null, seite);
     if (!gel) return;
     const sids = klein.map(s => (s.sid = s.sid || 'h' + Math.random().toString(36).slice(2, 9)));
-    const w = gel.erg.wert;
-    const wert = await seiteSetzen(seite.el, seite.i, { wert: w, frage: Number.isInteger(w) && w >= 100 }, sids, true);
+    const wert = await seiteSetzen(seite.el, seite.i, { wert: geschriebeneLaenge(gel.erg) }, sids, true);
     if (wert == null) return;
     massErsetzenPlanen(seite.el, seite.i, 'seiten', klein);
     toast(`${meterText(wert)} m übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seite.el, index: seite.i, wert: seite.el.seiten?.[seite.i], hand: seite.el.seitenHand?.[seite.i] }) });
@@ -436,11 +463,11 @@ let abschnittZiel = null;
 function abschnittZeile(a) {
   const z = document.createElement('div'); z.className = 'zeile';
   const st = document.createElement('input'); st.inputMode = 'numeric'; st.autocomplete = 'off'; st.value = a ? String(a.stueck) : '1'; st.className = 'st';
-  const la = document.createElement('input'); la.inputMode = 'decimal'; la.autocomplete = 'off'; la.placeholder = 'm'; la.value = a ? String(a.laenge).replace('.', ',') : ''; la.className = 'la';
+  const la = document.createElement('input'); la.inputMode = 'decimal'; la.autocomplete = 'off'; la.placeholder = '3,0 + 5'; la.value = a ? laengeEingabe(a.laenge, a.zugabe) : ''; la.className = 'la';
   const weg = document.createElement('button'); weg.textContent = '✕'; weg.setAttribute('aria-label', 'Abschnitt entfernen');
   weg.onclick = () => { z.remove(); abschnittSumme(); };
   st.oninput = la.oninput = abschnittSumme;
-  z.append(st, ' × ', la, ' m ', weg);
+  z.append(st, ' × ', la, ' ', weg);
   return z;
 }
 function abschnittLesen() {
@@ -448,15 +475,15 @@ function abschnittLesen() {
   for (const z of $('abschnittListe').children) {
     const lt = z.querySelector('.la').value.trim(), stt = z.querySelector('.st').value.trim();
     if (!lt) continue;
-    const l = zahlAus(lt.replace(/\s*m$/i, ''), true), n = stt ? Number(stt) : 1;
-    if (l == null || l <= 0 || l > 999 || !Number.isInteger(n) || n < 1 || n > 9999) return null;
-    liste.push({ stueck: n, laenge: l });
+    const l = laengeAus(lt), n = stt ? Number(stt) : 1;
+    if (!l || l.laenge > 999 || l.zugabe > 99 || !Number.isInteger(n) || n < 1 || n > 9999) return null;
+    liste.push({ stueck: n, laenge: l.laenge, ...(l.zugabe ? { zugabe: l.zugabe } : {}) });
   }
   return liste;
 }
 function abschnittSumme() {
   const l = abschnittLesen();
-  $('abschnittSumme').textContent = l == null ? 'Bitte gültige Zahlen eingeben.' : l.length ? `Gesamt: ${l.reduce((a, x) => a + x.stueck, 0)} Stück, ${meterText(l.reduce((a, x) => a + x.stueck * x.laenge, 0))} m` : '';
+  $('abschnittSumme').textContent = l == null ? 'Bitte gültige Zahlen eingeben.' : l.length ? `Gesamt: ${l.reduce((a, x) => a + x.stueck, 0)} Stück, ${meterText(l.reduce((a, x) => a + x.stueck * laengeGesamt(x), 0))} m` : '';
 }
 function abschnitteDialog(el, leereZeile = false) {
   if (!editor.elemente.includes(el)) return;
@@ -488,16 +515,16 @@ function massDialog(ziel) {
   if (istSeite) ziel.bauteil = ziel.seite; // gleiche Wege für Leuchten und Blättern
   const istWinkel = !!ziel.winkelVon;
   const istLinie = !!ziel.element, istLaenge = !!ziel.laengeVon, istSchenkel = !istLinie && !istLaenge && !istWinkel;
-  $('massTitel').textContent = istWinkel ? 'Biegewinkel (Grad)' : istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils (m)' : istSeite ? 'Länge dieser Seite (m)' : 'Maß für diesen Schenkel (cm)';
+  $('massTitel').textContent = istWinkel ? 'Biegewinkel (Grad)' : istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils' : istSeite ? 'Länge dieser Seite' : 'Maß für diesen Schenkel (cm)';
   $('massHinweis').textContent = istWinkel ? 'Biegewinkel wie an der Maschine: 0 = gerade, 90 = rechter Winkel. Das Teil dreht sich ab dieser Biegung mit, die Maße bleiben.' : istLaenge
-    ? 'Länge in Metern, z. B. 18 oder 2,5. Sie steht neben Z und in der Kantliste und zählt nicht zum Zuschnitt.'
-    : istSeite ? 'Länge in Metern, z. B. 12,5. Ganze Zahlen ab 100 gelten als Zentimeter (164 = 1,64 m). Die Summe steht neben dem Umriss.'
+    ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (3,0 = 3 m). Zugabe mit Plus in cm: 3,0 + 5.'
+    : istSeite ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (12,5 = 12,50 m). Die Summe steht neben dem Umriss.'
     : 'Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.';
-  $('massEingabe').inputMode = istSeite ? 'text' : 'decimal';
+  $('massEingabe').inputMode = istSeite || istLaenge ? 'text' : 'decimal';
   $('massAusZeile').hidden = !istSeite;
   $('massMehr').hidden = !istLaenge;
   if (istSeite) $('massAus').checked = (ziel.seite.seitenAus || []).includes(ziel.index);
-  $('massEingabe').value = istLinie ? (ziel.element.text || '') : (ziel.wert != null ? String(ziel.wert).replace('.', ',') : '');
+  $('massEingabe').value = istLinie ? (ziel.element.text || '') : ziel.wert == null ? '' : istLaenge ? laengeEingabe(ziel.wert, ziel.laengeVon.zugabe) : istSeite ? laengeEingabe(ziel.wert) : String(ziel.wert).replace('.', ',');
   $('massLoeschen').style.display = !istWinkel && (istLinie || ziel.wert != null) ? '' : 'none';
   $('massWahl').hidden = !istSchenkel;
   dlg.classList.remove('links', 'rechts');
@@ -524,9 +551,9 @@ function massSpeichern() {
   if (massZiel.seite) {
     const el = massZiel.seite, i = massZiel.index, alt = el.seiten?.[i];
     const e = t ? meterAus(t) : null;
-    if (t && !e) { toast('Keine gültige Länge. Bitte z. B. 12,5 oder 250 cm eingeben.'); $('massEingabe').select(); return false; }
+    if (t && !e) { toast('Keine gültige Länge. Bitte z. B. 12,5 (Meter) oder 250 (Zentimeter) eingeben.'); $('massEingabe').select(); return false; }
     editor.seiteAusSetzen(el, i, $('massAus').checked);
-    if (e && (e.wert !== alt || e.frage)) { if (!(e.frage && e.wert === alt)) seiteSetzen(el, i, e); }
+    if (e && e.wert !== alt) seiteSetzen(el, i, e);
     return true;
   }
   if (massZiel.winkelVon) {
@@ -535,9 +562,15 @@ function massSpeichern() {
     if (g !== massZiel.wert && !editor.biegewinkelSetzen(massZiel.winkelVon, massZiel.ecke, g)) { toast('Der Winkel ließ sich hier nicht setzen.'); return false; }
     return true;
   }
+  if (massZiel.laengeVon) {
+    const l = t ? laengeAus(t) : null;
+    if (t && (!l || l.laenge > 999 || l.zugabe > 99)) { toast('Keine gültige Länge. Bitte z. B. 98 (Zentimeter), 3,0 (Meter) oder 3,0 + 5 eingeben.'); $('massEingabe').select(); return false; }
+    editor.bauteilAngabeSetzen(massZiel.laengeVon, { laenge: l ? l.laenge : null, zugabe: l?.zugabe || null });
+    editor.laengeWaehlen(null);
+    return true;
+  }
   const z = zahlAus(t, true);
   if (z == null && t) { toast('Keine gültige Zahl. Bitte z. B. 15 oder 2,5 eingeben.'); $('massEingabe').select(); return false; }
-  if (massZiel.laengeVon) { editor.bauteilAngabeSetzen(massZiel.laengeVon, { laenge: z > 0 ? z : null }); editor.laengeWaehlen(null); return true; }
   const alt = massZiel.bauteil.masse?.[massZiel.index];
   if (z == null && alt == null) return true;       // leer gelassen: nichts ändern
   if (z === alt) return true;                       // unverändert
@@ -735,7 +768,7 @@ function kantlisteZeigen() {
       // mehrere Abschnitte: Stück gesamt, Knopf mit den Abschnitten öffnet die Liste
       z.insertCell().textContent = String(k.stueck);
       const kn = document.createElement('button'); kn.className = 'abschnittKnopf';
-      kn.textContent = k.abschnitte.map(a => `${a.stueck} × ${meterText(a.laenge)}`).join('\n') + `\n= ${meterText(k.meter)} m`;
+      kn.textContent = k.abschnitte.map(a => `${a.stueck} × ${meterText(a.laenge)}${a.zugabe > 0 ? ' + ' + String(a.zugabe).replace('.', ',') + ' cm' : ''}`).join('\n') + `\n= ${meterText(k.meter)} m`;
       kn.onclick = () => abschnitteDialog(k.el);
       z.insertCell().append(kn);
       const f = z.insertCell(); f.className = 'z'; f.textContent = k.flaeche == null ? '' : k.flaeche.toFixed(2).replace('.', ',');
@@ -747,11 +780,11 @@ function kantlisteZeigen() {
       if (!Number.isInteger(n) || n < 1 || n > 9999) return false;
       editor.bauteilAngabeSetzen(k.el, { stueck: n });
     }));
-    z.insertCell().append(feld(k.laenge == null ? '' : String(k.laenge).replace('.', ','), 'm', true, (v) => {
-      if (!v) return editor.bauteilAngabeSetzen(k.el, { laenge: null });
-      const n = zahlAus(v.replace(/\s*m$/i, ''), true);
-      if (n == null || n <= 0 || n > 999) return false;
-      editor.bauteilAngabeSetzen(k.el, { laenge: n });
+    z.insertCell().append(feld(k.laenge == null ? '' : laengeEingabe(k.laenge, k.zugabe), '3,0 + 5', true, (v) => {
+      if (!v) return editor.bauteilAngabeSetzen(k.el, { laenge: null, zugabe: null });
+      const l = laengeAus(v);
+      if (!l || l.laenge > 999 || l.zugabe > 99) return false;
+      editor.bauteilAngabeSetzen(k.el, { laenge: l.laenge, zugabe: l.zugabe || null });
     }));
     const f = z.insertCell(); f.className = 'z'; f.textContent = k.flaeche == null ? '' : k.flaeche.toFixed(2).replace('.', ',');
   }
@@ -895,7 +928,18 @@ function winkelBild() {
   const linie = (z, i) => `<polyline points="${z.punkte.map(p => `${(p[0] - minX).toFixed(1)},${(p[1] - minY).toFixed(1)}`).join(' ')}" fill="none" stroke="currentColor" stroke-opacity="${i === winkel.nr ? 1 : 0.35}" stroke-width="${sw.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
   // Anfang des bearbeiteten Teils als Punkt, damit die Reihenfolge der Schenkel klar ist
   const a = zuege[winkel.nr].punkte[0];
-  $('winkelBild').innerHTML = `<svg viewBox="${-rand} ${-rand} ${w + 2 * rand} ${h + 2 * rand}" preserveAspectRatio="xMidYMid meet">${zuege.map(linie).join('')}<circle cx="${(a[0] - minX).toFixed(1)}" cy="${(a[1] - minY).toFixed(1)}" r="${(sw * 2.2).toFixed(1)}" fill="#c0392b"/></svg>`;
+  // v59: Der Schenkel (Länge) oder die Biegung (Winkel), die gerade bearbeitet wird, leuchtet in der Skizze
+  let leucht = '';
+  const lt = winkel.leucht, tl = winkel.teile[winkel.nr];
+  if (lt && !tl.fest && lt.k < tl.schenkel.length) {
+    const seg = schenkelSegmente(tl.schenkel), q = zuege[winkel.nr].punkte, i = seg[lt.k];
+    const P = (p) => `${(p[0] - minX).toFixed(1)},${(p[1] - minY).toFixed(1)}`;
+    if (q[i] && q[i + 1]) {
+      if (lt.art === 'winkel' && lt.k > 0) leucht = `<circle class="leucht" data-leucht="winkel" cx="${(q[i][0] - minX).toFixed(1)}" cy="${(q[i][1] - minY).toFixed(1)}" r="${(sw * 4.5).toFixed(2)}" fill="#ef6c00" fill-opacity="0.35" stroke="#ef6c00" stroke-width="${(sw * 0.8).toFixed(2)}"/>`;
+      else leucht = `<polyline class="leucht" data-leucht="laenge" points="${P(q[i])} ${P(q[i + 1])}" fill="none" stroke="#ef6c00" stroke-width="${(sw * 2.4).toFixed(2)}" stroke-linecap="round"/>`;
+    }
+  }
+  $('winkelBild').innerHTML = `<svg viewBox="${-rand} ${-rand} ${w + 2 * rand} ${h + 2 * rand}" preserveAspectRatio="xMidYMid meet">${zuege.map(linie).join('')}<circle cx="${(a[0] - minX).toFixed(1)}" cy="${(a[1] - minY).toFixed(1)}" r="${(sw * 2.2).toFixed(1)}" fill="#c0392b"/>${leucht}</svg>`;
 }
 function winkelZeigen() {
   const mehr = winkel.teile.length > 1;
@@ -928,7 +972,7 @@ function winkelZeigen() {
     if (vorlage) {
       // echtes Maß in cm: leer = kein Standardmaß. Mit Maß richtet sich die gezeichnete Länge danach.
       const m = document.createElement('input');
-      m.type = 'text'; m.inputMode = 'decimal'; m.autocomplete = 'off'; m.dataset.art = 'mass'; m.placeholder = s.ohne ? '' : 'ohne';
+      m.type = 'text'; m.inputMode = 'decimal'; m.autocomplete = 'off'; m.dataset.art = 'mass'; m.dataset.k = k; m.dataset.leucht = 'laenge'; m.placeholder = s.ohne ? '' : 'ohne';
       m.value = s.mass == null ? '' : zahlDE(s.mass, 2); m.disabled = !!s.ohne;
       m.onchange = () => {
         const roh = m.value.trim();
@@ -938,17 +982,17 @@ function winkelZeigen() {
       };
       z.insertCell().append(m);
     }
-    z.insertCell().append(eingabe(zahlDE(s.laenge / 10), (v) => { if (!(v > 0) || v > 2000) return false; s.laenge = v * 10; }));
+    { const i = eingabe(zahlDE(s.laenge / 10), (v) => { if (!(v > 0) || v > 2000) return false; s.laenge = v * 10; }); i.dataset.k = k; i.dataset.leucht = 'laenge'; z.insertCell().append(i); }
     const zw = z.insertCell(), zs = z.insertCell(), zu = z.insertCell();
     if (k === 0) {
       const i = eingabe(zahlDE(s.richtung || 0), (v) => { if (Math.abs(v) > 360) return false; s.richtung = v; });
-      i.title = 'Richtung auf dem Blatt'; i.dataset.art = 'richtung';
+      i.title = 'Richtung auf dem Blatt'; i.dataset.art = 'richtung'; i.dataset.k = k; i.dataset.leucht = 'laenge';
       zw.append(i);
       weg(z, k);
       return;
     }
     if (s.umschlag) zw.textContent = 'Umschlag';
-    else zw.append(eingabe(zahlDE(s.winkel), (v) => { if (v < 1 || v > 180) return false; s.winkel = v; }));
+    else { const i = eingabe(zahlDE(s.winkel), (v) => { if (v < 1 || v > 180) return false; s.winkel = v; }); i.dataset.k = k; i.dataset.leucht = 'winkel'; zw.append(i); }
     const seite = document.createElement('button');
     seite.textContent = s.seite < 0 ? '↺' : '↻'; seite.title = 'Knick auf die andere Seite klappen';
     seite.onclick = () => { s.seite = s.seite < 0 ? 1 : -1; winkelZeigen(); };
@@ -960,9 +1004,43 @@ function winkelZeigen() {
     weg(z, k);
   });
 }
+// v59: Feld angetippt: Schenkel oder Biegung leuchtet in der Skizze
+$('winkelTabelle').addEventListener('focusin', (e) => {
+  const i = e.target.closest('input[data-leucht]');
+  if (!i || !winkel) return;
+  winkel.leucht = { k: Number(i.dataset.k), art: i.dataset.leucht };
+  winkelBild();
+});
+// v59: Teil im Fenster ausrichten (Einbaulage). Gedreht wird das ganze Teil über die Richtung des ersten Schenkels,
+// Längen und Winkel bleiben. Bezug ist der angetippte Schenkel, ohne Auswahl der längste.
+function winkelAusrichten(art) {
+  const t = winkel?.teile[winkel.nr];
+  if (!t || t.fest) return;
+  const s = t.schenkel, q = winkelZug(t).punkte, seg = schenkelSegmente(s);
+  let dreh = 90;
+  if (art !== 'drehen') {
+    let k = winkel.leucht && winkel.leucht.k < s.length ? winkel.leucht.k : -1;
+    if (k < 0 || s[k].ohne) { k = 0; s.forEach((x, n) => { if (!x.ohne && x.laenge > s[k].laenge) k = n; }); }
+    const a = q[seg[k]], b = q[seg[k] + 1];
+    if (!a || !b) return;
+    const jetzt = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+    const ziele = art === 'waagrecht' ? [0, 180, -180] : [90, -90];
+    dreh = ziele.map(z => z - jetzt).sort((x, y) => Math.abs(x) - Math.abs(y))[0];
+    winkel.leucht = { k, art: 'laenge' };
+  }
+  // um die Mitte des Teils drehen, damit es an seinem Platz bleibt
+  const mx = (Math.min(...q.map(p => p[0])) + Math.max(...q.map(p => p[0]))) / 2, my = (Math.min(...q.map(p => p[1])) + Math.max(...q.map(p => p[1]))) / 2;
+  const c = Math.cos(grad(dreh)), si = Math.sin(grad(dreh)), dx = t.start[0] - mx, dy = t.start[1] - my;
+  t.start = [mx + dx * c - dy * si, my + dx * si + dy * c];
+  s[0].richtung = Math.round((((s[0].richtung || 0) + dreh + 540) % 360 - 180) * 100) / 100;
+  winkelZeigen();
+}
+$('winkelWaagrecht').onclick = () => winkelAusrichten('waagrecht');
+$('winkelSenkrecht').onclick = () => winkelAusrichten('senkrecht');
+$('winkelDrehen90').onclick = () => winkelAusrichten('drehen');
 $('winkelDazuVorn').onclick = () => { const t = winkel?.teile[winkel.nr]; if (t && !t.fest) { schenkelDazu(t, true); winkelZeigen(); } };
 $('winkelDazuEnde').onclick = () => { const t = winkel?.teile[winkel.nr]; if (t && !t.fest) { schenkelDazu(t, false); winkelZeigen(); } };
-const winkelTeilWechseln = (d) => { const n = winkel.teile.length; winkel.nr = (winkel.nr + d + n) % n; winkelZeigen(); };
+const winkelTeilWechseln = (d) => { const n = winkel.teile.length; winkel.nr = (winkel.nr + d + n) % n; winkel.leucht = null; winkelZeigen(); };
 $('winkelZurueck').onclick = () => winkelTeilWechseln(-1);
 $('winkelVor').onclick = () => winkelTeilWechseln(1);
 $('winkelAbbrechen').onclick = () => $('dlgWinkel').close();
@@ -2023,4 +2101,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };
+window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };

@@ -4,7 +4,7 @@
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, biegungen, biegewinkelText } from './winkel.js';
-import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, abschnitteVon, abschnitteText } from './zuschnitt.js';
+import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, abschnitteVon, abschnitteText, laengeText } from './zuschnitt.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
@@ -1215,7 +1215,7 @@ export class Editor {
   /** Angaben eines Kantteils für die Kantliste: {name, stueck, laenge (m)} */
   bauteilAngabeSetzen(el, angabe) {
     this._sichern();
-    if ('laenge' in angabe) delete el.abschnitte; // eine einzelne Länge ersetzt die Abschnitte
+    if ('laenge' in angabe) { delete el.abschnitte; if (!('zugabe' in angabe)) delete el.zugabe; } // eine einzelne Länge ersetzt die Abschnitte, die Zugabe gehört zur Länge
     for (const [k, v] of Object.entries(angabe)) {
       if (v == null || v === '') delete el[k]; else el[k] = v;
     }
@@ -1224,11 +1224,11 @@ export class Editor {
 
   /** Abschnitte eines Kantteils setzen: [{stueck, laenge}]; einer wird zu laenge/stueck, keiner entfernt die Länge */
   abschnitteSetzen(el, liste) {
-    const l = (liste || []).filter(a => a && a.laenge > 0).map(a => ({ stueck: a.stueck > 0 ? Math.round(a.stueck) : 1, laenge: Math.round(a.laenge * 1000) / 1000 }));
+    const l = (liste || []).filter(a => a && a.laenge > 0).map(a => ({ stueck: a.stueck > 0 ? Math.round(a.stueck) : 1, laenge: Math.round(a.laenge * 1000) / 1000, ...(a.zugabe > 0 ? { zugabe: Math.round(a.zugabe * 100) / 100 } : {}) }));
     this._sichern();
-    delete el.abschnitte;
+    delete el.abschnitte; delete el.zugabe;
     if (!l.length) { delete el.laenge; }
-    else if (l.length === 1) { el.laenge = l[0].laenge; if (l[0].stueck > 1) el.stueck = l[0].stueck; else delete el.stueck; }
+    else if (l.length === 1) { el.laenge = l[0].laenge; if (l[0].stueck > 1) el.stueck = l[0].stueck; else delete el.stueck; if (l[0].zugabe) el.zugabe = l[0].zugabe; }
     else { el.abschnitte = l; delete el.laenge; delete el.stueck; }
     this._geaendert();
   }
@@ -1339,14 +1339,14 @@ export class Editor {
         const zh = 40, n = zeigen.length + (zeigen.length < k.abschnitte.length ? 1 : 0) + 1;
         let yy = oben + (KANTLISTE_ZEILE - n * zh) / 2;
         ctx.font = '36px sans-serif';
-        for (const a of zeigen) { ctx.fillText(String(a.stueck), X.stueck, yy); ctx.fillText(meterText(a.laenge), X.laenge, yy); yy += zh; }
+        for (const a of zeigen) { ctx.fillText(String(a.stueck), X.stueck, yy); ctx.fillText(meterText(a.laenge) + (a.zugabe > 0 ? ` + ${zahlText(a.zugabe)} cm` : ''), X.laenge, yy); yy += zh; }
         if (zeigen.length < k.abschnitte.length) { ctx.fillText(`und ${k.abschnitte.length - zeigen.length} weitere`, X.laenge, yy); yy += zh; }
         ctx.fillStyle = '#555b66'; ctx.font = 'bold 34px sans-serif';
         ctx.fillText(`gesamt ${k.stueck} Stück, ${meterText(k.meter)} m`, X.laenge, yy + 4);
         ctx.fillStyle = '#111111'; ctx.font = '44px sans-serif';
       } else {
         ctx.fillText(String(k.stueck), X.stueck, y);
-        ctx.fillText(k.laenge == null ? '' : zahlText(k.laenge), X.laenge, y);
+        ctx.fillText(k.laenge == null ? '' : zahlText(k.laenge) + (k.zugabe > 0 ? ` + ${zahlText(k.zugabe)} cm` : ''), X.laenge, y);
       }
       ctx.fillText(k.flaeche == null ? '' : zahlText(k.flaeche.toFixed(2)), X.flaeche, y);
       y = oben + KANTLISTE_ZEILE;
@@ -1685,8 +1685,8 @@ export class Editor {
       let zeilen;
       if (istSeite) zeilen = []; // Stück und Länge stehen am Blech
       else if (hatSeite) zeilen = kz ? [kz.laenge == null ? `${kz.stueck} × ?` : `${kz.stueck} × ${meterText(kz.laenge)} m`, kz.z != null && kz.ansicht.laengeCm != null ? `Zuschnitt ${zahlText(kz.z)} × ${zahlText(kz.ansicht.laengeCm)} cm` : 'Zuschnitt ?'] : [];
-      else zeilen = abschn.length === 1 && abschn[0].stueck === 1 ? [`L = ${meterText(abschn[0].laenge)} m`]
-        : abschn.map(a => `${a.stueck} × ${meterText(a.laenge)} m`);
+      else zeilen = abschn.length === 1 && abschn[0].stueck === 1 ? [`L = ${laengeText(abschn[0])}`]
+        : abschn.map(a => `${a.stueck} × ${laengeText(a)}`);
       if (lGewaehlt) zeilen.push(abschn.length ? '+ ?' : 'L = ?');
       const zw = ctx.measureText(text).width;
       const stempelAb = el.konisch ? ctx.measureText('  ').width : 0, stempelBreit = el.konisch ? gr * 4.6 : 0;
@@ -1911,7 +1911,7 @@ export class Editor {
         gruppen.set(k, (gruppen.get(k) || 0) + 1);
       }
       const l = [...gruppen].map(([laenge, stueck]) => ({ stueck, laenge }));
-      delete el.abschnitte; delete el.laenge; delete el.stueck;
+      delete el.abschnitte; delete el.laenge; delete el.stueck; delete el.zugabe;
       if (l.length === 1) { el.laenge = l[0].laenge; if (l[0].stueck > 1) el.stueck = l[0].stueck; }
       else if (l.length > 1) el.abschnitte = l;
     }

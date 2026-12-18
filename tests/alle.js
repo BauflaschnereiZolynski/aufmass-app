@@ -216,7 +216,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(l, 'L-Beschriftung fehlt');
     await p.mouse.click(...await S(...l));
     await p.waitForSelector('#dlgMass[open]');
-    gleich(await p.textContent('#massTitel'), 'Länge des Teils (m)', 'Fenstertitel');
+    gleich(await p.textContent('#massTitel'), 'Länge des Teils', 'Fenstertitel');
     await p.fill('#massEingabe', '4,5'); await p.click('#massOk');
     gleich(await ed(() => window.aufmassApp.editor.elemente[0].laenge), 4.5, 'Länge getippt');
     wahr(nahe((await zuschnitt()).summe, 22), 'Z ohne Länge');
@@ -998,7 +998,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
         meter: [m.meterAus('12,5'), m.meterAus('250 cm'), m.meterAus('250'), m.meterAus('99'), m.meterAus('3 m'), m.meterAus('x')] };
     });
     gleich(r0.vorher, false, 'ab Werk aus'); gleich(r0.labels, 0, 'ohne Schalter keine Summe');
-    gleich(r0.meter, [{ wert: 12.5, frage: false }, { wert: 2.5, frage: false }, { wert: 250, frage: true }, { wert: 99, frage: false }, { wert: 3, frage: false }, null], 'Meter-Eingabe');
+    gleich(r0.meter, [{ wert: 12.5, frage: false }, { wert: 2.5, frage: false }, { wert: 2.5, frage: false }, { wert: 0.99, frage: false }, { wert: 3, frage: false }, null], 'Meter-Eingabe (v59: ohne Komma Zentimeter)');
     const u = r0.p;
     wahr(await p.isVisible('#auswahlSumme'), 'Schalter Gesamtlänge fehlt');
     await p.click('#auswahlSumme');
@@ -1009,7 +1009,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     // Seite antippen: Fenster in Metern
     const tipp = async (i) => { await p.mouse.click(...await S((u[i][0] + u[i + 1][0]) / 2, (u[i][1] + u[i + 1][1]) / 2)); await p.waitForSelector('#dlgMass[open]'); };
     await tipp(0);
-    gleich(await p.textContent('#massTitel'), 'Länge dieser Seite (m)', 'Fenstertitel');
+    gleich(await p.textContent('#massTitel'), 'Länge dieser Seite', 'Fenstertitel');
     await p.fill('#massEingabe', '4,5'); await p.click('#massOk');
     await tipp(1);
     await p.fill('#massEingabe', '250 cm'); await p.click('#massOk');
@@ -1027,24 +1027,24 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await schreibe('5', (u[2][0] + u[3][0]) / 2 - 44, u[2][1] + 50, 110);
     await p.waitForTimeout(2000);
     z = await um();
-    gleich([z.seiten[2], z.summe, z.anzahl], [5, 15, 4], 'geschriebene Seite');
+    gleich([z.seiten[2], z.summe, z.anzahl], [0.05, 10.05, 4], 'geschriebene Seite (5 = 5 cm)');
     gleich(await ed(() => { const e = window.aufmassApp.editor; return [e.elemente.filter(x => x.typ === 'strich').length, Object.keys(e.elemente.find(q => q.punkte.length === 3).masse || {}).length]; }), [0, 0], 'Handschrift ersetzt, Kantteil unberührt');
     await ed(() => { window.aufmassApp.druckschriftSetzen(false); window.aufmassApp.druckWartenSetzen(1000); });
     // Seite ausnehmen
     await tipp(1);
     await p.check('#massAus'); await p.click('#massOk');
     z = await um();
-    gleich([z.summe, z.anzahl, z.gesamt, z.aus], [12.5, 3, 3, [1]], 'Seite zählt nicht mit');
+    gleich([z.summe, z.anzahl, z.gesamt, z.aus], [7.55, 3, 3, [1]], 'Seite zählt nicht mit');
     // Summe antippen: als Länge an das Kantteil
     const s = await ed(() => { const q = window.aufmassApp.editor._sLabels[0]; return [(q.minX + q.maxX) / 2, (q.minY + q.maxY) / 2]; });
     await p.mouse.click(...await S(...s));
     await p.waitForSelector('#dlgSumme[open]');
     gleich(await p.locator('#summeListe button').count(), 1, 'ein Kantteil zur Wahl');
     await p.click('#summeListe button');
-    gleich(await ed(() => window.aufmassApp.editor.elemente.find(q => q.punkte.length === 3).laenge), 12.5, 'Summe als Länge');
+    gleich(await ed(() => window.aufmassApp.editor.elemente.find(q => q.punkte.length === 3).laenge), 7.55, 'Summe als Länge');
     // im PDF steht die Summe, nach dem Ausschalten nicht mehr; die Maße bleiben
     const text = () => ed(() => { const e = window.aufmassApp.editor, t = []; const c = new Proxy({}, { get: (_, k) => k === 'fillText' ? (x) => t.push(String(x)) : k === 'measureText' ? () => ({ width: 100 }) : () => {} , set: () => true }); e._zuschnittZeichnen(c); e.zeichnen(); return t.join('|'); });
-    wahr(/Summe = 12,50 m \(3 von 3 Seiten\)/.test(await text()), 'Summe wird nicht gezeichnet');
+    wahr(/Summe = 7,55 m \(3 von 3 Seiten\)/.test(await text()), 'Summe wird nicht gezeichnet');
     await ed(() => { const e = window.aufmassApp.editor; e.auswahl = [e.elemente.find(q => q.punkte.length === 5)]; e.auswahlSummeSetzen(false); e.auswahl = []; e._auswahlMelden(); });
     z = await um();
     gleich([z.an, z.labels, z.seiten[0]], [false, 0, 4.5], 'Schalter aus: Summe weg, Maße bleiben');
@@ -1323,7 +1323,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await schreibe('15', 1300, 2100, 110);
     await p.waitForTimeout(2600);
     z = await stand();
-    gleich([z.l, z.wahl, z.n, z.masse], [[15, null], 0, 2, [2, 2]], 'Länge an Teil 1, Teil bleibt für weitere Abschnitte gewählt, Handschrift weg, Schenkelmaße unberührt');
+    gleich([z.l, z.wahl, z.n, z.masse], [[0.15, null], 0, 2, [2, 2]], 'Länge (15 = 15 cm) an Teil 1, Teil bleibt für weitere Abschnitte gewählt, Handschrift weg, Schenkelmaße unberührt');
     // Tipp auf Pos. 2, dann Tipp auf "L = ?": Eingabefeld
     {
       const [tx, ty] = await S(...await zMitte(1)); // die Meldung "Länge übernommen" liegt kurz über dieser Stelle
@@ -1335,10 +1335,10 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(lq, 'L = ? fehlt an Teil 2');
     await p.mouse.click(...await S(...lq));
     await p.waitForSelector('#dlgMass[open]');
-    gleich(await p.textContent('#massTitel'), 'Länge des Teils (m)', 'Fenstertitel');
+    gleich(await p.textContent('#massTitel'), 'Länge des Teils', 'Fenstertitel');
     await p.fill('#massEingabe', '6,35'); await p.click('#massOk');
     z = await stand();
-    gleich([z.l, z.wahl], [[15, 6.35], -1], 'Länge getippt, Auswahl beendet');
+    gleich([z.l, z.wahl], [[0.15, 6.35], -1], 'Länge getippt, Auswahl beendet');
     // Auswahl endet beim Tipp auf eine freie Stelle, ohne Punkt auf dem Blatt
     await ed(() => { const e = window.aufmassApp.editor; e.bauteilAngabeSetzen(e.elemente[1], { laenge: null }); });
     await p.mouse.click(...await S(...await zMitte(1)));
@@ -1439,11 +1439,11 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await schreibe('2', 400, 1300, h);
     await p.waitForTimeout(2600);
     let z = await stand();
-    gleich([z.ab, z.l, z.wahl, z.n], [[[1, 2]], 2, true, 1], 'erste Länge, Teil bleibt gewählt');
+    gleich([z.ab, z.l, z.wahl, z.n], [[[1, 0.02]], 0.02, true, 1], 'erste Länge (2 = 2 cm), Teil bleibt gewählt');
     await schreibe('1', 400, 1600, h);
     await p.waitForTimeout(2600);
     z = await stand();
-    gleich([z.ab, z.l, z.wahl, z.n], [[[1, 2], [1, 1]], null, true, 1], 'zweiter Abschnitt angehängt');
+    gleich([z.ab, z.l, z.wahl, z.n], [[[1, 0.02], [1, 0.01]], null, true, 1], 'zweiter Abschnitt angehängt');
     // 3 x 5: Stückzahl, zwei gekreuzte Striche, Länge
     const x0 = 400, y0 = 1900;
     await schreibe('3', x0, y0, h);
@@ -1452,31 +1452,82 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await schreibe('5', x0 + h * 1.55, y0, h);
     await p.waitForTimeout(2600);
     z = await stand();
-    gleich([z.ab, z.n, z.k], [[[1, 2], [1, 1], [3, 5]], 1, [5, null, 18, 6.12]], 'drei Abschnitte, Kantliste: 5 Stück, 18 m, 0,34 m x 18 m');
+    gleich([z.ab, z.n, z.k], [[[1, 0.02], [1, 0.01], [3, 0.05]], 1, [5, null, 0.18, 0.061]], 'drei Abschnitte, Kantliste: 5 Stück, 0,18 m');
     // Tipp auf die Längenzeile: Liste, einen Abschnitt ändern, einen entfernen
     const lq = await ed(() => { const q = window.aufmassApp.editor._lLabels[0]; return [(q.minX + q.maxX) / 2, (q.minY + q.maxY) / 2]; });
     { const [tx, ty] = await S(...lq); await p.waitForFunction(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', [tx, ty], { timeout: 15000 }); }
     await p.mouse.click(...await S(...lq));
     await p.waitForSelector('#dlgAbschnitte[open]');
     gleich(await p.locator('#abschnittListe .zeile').count(), 3, 'drei Zeilen in der Liste');
-    await p.locator('#abschnittListe .zeile').nth(0).locator('.la').fill('4');
+    await p.locator('#abschnittListe .zeile').nth(0).locator('.la').fill('4,0');
     await p.locator('#abschnittListe .zeile').nth(1).locator('button').click();
     await p.click('#abschnittOk');
     z = await stand();
-    gleich([z.ab, z.wahl], [[[1, 4], [3, 5]], false], 'Liste übernommen');
+    gleich([z.ab, z.wahl], [[[1, 4], [3, 0.05]], false], 'Liste übernommen (4,0 = 4 m)');
     // PDF-Kantliste zeichnet die Abschnitte ohne Fehler; eine einzelne Länge ersetzt die Abschnitte wieder
     await ed(() => { const e = window.aufmassApp.editor, c = document.createElement('canvas'); c.width = 400; c.height = 400; e._kantlisteZeichnen(c.getContext('2d'), 0); });
     await ed(() => { const e = window.aufmassApp.editor; e.abschnitteSetzen(e.elemente[0], [{ stueck: 2, laenge: 3 }]); });
     z = await stand();
     gleich([z.ab, z.l, z.st, z.k], [[[2, 3]], 3, 2, [2, 3, 6, 2.04]], 'ein Abschnitt wird wieder Länge und Stück');
   });
-  await test('Länge ab 100 ist Zentimeter (v58): 164 am gewählten Profil wird 1,64 m', async () => {
+  await test('Längen v59: ohne Komma Zentimeter, mit Komma Meter; Zugabe 3,0 + 5 getippt und geschrieben, steht getrennt und zählt mit', async () => {
     await leeren();
-    const r = await ed(() => { const e = window.aufmassApp.editor;
-      e.elemente.push({ typ: 'linienzug', punkte: [[400, 700], [1000, 700], [1000, 1100]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } }); e._geaendert();
-      window.aufmassApp.test.abschnittAnhaengen(e.elemente[0], 2, 164); window.aufmassApp.test.abschnittAnhaengen(e.elemente[0], 1, 98); window.aufmassApp.test.abschnittAnhaengen(e.elemente[0], 1, 2.5);
-      return e.abschnitte(e.elemente[0]).map(a => [a.stueck, a.laenge]); });
-    gleich(r, [[2, 1.64], [1, 98], [1, 2.5]], 'nur ganze Zahlen ab 100 werden umgerechnet');
+    await p.click('[data-wz=stift]');
+    const r = await ed(() => { const L = window.aufmassApp.test.laengeAus; return ['20', '98', '164', '20,0', '98,0', '2,5', '3,0+5', '3,0 + 5 cm', '250 cm', '3 m', 'x'].map(x => { const l = L(x); return l ? [l.laenge, l.zugabe] : null; }); });
+    gleich(r, [[0.2, 0], [0.98, 0], [1.64, 0], [20, 0], [98, 0], [2.5, 0], [3, 5], [3, 5], [2.5, 0], [3, 0], null], 'Eingaben gelesen');
+    await ed(() => { const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[300, 600], [900, 600], [900, 1000]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } }); e._geaendert(); });
+    await p.waitForTimeout(200);
+    const stand = () => ed(() => { const e = window.aufmassApp.editor, el = e.elemente[0], k = e.kantliste()[0]; return { ab: e.abschnitte(el).map(a => [a.stueck, a.laenge, a.zugabe || 0]), zug: el.zugabe ?? null, n: e.elemente.length, k: [k.stueck, k.laenge, k.zugabe, k.meter, k.flaeche] }; });
+    // getippt im Fenster Länge
+    await ed(() => window.aufmassApp.test.massDialog({ laengeVon: window.aufmassApp.editor.elemente[0], wert: null }));
+    await p.waitForSelector('#dlgMass[open]');
+    await p.fill('#massEingabe', '3,0+5'); await p.click('#massOk');
+    let z = await stand();
+    gleich([z.ab, z.zug, z.k], [[[1, 3, 5]], 5, [1, 3, 5, 3.05, 1.037]], 'getippt: 3 m + 5 cm, Meter und Fläche mit Zugabe');
+    await ed(() => window.aufmassApp.test.massDialog({ laengeVon: window.aufmassApp.editor.elemente[0], wert: 3 }));
+    await p.waitForSelector('#dlgMass[open]');
+    gleich(await p.inputValue('#massEingabe'), '3,0 + 5', 'Fenster zeigt Meter mit Komma und die Zugabe');
+    await p.fill('#massEingabe', '98'); await p.click('#massOk');
+    z = await stand();
+    gleich([z.ab, z.zug], [[[1, 0.98, 0]], null], '98 getippt = 98 cm, Zugabe weg');
+    // geschrieben: Teil über Pos./Z wählen, dann 2 x 3 + 5 (3 ohne Komma = 3 cm)
+    const zM = await ed(() => { const q = window.aufmassApp.editor._zLabels[0]; return [(q.minX + q.maxX) / 2, (q.minY + q.maxY) / 2]; });
+    await p.mouse.click(...await S(...zM));
+    await p.waitForTimeout(150);
+    const h = 110, x0 = 400, y0 = 1500;
+    await schreibe('3', x0, y0, h);
+    await strich([[x0 + h * 0.85, y0 + h * 0.6], [x0 + h * 1.35, y0 + h * 0.6]], 3);
+    await strich([[x0 + h * 1.1, y0 + h * 0.35], [x0 + h * 1.1, y0 + h * 0.85]], 3);
+    await schreibe('5', x0 + h * 1.6, y0, h);
+    await p.waitForTimeout(2600);
+    z = await stand();
+    gleich([z.ab, z.n], [[[1, 0.98, 0], [1, 0.03, 5]], 1], 'geschrieben 3 + 5: Abschnitt 3 cm mit Zugabe 5 cm, Handschrift weg');
+    await ed(() => { const e = window.aufmassApp.editor, c = document.createElement('canvas'); c.width = 400; c.height = 400; e._kantlisteZeichnen(c.getContext('2d'), 0); });
+  });
+  await test('Form bearbeiten v59: bearbeiteter Schenkel oder Winkel leuchtet in der Skizze; Waagrecht, Senkrecht, 90° drehen', async () => {
+    await leeren();
+    await ed(() => { const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[300, 600], [900, 600], [900, 1000], [1200, 1000]], farbe: '#111111', breite: 8 }); e._geaendert();
+      e.werkzeug = 'auswahl'; e.auswahl = [e.elemente[0]]; e._auswahlMelden(); });
+    await p.click('#auswahlWinkel');
+    await p.waitForSelector('#dlgWinkel[open]');
+    await p.locator('#winkelTabelle tr').nth(2).locator('input[data-leucht="laenge"]').first().focus();
+    gleich(await p.locator('#winkelBild .leucht').getAttribute('data-leucht'), 'laenge', 'Schenkel leuchtet');
+    await p.locator('#winkelTabelle tr').nth(3).locator('input[data-leucht="winkel"]').focus();
+    gleich(await p.locator('#winkelBild .leucht').getAttribute('data-leucht'), 'winkel', 'Biegung leuchtet');
+    // Ausrichten: das Teil steht schräg, "Waagrecht" legt den angetippten Schenkel waagrecht, "90° drehen" stellt ihn senkrecht
+    const lage = () => ed(() => { const l = document.querySelector('#winkelBild .leucht').getAttribute('points').split(' ').map(x => x.split(',').map(Number)); return Math.round(Math.abs(Math.atan2(l[1][1] - l[0][1], l[1][0] - l[0][0]) * 180 / Math.PI)) % 180; });
+    const richtung = p.locator('#winkelTabelle input[data-art="richtung"]');
+    await richtung.fill('17'); await richtung.blur();
+    await p.locator('#winkelTabelle tr').nth(2).locator('input[data-leucht="laenge"]').first().focus();
+    await p.click('#winkelWaagrecht');
+    gleich(await lage(), 0, 'angetippter Schenkel liegt waagrecht');
+    await p.click('#winkelDrehen90');
+    gleich(await lage(), 90, 'um 90° gedreht');
+    await p.click('#winkelSenkrecht');
+    gleich(await lage(), 90, 'bleibt senkrecht');
+    await p.click('#winkelAbbrechen');
   });
   await test('Positionskästchen lässt sich im Freihand-Werkzeug mit dem Stift verschieben (v58)', async () => {
     await leeren();
