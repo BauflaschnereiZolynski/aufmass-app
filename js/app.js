@@ -175,8 +175,9 @@ function spaeterEntfernen(striche) {
 }
 // Winkel setzen, der neben eine Biegung geschrieben wurde
 function winkelUebernehmen(ziel, grad, striche) {
-  if (!(grad >= 1 && grad <= 179) || !editor.biegewinkelSetzen(ziel.el, ziel.ecke, grad)) { toast('Der Winkel ließ sich hier nicht setzen. Bitte 1 bis 179 Grad.'); return false; }
-  toast(`Winkel ${Math.round(grad)}° übernommen`);
+  // v60: 180 Grad = Umschlag
+  if (!(grad >= 1 && grad <= 180) || !editor.biegewinkelSetzen(ziel.el, ziel.ecke, grad)) { toast('Der Winkel ließ sich hier nicht setzen. Bitte 1 bis 180 Grad.'); return false; }
+  toast(grad >= 180 ? 'Umschlag übernommen' : `Winkel ${Math.round(grad)}° übernommen`);
   spaeterEntfernen(striche);
   return true;
 }
@@ -558,7 +559,7 @@ function massSpeichern() {
   }
   if (massZiel.winkelVon) {
     const g = zahlAus(t.replace(/°/g, ''), true);
-    if (!(g >= 1 && g <= 179)) { toast('Bitte einen Winkel von 1 bis 179 Grad eingeben.'); $('massEingabe').select(); return false; }
+    if (!(g >= 1 && g <= 180)) { toast('Bitte einen Winkel von 1 bis 180 Grad eingeben (180 = Umschlag).'); $('massEingabe').select(); return false; }
     if (g !== massZiel.wert && !editor.biegewinkelSetzen(massZiel.winkelVon, massZiel.ecke, g)) { toast('Der Winkel ließ sich hier nicht setzen.'); return false; }
     return true;
   }
@@ -951,7 +952,7 @@ function winkelZeigen() {
   if (t.fest) { tab.insertRow().insertCell().textContent = 'Dieses Teil hat eine Rundung und bleibt unverändert.'; return; }
   const kopf = tab.insertRow();
   const vorlage = !!winkel.profil;
-  for (const x of ['Nr.', ...(vorlage ? ['Maß cm', 'Zeichnung mm'] : ['Länge mm']), 'Winkel °', 'Seite', 'Umschlag', '']) { const th = document.createElement('th'); th.textContent = x; kopf.append(th); }
+  for (const x of ['Nr.', ...(vorlage ? ['Maß cm', 'Zeichnung mm'] : ['Länge mm']), 'Biegewinkel °', 'Seite', 'Umschlag', '']) { const th = document.createElement('th'); th.textContent = x; kopf.append(th); }
   const weg = (z, k) => {
     const c = z.insertCell();
     if (t.schenkel.length < 2) return;
@@ -991,8 +992,16 @@ function winkelZeigen() {
       weg(z, k);
       return;
     }
-    if (s.umschlag) zw.textContent = 'Umschlag';
-    else { const i = eingabe(zahlDE(s.winkel), (v) => { if (v < 1 || v > 180) return false; s.winkel = v; }); i.dataset.k = k; i.dataset.leucht = 'winkel'; zw.append(i); }
+    // v60 (Stefan, 18.12.2026): Die Tabelle zeigt den Biegewinkel wie an der Zeichnung: 0 = gerade weiter,
+    // 90 = rechter Winkel, 180 = Umschlag. Gespeichert bleibt der Winkel zwischen den Schenkeln (180 minus Biegewinkel).
+    {
+      const i = eingabe(zahlDE(s.umschlag ? 180 : Math.round((180 - s.winkel) * 10) / 10), (v) => {
+        if (v < 0 || v > 180) return false;
+        if (v >= 180) { s.umschlag = true; s.winkel = 0; }
+        else { if (s.umschlag) { s.umschlag = false; delete s.spalt; } s.winkel = 180 - v; }
+      });
+      i.dataset.k = k; i.dataset.leucht = 'winkel'; zw.append(i);
+    }
     const seite = document.createElement('button');
     seite.textContent = s.seite < 0 ? '↺' : '↻'; seite.title = 'Knick auf die andere Seite klappen';
     seite.onclick = () => { s.seite = s.seite < 0 ? 1 : -1; winkelZeigen(); };
