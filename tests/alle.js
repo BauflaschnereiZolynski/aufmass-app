@@ -1485,7 +1485,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.click('#btnStiftTest');
     await p.waitForSelector('#dlgStift[open]');
     wahr(!(await p.$('#stiftFeld')), 'Testfeld für den Stift ist entfallen');
-    gleich(await ed(() => { const o = document.getElementById('leisteOben'), l = document.querySelector('nav.leiste'); return [['btnRaster', 'btnGrundriss', 'btnDruck', 'btnKantliste', 'btnOeffnen', 'btnNeu', 'btnStiftTest'].every(i => o.contains(document.getElementById(i))), l.contains(document.querySelector('[data-wz=stift]')), l.scrollHeight <= l.clientHeight, o.scrollWidth <= o.clientWidth]; }), [true, true, true, true], 'Leiste v55: Schalter und Befehle oben, Werkzeuge links, nichts zu schieben');
+    gleich(await ed(() => { const o = document.getElementById('leisteOben'), l = document.querySelector('nav.leiste'); return [['btnRaster', 'btnGrundriss', 'btnDruck', 'btnKantliste', 'btnOeffnen', 'btnNeu', 'btnStiftTest'].every(i => l.contains(document.getElementById(i))), o.contains(document.querySelector('[data-wz=stift]')) && o.contains(document.querySelector('.fa')) && o.contains(document.querySelector('.st')), l.scrollHeight <= l.clientHeight, o.scrollWidth <= o.clientWidth && o.scrollHeight <= o.clientHeight]; }), [true, true, true, true], 'Leiste v57: Zeichenwerkzeuge, Stärke und Farbe oben, Schalter und Befehle links, nichts zu schieben');
     await p.waitForFunction(() => /aufmass-v\d+/.test(document.getElementById('stiftVersion').textContent));
     await p.click('#stiftZu');
     await leeren();

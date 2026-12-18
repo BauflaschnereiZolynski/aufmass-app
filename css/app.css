@@ -205,15 +205,24 @@ table.kant button.abschnittKnopf { white-space: pre-line; text-align: right; min
 .leisteOben button[hidden] { display: none; }
 .flaeche { top: calc(var(--kopf) + var(--oben)); }
 @media print { .leisteOben { display: none; } }
-/* niedriger Bildschirm (Tablet quer): Werkzeuge links in zwei Spalten, damit nichts geschoben werden muss */
-@media (max-height: 760px) {
-  :root { --leiste: 128px; }
-  .leiste .gruppe:first-child { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-  .leiste .st { width: 23%; flex: 0 0 23%; }
-  .leiste .farben { justify-content: flex-start; gap: 8px; }
-}
-/* schmaler Bildschirm (Tablet hoch): die obere Zeile bricht in zwei Reihen um */
-@media (max-width: 760px) {
-  :root { --oben: 112px; }
-  .leisteOben { flex-wrap: wrap; align-content: center; overflow: hidden; row-gap: 2px; }
+/* v57: Leisten getauscht. Oben Zeichenwerkzeuge, Stärke, Farbe; links Schalter und Befehle. Die Regeln v55 für niedrige und schmale Bildschirme sind ersetzt. */
+.leisteOben { flex-wrap: wrap; align-content: center; overflow: hidden; row-gap: 2px; column-gap: 2px; }
+.leisteOben .gruppe { display: contents; }
+.leisteOben .gruppe + .gruppe > :first-child { margin-left: 14px; }
+.leisteOben .gruppe.farben { display: flex; align-items: center; gap: 6px; margin-left: 14px; }
+.leisteOben .gruppe.farben > :first-child { margin-left: 0; }
+.leisteOben button { min-width: 58px; }
+.leisteOben .st { min-width: 36px; width: 36px; height: 40px; padding: 0; }
+.leisteOben .st i { display: block; border-radius: 50%; background: #222; }
+.leisteOben button.fa, .leisteOben button.fa.aktiv { min-width: 0; min-height: 0; flex: 0 0 32px; width: 32px; height: 32px; margin: 0; padding: 0; border-radius: 50%; background: var(--f); border: 3px solid #fff; box-shadow: 0 0 0 1px var(--rand); }
+.leisteOben button.fa.aktiv { box-shadow: 0 0 0 3px var(--akzent); }
+.leiste { overflow-y: auto; }
+.leiste .gruppe button { min-height: 44px; }
+/* passt nicht alles in eine Zeile, stehen die Werkzeuge oben in zwei Reihen */
+@media (max-width: 1180px) { :root { --oben: 112px; } }
+@media (max-width: 520px) { :root { --oben: 166px; } }
+/* niedriger Bildschirm: Befehle links in zwei Spalten */
+@media (max-height: 640px) {
+  :root { --leiste: 132px; }
+  .leiste .gruppe { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 }

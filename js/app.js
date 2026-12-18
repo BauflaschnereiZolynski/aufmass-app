@@ -574,7 +574,9 @@ function bildMenuZeigen(an) {
   if (!an) { m.hidden = true; return; }
   const r = $('btnBild').getBoundingClientRect();
   m.hidden = false;
-  m.style.top = Math.max(60, Math.min(r.top, innerHeight - m.offsetHeight - 8)) + 'px';
+  // v57: Die Werkzeuge stehen oben, das Menü klappt unter dem Knopf auf
+  m.style.top = Math.min(r.bottom + 6, innerHeight - m.offsetHeight - 8) + 'px';
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
 }
 $('btnBild').onclick = () => bildMenuZeigen($('bildMenu').hidden);
 $('bildFoto').onclick = () => { bildMenuZeigen(false); $('bildKamera').click(); };
@@ -610,7 +612,9 @@ function formMenuZeigen(an) {
   if (!an) { m.hidden = true; return; }
   const r = $('btnFormen').getBoundingClientRect();
   m.hidden = false;
-  m.style.top = Math.max(60, Math.min(r.top, innerHeight - m.offsetHeight - 8)) + 'px';
+  // v57: Die Werkzeuge stehen oben, das Menü klappt unter dem Knopf auf
+  m.style.top = Math.min(r.bottom + 6, innerHeight - m.offsetHeight - 8) + 'px';
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
   m.querySelectorAll('[data-form]').forEach(x => x.classList.toggle('aktiv', x.dataset.form === editor.formTyp));
 }
 function formWaehlen(typ) {
