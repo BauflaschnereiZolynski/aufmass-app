@@ -160,14 +160,38 @@ export function zahlText(z) {
  */
 export function abschnitteVon(el) {
   if (Array.isArray(el.abschnitte)) {
-    const l = el.abschnitte.filter(a => a && a.laenge > 0).map(a => ({ stueck: a.stueck > 0 ? Math.round(a.stueck) : 1, laenge: a.laenge }));
+    const l = el.abschnitte.filter(a => a && a.laenge > 0).map(a => ({ stueck: a.stueck > 0 ? Math.round(a.stueck) : 1, laenge: a.laenge, ...(a.zugabe > 0 ? { zugabe: a.zugabe } : {}) }));
     if (l.length) return l;
   }
-  return el.laenge > 0 ? [{ stueck: el.stueck > 0 ? el.stueck : 1, laenge: el.laenge }] : [];
+  return el.laenge > 0 ? [{ stueck: el.stueck > 0 ? el.stueck : 1, laenge: el.laenge, ...(el.zugabe > 0 ? { zugabe: el.zugabe } : {}) }] : [];
 }
-/** Längenangabe als Text: "6,35 m" oder "1 × 1,00 + 4 × 4,00 m" */
+/** v59: Zugabe (cm) je Länge, z. B. 3,0 + 5: Das Teil wird 5 cm länger gelassen. Sie steht getrennt da und zählt zu Metern und Fläche. */
+export function laengeGesamt(a) { return a.laenge + (a.zugabe > 0 ? a.zugabe / 100 : 0); }
+export function laengeText(a) { return `${meterText(a.laenge)} m` + (a.zugabe > 0 ? ` + ${zahlText(a.zugabe)} cm` : ''); }
+/** Länge für ein Eingabefeld: Meter immer mit Komma (3,0), damit sie beim Übernehmen Meter bleibt */
+export function laengeEingabe(laenge, zugabe) {
+  let t = String(Math.round(laenge * 1000) / 1000).replace('.', ',');
+  if (!t.includes(',')) t += ',0';
+  return t + (zugabe > 0 ? ` + ${zahlText(zugabe)}` : '');
+}
+/**
+ * v59 (Stefan, 18.12.2026): Länge aus einer Eingabe. Ohne Komma sind Zentimeter gemeint (20 = 0,20 m, 164 = 1,64 m),
+ * mit Komma Meter (20,0 = 20 m). "m" oder "cm" dahinter gilt ausdrücklich. "3,0 + 5" = 3 m plus 5 cm Zugabe.
+ */
+export function laengeAus(text) {
+  const roh = String(text || '').replace(/\s/g, '').toLowerCase();
+  const m = roh.match(/^(\d+(?:[.,]\d*)?)(cm|m)?(?:\+(\d+(?:[.,]\d+)?)(?:cm)?)?$/);
+  if (!m) return null;
+  const zahl = parseFloat(m[1].replace(',', '.'));
+  if (!(zahl > 0)) return null;
+  const meter = m[2] === 'm' || (m[2] !== 'cm' && /[.,]/.test(m[1]));
+  const zugabe = m[3] ? parseFloat(m[3].replace(',', '.')) : 0;
+  return { laenge: meter ? zahl : Math.round(zahl * 10) / 1000, zugabe: zugabe > 0 ? zugabe : 0 };
+}
+/** Längenangabe als Text: "6,35 m" oder "1 × 1,00 + 4 × 4,00 m"; mit Zugabe "2 × 3,00 m + 5 cm; 1 × 1,00 m" */
 export function abschnitteText(liste) {
   if (!liste.length) return '';
+  if (liste.some(a => a.zugabe > 0)) return liste.length === 1 && liste[0].stueck === 1 ? laengeText(liste[0]) : liste.map(a => `${a.stueck} × ${laengeText(a)}`).join('; ');
   if (liste.length === 1 && liste[0].stueck === 1) return `${meterText(liste[0].laenge)} m`;
   return liste.map(a => `${a.stueck} × ${meterText(a.laenge)}`).join(' + ') + ' m';
 }
@@ -207,11 +231,11 @@ export function kantliste(elemente) {
     const ab = abschnitteVon(el), mehrere = ab.length > 1;
     const stueck = mehrere ? ab.reduce((a, x) => a + x.stueck, 0) : (el.stueck > 0 ? el.stueck : 1);
     const laenge = mehrere ? null : (el.laenge > 0 ? el.laenge : null);
-    const meter = ab.length ? Math.round(ab.reduce((a, x) => a + x.stueck * x.laenge, 0) * 1000) / 1000 : null;
+    const meter = ab.length ? Math.round(ab.reduce((a, x) => a + x.stueck * laengeGesamt(x), 0) * 1000) / 1000 : null;
     liste.push({
       pos: liste.length + 1, el, name: el.name || '',
       schenkel: schenkelListe(el).map(i => z.werte[i] ?? null),
-      z: summe, fehlend: z.fehlend, stueck, laenge, meter, abschnitte: mehrere ? ab : null,
+      z: summe, fehlend: z.fehlend, stueck, laenge, zugabe: !mehrere && ab[0]?.zugabe > 0 ? ab[0].zugabe : null, meter, abschnitte: mehrere ? ab : null,
       flaeche: summe != null && meter != null ? Math.round(summe / 100 * meter * 1000) / 1000 : null,
     });
   }
@@ -264,15 +288,10 @@ export function meterText(z) {
 }
 
 /**
- * Eingabe einer Länge in Metern: "12,5", "12,5 m", "250 cm" (wird 2,5).
- * Ganze Zahl ab 100 ohne Einheit: frage = true (Meter oder Zentimeter?). Ungültig: null.
+ * Eingabe einer Länge (Seite am Grundriss). v59: ohne Komma Zentimeter, mit Komma Meter, siehe laengeAus.
+ * VERALTET: Rückfrage ab 100 (frage ist immer false). Ungültig: null.
  */
 export function meterAus(text) {
-  const roh = String(text || '').replace(/\s/g, '').toLowerCase();
-  const m = roh.match(/^(\d+(?:[.,]\d+)?)(cm|m)?$/);
-  if (!m) return null;
-  const zahl = parseFloat(m[1].replace(',', '.'));
-  if (!(zahl > 0)) return null;
-  if (m[2] === 'cm') return { wert: Math.round(zahl * 10) / 1000, frage: false };
-  return { wert: zahl, frage: !m[2] && zahl >= 100 && !/[.,]/.test(m[1]) };
+  const l = laengeAus(text);
+  return l && !l.zugabe ? { wert: l.laenge, frage: false } : null;
 }
