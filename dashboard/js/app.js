@@ -231,14 +231,21 @@ async function gutachtenLaden() {
 }
 
 // ---------- Zeichnen ----------
+// Gruppen der linken Spalte (CONFIG.gruppen): Name eines Bereichs im Dashboard und seine Gruppe
+const gruppeVon = (bereich) => (CONFIG.gruppen || []).find(g => g.teile.some(t => t.bereich === bereich)) || null;
+const bereichTitel = (bereich) => gruppeVon(bereich)?.teile.find(t => t.bereich === bereich)?.titel || bereich || '';
+const bereichLang = (bereich) => (gruppeVon(bereich) ? `${gruppeVon(bereich).name}: ${bereichTitel(bereich)}` : bereich || '');
 function bereicheZeichnen() {
   const liste = $('listeBereiche');
   liste.replaceChildren();
+  const gezeigt = new Set();
   for (const b of bereiche) {
+    const g = gruppeVon(b.name);
+    if (g && !gezeigt.has(g.name)) { gezeigt.add(g.name); liste.append(el('p', { class: 'gruppe' }, g.name)); }
     liste.append(el('button', {
-      type: 'button', 'aria-current': b.name === zustand.bereich ? 'true' : null,
+      type: 'button', class: g ? 'unter' : null, 'aria-current': b.name === zustand.bereich ? 'true' : null,
       onclick: () => { zustand.bereich = b.name; zustand.baustelle = null; zustand.ordner = null; zustand.naehe = null; merkeZustand(); listeSchmal(false); allesZeichnen(); sicht('baustellen'); },
-    }, el('span', { class: 'name' }, b.name), el('span', { class: 'grau' }, String(b.baustellen.length))));
+    }, el('span', { class: 'name' }, bereichTitel(b.name)), el('span', { class: 'grau' }, String(b.baustellen.length))));
   }
   if (!bereiche.length) liste.append(el('p', { class: 'hinweis' }, `Keine ${W.viele} gefunden.`));
 }
@@ -255,7 +262,7 @@ function baustellenZeichnen() {
   } else {
     const b = aktBereich();
     treffer = (b?.baustellen || []).map(p => ({ ...p, bereich: b.name }));
-    $('bereichName').textContent = b?.name || '';
+    $('bereichName').textContent = bereichTitel(b?.name);
   }
   $('bereichAnzahl').textContent = `${treffer.length} ${treffer.length === 1 ? W.mappe : W.mappen}`;
   $('btnNaehe').setAttribute('aria-pressed', zustand.naehe ? 'true' : 'false');
@@ -471,7 +478,7 @@ function baustelleZeichnen() {
   $('leer').hidden = da;
   $('baustelle').hidden = !da;
   if (!da) return;
-  $('pfadBereich').textContent = zustand.bereich;
+  $('pfadBereich').textContent = bereichLang(zustand.bereich);
   $('baustelleName').textContent = zustand.baustelle;
   infoZeichnen();
   const kacheln = $('kacheln');
@@ -568,7 +575,7 @@ function infoZeichnen() {
   $('baustelleInfo').textContent = GUT
     ? ([d?.aktenzeichen ? `Az. ${d.aktenzeichen}` : '', d?.gericht, d?.auftraggeber ? `Auftraggeber: ${d.auftraggeber}` : '',
       d?.auftragsdatum ? `Auftrag vom ${datumDe(d.auftragsdatum)}` : '', adr].filter(Boolean).join(' · ') || 'Noch keine Daten zum Fall eingetragen.')
-    : [nr ? `Projekt-Nr. ${nr}` : 'ohne Projekt-Nr.', d?.kunde, adr].filter(Boolean).join(' · ');
+    : [nr ? `Projekt-Nr. ${nr}` : 'ohne Projekt-Nr.', d?.kunde, adr, buero && d?.anfrageOrdner ? `Unterlagen: ${d.anfrageOrdner}` : ''].filter(Boolean).join(' · ');
   if (GUT) fallZeichnen(d);
   const feld = $('baustelleKnoepfe');
   feld.replaceChildren();
@@ -592,7 +599,7 @@ function infoZeichnen() {
   }
 }
 // ---------- Baustelle in einen anderen Bereich schieben (nur Büro, Stefan 16.12.2026) ----------
-const WECHSEL = ['Laufende Projekte', 'Angebote Erstellen', 'Abrechnen', 'Abgeschlossene Projekte'];
+const WECHSEL = ['Laufende Projekte', 'Angebote abgegeben', 'Angebote Erstellen', 'Abrechnen', 'Abgeschlossene Projekte'];
 function bereichDialog() {
   const b = zustand.bereich, n = zustand.baustelle;
   let dlg = $('dlgBereich');
@@ -600,9 +607,9 @@ function bereichDialog() {
   const zu = () => dlg.close();
   dlg.replaceChildren(el('form', { method: 'dialog' },
     el('h2', {}, 'Bereich wechseln'),
-    el('span', { class: 'grau' }, `„${n}“ liegt in ${b}. Verschieben nach:`),
+    el('span', { class: 'grau' }, `„${n}“ liegt in ${bereichLang(b)}. Verschieben nach:`),
     el('div', { class: 'bereichwahl' }, ...WECHSEL.filter(x => x !== b).map(x =>
-      el('button', { type: 'button', class: 'knopf', onclick: () => { zu(); bereichWechseln(b, n, x); } }, x))),
+      el('button', { type: 'button', class: 'knopf', onclick: () => { zu(); bereichWechseln(b, n, x); } }, bereichLang(x)))),
     el('div', { class: 'aktionen rechts' }, el('button', { type: 'button', onclick: zu }, 'Abbrechen'))));
   dlg.showModal();
 }
@@ -614,7 +621,7 @@ async function bereichWechseln(b, n, ziel) {
     const neu = bereiche.find(x => x.name === ziel)?.baustellen.find(p => sauber(p.name) === ordner);
     zustand.bereich = ziel; zustand.baustelle = neu ? neu.name : null; zustand.ordner = null;
     merkeZustand(); allesZeichnen();
-    melden(`„${n}“ liegt jetzt in ${ziel}.`);
+    melden(`„${n}“ liegt jetzt in ${bereichLang(ziel)}.`);
   } catch (e) {
     melden(e?.status === 409 ? `In ${ziel} gibt es schon eine Mappe mit diesem Namen.`
       : e?.status === 404 ? 'Diese Mappe hat noch keinen Ordner in SharePoint.'
@@ -1100,7 +1107,7 @@ function verschiebenDialog() {
     verschZiele = bereiche.filter(b => !(CONFIG.freieBereiche || []).includes(b.name))
       .flatMap(b => b.baustellen.filter(p => !(b.name === zustand.bereich && p.name === zustand.baustelle)).map(p => ({ bereich: b.name, name: p.name })));
     wahl.replaceChildren(el('option', { value: '' }, `${W.eins} wählen …`));
-    verschZiele.forEach((z, i) => wahl.append(el('option', { value: String(i) }, `${z.name} (${z.bereich})`)));
+    verschZiele.forEach((z, i) => wahl.append(el('option', { value: String(i) }, `${z.name} (${bereichLang(z.bereich)})`)));
   }
   $('verschFehler').hidden = true;
   $('dlgVerschieben').showModal();
