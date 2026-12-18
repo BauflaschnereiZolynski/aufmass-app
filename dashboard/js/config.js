@@ -19,8 +19,15 @@ export const CONFIG = {
   listeDatei: 'Second Brain/memomeister_projekte.json',
 
   // Reihenfolge der Bereiche wie in MemoMeister. Weitere Bereiche aus der Liste folgen dahinter.
-  bereiche: ['Laufende Projekte', 'Angebote Erstellen', 'Abrechnen', 'Abgeschlossene Projekte',
+  bereiche: ['Laufende Projekte', 'Angebote abgegeben', 'Angebote Erstellen', 'Abrechnen', 'Abgeschlossene Projekte',
     'Fertigung', 'Bestellungen', 'Wartungsverträge', 'Schwarzes Brett', 'Arbeitsschutz & Gebrauchsanweisungen'],
+
+  // Gruppen in der linken Spalte (Stefan 18.12.2026): Überschrift mit eingerückten Einträgen.
+  // In SharePoint bleiben es eigene Ordner unter <wurzel>, "titel" ist nur der Name im Dashboard.
+  gruppen: [{ name: 'Angebote', teile: [
+    { bereich: 'Angebote abgegeben', titel: 'Abgegebene Angebote' },
+    { bereich: 'Angebote Erstellen', titel: 'Noch zu erstellende Angebote' },
+  ] }],
 
   // Bereiche ohne feste Ordner 01 bis 08: Hier zeigt das Dashboard die Ordner so, wie sie in SharePoint
   // liegen (Struktur aus MemoMeister, Stefan 09.12.2026).

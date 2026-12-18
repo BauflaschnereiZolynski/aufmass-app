@@ -8,6 +8,7 @@ const LISTE = {
     { bereich: 'Laufende Projekte', projekt: 'Beispiel Bv. Muster', seit: '2026-11-20' },
     { bereich: 'Laufende Projekte', projekt: 'Musterkunde Dachrinne 204999', seit: '2026-12-01' },
     { bereich: 'Laufende Projekte', projekt: 'Beispiel Halle', seit: '2026-11-03' },
+    { bereich: 'Angebote abgegeben', projekt: 'Beispiel Angebot', seit: '2026-12-01' },
     { bereich: 'Angebote Erstellen', projekt: 'Beispiel Anfrage', seit: '2026-11-09' },
     { bereich: 'Abrechnen', projekt: 'Beispiel fertig', seit: '2026-11-15' },
     { bereich: 'Fertigung', projekt: 'Beispiel Serie', seit: '2026-11-18' },
