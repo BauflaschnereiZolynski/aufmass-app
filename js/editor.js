@@ -618,6 +618,9 @@ export class Editor {
     // v52: nicht mitten in einer geschriebenen Zahl (Komma oder Punkt dicht an einer Linie ist Schrift)
     if (a.punkte && a.punkte.length && Date.now() - a.t0 < STIFT_TIPP_MS && !this.hooks.schreibtBei?.(a.punkte[0])
         && Math.hypot(e.clientX - a.sx, e.clientY - a.sy) <= STIFT_TIPP_PX && this._tippWeg(a.punkte) <= STIFT_TIPP_PX / this.view.s) {
+      // v66: Tipp direkt auf die gedruckte Maßzahl öffnet sofort das Maßfenster (wie bei der Winkelscheibe)
+      const mz = this._massZahlBei(a.punkte[0]);
+      if (mz) { this._massFragen(mz); this.zeichnen(); return; }
       const t = this._schenkelBei(a.punkte[0]);
       if (t) {
         // erster Tipp wählt den Schenkel (er leuchtet, die nächste geschriebene Zahl geht dorthin),
@@ -674,9 +677,8 @@ export class Editor {
     } else if (a.zGezogen) {
       this._geaendert();
     } else if (a.mTipp) {
-      // nicht gezogen: Finger öffnet das Maßfenster, Stift im Werkzeug Auswahl markiert das Teil
-      if (a.typFinger) this._massFragen(a.mTipp);
-      else { this.auswahl = [a.mTipp.el]; this._auswahlMelden(); this.zeichnen(); }
+      // nicht gezogen: Maßfenster (v66: auch mit dem Stift im Werkzeug Auswahl)
+      this._massFragen(a.mTipp);
     } else if (a.infoTipp || a.handLabel || a.wTipp || a.zTipp || a.lTipp || a.sTipp || a.kopfTipp) {
       this._tippAusfuehren(a);
     }
