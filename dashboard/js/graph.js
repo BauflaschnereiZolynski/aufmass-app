@@ -202,6 +202,9 @@ const JSON_KOPF = { 'Content-Type': 'application/json' };
 /** Datei löschen. Sie liegt danach im Papierkorb der SharePoint-Website und lässt sich dort zurückholen. */
 export const loeschen = (id) => graph(`/drives/${CONFIG.driveId}/items/${id}`, { method: 'DELETE' });
 
+/** v32: Inhalt einer Datei ersetzen (gedrehtes Foto). SharePoint hebt die Fassung davor im Versionsverlauf auf. */
+export const ersetzen = (id, blob) => graph(`/drives/${CONFIG.driveId}/items/${id}/content`, { method: 'PUT', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
+
 /** Adresse eines Bildes in Bildschirmgröße (für den Betrachter). Ohne Vorschaubild: die Datei selbst. */
 export async function bildGross(id) {
   try {

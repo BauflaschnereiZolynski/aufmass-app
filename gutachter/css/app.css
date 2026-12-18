@@ -308,3 +308,7 @@ dialog.bildschau[open] { display: flex; flex-direction: column; }
 
 /* v30: Versionszeile antippbar (Jetzt aktualisieren) */
 .version.tippbar { cursor: pointer; text-decoration: underline; padding: 10px 0; }
+
+/* v32: Betrachter mit Drehen und Einzeichnen */
+.bildkopf .bildtext { min-width: 0; min-height: 36px; padding: 4px 12px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .18); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.bildkopf .bildtext[hidden] { display: none; }

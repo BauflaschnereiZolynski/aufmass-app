@@ -1726,6 +1726,62 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await leeren();
   });
 
+  await test('Fassung 67: Zuschnitt-Seiten in cm, ein Infofenster je Position, Winkel 90 und 180 als Scheibe, Ansetzen verbindet', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([
+        { typ: 'linienzug', punkte: [[520, 1500], [400, 1500], [400, 1518], [700, 1518], [700, 1000], [682, 1000], [682, 1120]], ohneMass: [1, 4], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[1100, 1000], [1100, 1600], [1082, 1600], [1082, 1480]], ohneMass: [1], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[1900, 1600], [2700, 1600], [2700, 1050], [1900, 1600]], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[900, 2100], [900, 2000], [1010, 2000]], farbe: '#111111', breite: 8 },
+      ]);
+      const [a, c, t, k] = e.elemente;
+      e.schenkelMassSetzen(a, 0, 1.5); e.schenkelMassSetzen(a, 2, 3); e.schenkelMassSetzen(a, 3, 7); e.schenkelMassSetzen(a, 5, 1.5);
+      e.schenkelMassSetzen(c, 0, 32); e.schenkelMassSetzen(c, 2, 2);
+      e.schenkelMassSetzen(k, 0, 2.5); e.schenkelMassSetzen(k, 1, 2.5);
+      e.auswahl = [c, a]; e._auswahlMelden(); document.getElementById('auswahlAnsicht').click();
+      e.auswahlAufheben();
+      const erg = {};
+      // Punkt 1: Seite des Dreiecks ohne Gesamtlänge ist bemaßbar, Anzeige in cm, bleibt Skizze (kein Kantteil)
+      const u = e.seiteNahe([(t.punkte[0][0] + t.punkte[1][0]) / 2, t.punkte[0][1] + 20], 60);
+      erg.seite = !!u && u.el === t && u.i === 0;
+      e.seiteMassSetzen(t, 0, 1.62); e.seiteMassSetzen(t, 1, 0.59);
+      e.zeichnen();
+      erg.kantliste = e.kantliste().length;
+      erg.seitenLabels = e._mLabels.filter(l => l.el === t).length;
+      erg.summe = e._sLabels.length;
+      // Punkt 2: ein Kasten für das Paar, die Ansicht trägt nur ein Wort
+      erg.kaesten = e._zLabels.map(l => [e.elemente.indexOf(l.el), !!l.ansicht]);
+      // Punkt 3: Scheiben für 90 und 180
+      erg.scheiben = e._wLabels.map(l => [e.elemente.indexOf(l.el), l.ecke, Math.round(l.grad), !!l.umschlag, !!l.standard]);
+      const um = e._wLabels.find(l => l.umschlag && l.el === a && l.ecke === 4);
+      erg.gesetzt = e.biegewinkelSetzen(um.el, um.ecke, 90);
+      erg.nach = [e.elemente[0].punkte.length, e.elemente[0].ohneMass, Object.values(e.elemente[0].masse)];
+      e.rueckgaengig();
+      // Punkt 4: Strich am Ende des kleinen Winkels ansetzen
+      const k2 = e.elemente[3], ende = k2.punkte[2], n = e.elemente.length;
+      erg.ansetzen = e._ansetzen({ typ: 'linie', punkte: [[ende[0] + 2, ende[1] + 3], [ende[0], ende[1] + 150]] });
+      erg.teile = [n, e.elemente.length, e.elemente[3].punkte.length, e.elemente[3].masse];
+      erg.fern = e._ansetzen({ typ: 'linie', punkte: [[ende[0] + 400, ende[1] + 3], [ende[0] + 400, ende[1] + 150]] });
+      e.rueckgaengig();
+      erg.zurueck = e.elemente[3].punkte.length;
+      return erg;
+    });
+    wahr(r.seite, 'Seite des Zuschnitts wird gefunden');
+    gleich([r.kantliste, r.seitenLabels, r.summe], [2, 2, 0], 'Zuschnitt: keine Kantlisten-Zeile, zwei Seitenmaße, keine Summe');
+    gleich(r.kaesten, [[0, false], [1, true], [3, false]], 'Infofenster');
+    gleich(r.scheiben.filter(x => x[0] === 0).map(x => x.slice(1)).sort((x, y) => x[0] - y[0]), [[1, 180, true, true], [3, 90, false, true], [4, 180, true, true]], 'Scheiben am Profil');
+    wahr(r.gesetzt, 'Umschlag über die Scheibe auf 90 gestellt');
+    gleich(r.nach, [6, [1], [1.5, 3, 7, 1.5]], 'Umschlag aufgelöst, Maße bleiben');
+    wahr(r.ansetzen && !r.fern, 'Ansetzen nur am Ende eines Profils');
+    gleich(r.teile, [4, 4, 4, { 0: 2.5, 1: 2.5 }], 'angesetzter Strich ist ein Schenkel des Profils');
+    gleich(r.zurueck, 3, 'ein Zurück-Schritt');
+    // Punkt 5 und 8: Knöpfe sind da, ohne Anmeldung bleibt die Zeichnung Entwurf
+    const k = await ed(async () => [!!document.getElementById('btnDashboard'), !!document.getElementById('btnVerlauf'), await window.aufmassApp.v67.autoSpeichern()]);
+    gleich(k, [true, true, 'entwurf'], 'Knöpfe und automatisches Speichern ohne Anmeldung');
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();

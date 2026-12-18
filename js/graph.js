@@ -269,3 +269,25 @@ export async function textSchreiben(pfad, text, typ = 'application/json', stand)
   });
 }
 
+
+// ---------- v67: Versionsverlauf (SharePoint hebt bei jedem Überschreiben die alte Fassung auf) ----------
+/** Fassungen einer Datei, neueste zuerst: [{id, zeit, von, groesse}]. Die erste ist die aktuelle. */
+export async function versionen(dateiId, lw) {
+  const r = await graph(`/drives/${lw || CONFIG.driveId}/items/${dateiId}/versions?$top=100`);
+  return (r.value || []).map(v => ({ id: v.id, zeit: v.lastModifiedDateTime, von: v.lastModifiedBy?.user?.displayName || '', groesse: v.size }))
+    .sort((a, b) => Date.parse(b.zeit) - Date.parse(a.zeit));
+}
+/** Inhalt einer früheren Fassung als Text */
+export async function versionText(dateiId, versionId, lw) {
+  const t = await token();
+  const r = await fetch(`https://graph.microsoft.com/v1.0/drives/${lw || CONFIG.driveId}/items/${dateiId}/versions/${encodeURIComponent(versionId)}/content`, { headers: { Authorization: 'Bearer ' + t }, cache: 'no-store' });
+  if (!r.ok) { const f = new Error(`SharePoint meldet ${r.status}`); f.status = r.status; throw f; }
+  return r.text();
+}
+/** v67: Inhalt einer Datei (per Datei-ID) als Blob, z. B. ein Plan zum Einzeichnen */
+export async function dateiBlob(dateiId, lw) {
+  const el = await graph(`/drives/${lw || CONFIG.driveId}/items/${dateiId}`);
+  const r = await fetch(el['@microsoft.graph.downloadUrl'], { cache: 'no-store' });
+  if (!r.ok) { const f = new Error(`SharePoint meldet ${r.status}`); f.status = r.status; throw f; }
+  return r.blob();
+}

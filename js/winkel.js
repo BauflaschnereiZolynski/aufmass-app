@@ -212,7 +212,7 @@ export function biegewinkelText(grad) { return `${Math.ceil(grad - 0.05)}°`; }
  * @param ohne Indizes der Ecken ohne Winkel (Rundungen, Umschlag-Verbinder)
  * @returns {Array<{p:number[], grad:number, u:number[], v:number[]}>} u, v: Einheitsvektoren von der Ecke zu den Nachbarn
  */
-export function biegungen(punkte, ohne = []) {
+export function biegungen(punkte, ohne = [], alle = false) {
   const aus = new Set(ohne), liste = [];
   for (let i = 1; i < punkte.length - 1; i++) {
     if (aus.has(i)) continue;
@@ -222,7 +222,7 @@ export function biegungen(punkte, ohne = []) {
     const u = [(a[0] - p[0]) / ul, (a[1] - p[1]) / ul], v = [(b[0] - p[0]) / vl, (b[1] - p[1]) / vl];
     const innen = Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1]))) * GRAD;
     const grad = 180 - innen;
-    if (grad < 1 || grad > 175 || Math.abs(grad - 90) < 1) continue;
+    if (grad < 1 || grad > 175 || (!alle && Math.abs(grad - 90) < 1)) continue;
     liste.push({ p, grad, u, v, i });
   }
   return liste;

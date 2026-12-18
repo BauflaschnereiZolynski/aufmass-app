@@ -21,6 +21,8 @@ svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width:
 .kopf button { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.25); color: #fff; }
 .kopf .undo { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; font-weight: 600; }
 .kopf .undo svg { width: 24px; height: 24px; }
+.kopf .heim { padding: 0 10px; } /* v67: Zurück zum Dashboard */
+.liste li small { color: #6b7280; margin-left: auto; white-space: nowrap; }
 .kopf .undo:disabled { opacity: 0.4; }
 .kopf button.primaer { background: #fff; color: var(--blau); border-color: #fff; }
 .kopf .ordner { display: flex; align-items: center; gap: 8px; max-width: 34vw; }

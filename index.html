@@ -13,6 +13,7 @@
 </head>
 <body>
 <header class="kopf">
+  <button id="btnDashboard" class="undo heim" title="Zurück zum Dashboard. Die Zeichnung wird vorher gespeichert."><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
   <button id="btnOrdner" class="ordner" title="Projektordner wählen">
     <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
     <span id="ordnerName">Ordner wählen</span>
@@ -39,6 +40,7 @@
     <button id="btnOrdnen" title="Ordnen: stellt die Kantteile sauber in Reihen, Grundriss und Notizen bleiben stehen"><svg viewBox="0 0 24 24"><path d="M4 5h6v6H4zM14 5h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg><small>Ordnen</small></button>
     <button id="btnOeffnen" title="Gespeicherte Zeichnung öffnen und weiterbearbeiten"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 9H5z"/></svg><small>Öffnen</small></button>
     <input type="file" id="oeffnenDatei" hidden>
+    <button id="btnVerlauf" title="Verlauf: frühere gespeicherte Fassungen dieser Zeichnung ansehen und wiederherstellen"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v5h5"/><path d="M12 8v4l3 2"/></svg><small>Verlauf</small></button>
     <button id="btnStiftTest" title="Version der Zeichen-App anzeigen und die neueste Fassung laden"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg><small>Version</small></button>
     <button id="btnNeu" title="Neue Skizze"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M12 10v6M9 13h6"/></svg><small>Neu</small></button>
   </div>
@@ -193,6 +195,17 @@
     <button id="oeffnenPdfNeu" hidden>PDFs neu erzeugen</button>
     <span class="luecke"></span>
     <button id="oeffnenAbbrechen">Schließen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Versionsverlauf (v67) -->
+<dialog id="dlgVerlauf" class="dlg gross">
+  <h2>Verlauf der Zeichnung</h2>
+  <p id="verlaufHinweis" class="hinweis"></p>
+  <ul id="verlaufListe" class="liste"></ul>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="verlaufZu">Schließen</button>
   </div>
 </dialog>
 

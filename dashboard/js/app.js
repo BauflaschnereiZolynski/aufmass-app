@@ -77,7 +77,7 @@ let favoriten = new Set();
 try { favoriten = new Set(JSON.parse(localStorage.getItem(FAV_KEY) || '[]')); } catch { favoriten = new Set(); }
 const STERN = 'M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z';
 
-const merkeZustand = () => localStorage.setItem(`${SCHL}-zustand`, JSON.stringify({ bereich: zustand.bereich, baustelle: zustand.baustelle }));
+const merkeZustand = () => { localStorage.setItem(`${SCHL}-zustand`, JSON.stringify({ bereich: zustand.bereich, baustelle: zustand.baustelle })); hSync(); };
 const sicht = (s) => { document.body.dataset.sicht = s; };
 
 const aktBereich = () => bereiche.find(b => b.name === zustand.bereich) || null;
@@ -777,6 +777,7 @@ const istZeichnung = (d) => istPdf(d) && !!zeichnungZu(d);
 const zeichnungZu = (d) => (d.ordner ? null : gezeigt.zeichnungen?.get(d.name.replace(/\.pdf$/i, '')) || null);
 
 async function ordnerZeichnen() {
+  hSync();
   const o = ordnerDef();
   if (!o || !hatOrdner()) { $('ordnerFeld').hidden = true; return; }
   const lauf = ++ordnerLauf;
@@ -1173,8 +1174,18 @@ async function jetztAktualisieren(vorsatz, melde) {
 
 
 // ---------- Bildbetrachter: an den Bildschirm angepasst, zwei Finger zoomen, wischen blättert ----------
-const schau = { liste: [], i: 0, s: 1, x: 0, y: 0, finger: new Map(), start: null, pdf: null };
-const schauSetzen = () => { $('bildBild').style.transform = `translate(${schau.x}px, ${schau.y}px) scale(${schau.s})`; };
+const schau = { liste: [], i: 0, s: 1, x: 0, y: 0, finger: new Map(), start: null, pdf: null, dreh: 0 };
+// v32: dreh = Vierteldrehungen im Uhrzeigersinn (nur Ansicht). Quer gedrehte Bilder werden so verkleinert, dass sie ganz ins Feld passen.
+const schauSetzen = () => {
+  const b = $('bildBild');
+  let passt = 1;
+  if (schau.dreh % 2 && b.naturalWidth && b.naturalHeight) {
+    const r = $('bildFeld').getBoundingClientRect(), iw = b.naturalWidth, ih = b.naturalHeight;
+    const f0 = Math.min(r.width / iw, r.height / ih), f1 = Math.min(r.width / ih, r.height / iw);
+    if (f0 > 0 && f1 > 0) passt = f1 / f0;
+  }
+  b.style.transform = `translate(${schau.x}px, ${schau.y}px) rotate(${schau.dreh * 90}deg) scale(${schau.s * passt})`;
+};
 
 // PDF im Betrachter: pdf.js (Mozilla, liegt in lib/) zeichnet die Seiten. Alle Seiten stehen untereinander
 // in einem eigenen Feld und lassen sich mit dem Finger durchscrollen; zwei Finger zoomen (v27).
@@ -1215,7 +1226,7 @@ async function pdfSeiteZeichnen(b) {
   if (b.scale && scale <= b.scale * 1.15) return; // schon fein genug
   const lauf = (b.lauf = (b.lauf || 0) + 1);
   const seite = await p.doc.getPage(b.nr);
-  const vp = seite.getViewport({ scale });
+  const vp = seite.getViewport({ scale, rotation: (seite.rotate + 90 * schau.dreh) % 360 });
   const c = document.createElement('canvas');
   c.width = Math.round(vp.width); c.height = Math.round(vp.height);
   const ctx = c.getContext('2d');
@@ -1230,10 +1241,12 @@ async function pdfAufbauen() {
   const p = schau.pdf, feld = $('pdfFeld');
   const blaetter = [];
   for (let nr = 1; nr <= p.seiten; nr++) {
-    const v = (await p.doc.getPage(nr)).getViewport({ scale: 1 });
+    const s = await p.doc.getPage(nr);
+    const v = s.getViewport({ scale: 1, rotation: (s.rotate + 90 * schau.dreh) % 360 });
     blaetter.push({ nr, w: v.width, h: v.height, feld: el('div', { class: 'pdfseite' }) });
   }
   if (schau.pdf !== p) return;
+  p.waechter?.disconnect(); // v32: erneuter Aufbau nach dem Drehen
   $('bildFeld').hidden = true;
   feld.hidden = false;
   const r = feld.getBoundingClientRect();
@@ -1328,9 +1341,11 @@ async function schauLaden() {
   const d = schau.liste[schau.i];
   if (!d) return;
   pdfSchliessen();
-  Object.assign(schau, { s: 1, x: 0, y: 0 });
+  Object.assign(schau, { s: 1, x: 0, y: 0, dreh: 0 });
   schauSetzen();
   const pdf = istPdf(d);
+  $('bildDrehSpeichern').hidden = true;
+  $('bildEinzeichnen').hidden = DEMO ? false : istZeichnung(d); // eigene Zeichnungen haben "Weiterbearbeiten"
   $('bildOriginal').href = d.url;
   $('bildOriginal').textContent = pdf ? 'PDF öffnen' : 'Original';
   $('bildOriginal').hidden = pdf; // v27: "PDF öffnen" nur, wenn es sich hier nicht zeichnen lässt
@@ -1368,9 +1383,11 @@ function bildZeigen(d) {
   schau.liste = gezeigt.liste.filter(x => istBild(x) || istPdf(x));
   schau.i = Math.max(0, schau.liste.indexOf(d));
   $('dlgBild').showModal();
+  hSync();
   schauLaden();
 }
 $('dlgBild').addEventListener('close', pdfSchliessen);
+$('dlgBild').addEventListener('close', () => hSync());
 const blaettern = (schritt) => {
   const neu = schau.i + schritt;
   if (neu < 0 || neu >= schau.liste.length) return;
@@ -1378,6 +1395,39 @@ const blaettern = (schritt) => {
   schauLaden();
 };
 $('bildZu').onclick = () => $('dlgBild').close();
+// v32 (Stefan, 18.12.2026): Drehen im Betrachter. Die Datei bleibt unverändert; ein Foto lässt sich gedreht speichern.
+$('bildDrehen').onclick = async () => {
+  const d = schau.liste[schau.i];
+  if (!d) return;
+  schau.dreh = (schau.dreh + 1) % 4;
+  if (schau.pdf?.doc) { const s = schau.pdf.seite; await pdfAufbauen(); const b = schau.pdf?.blaetter?.[s - 1]; if (b) $('pdfFeld').scrollTop = b.feld.offsetTop; return; }
+  Object.assign(schau, { s: 1, x: 0, y: 0 });
+  schauSetzen();
+  $('bildDrehSpeichern').hidden = !schau.dreh || !/\.(jpe?g|png)$/i.test(d.name);
+};
+$('bildDrehSpeichern').onclick = async () => {
+  const d = schau.liste[schau.i], dreh = schau.dreh;
+  if (!d || !dreh) return;
+  $('bildDrehSpeichern').disabled = true;
+  try {
+    const roh = await (await fetch(await sp.bildOriginal(d.id), { cache: 'no-store' })).blob();
+    const bmp = await createImageBitmap(roh, { imageOrientation: 'from-image' });
+    const c = document.createElement('canvas'), quer = dreh % 2 === 1;
+    c.width = quer ? bmp.height : bmp.width; c.height = quer ? bmp.width : bmp.height;
+    const ctx = c.getContext('2d');
+    ctx.translate(c.width / 2, c.height / 2); ctx.rotate(dreh * Math.PI / 2); ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+    const png = /\.png$/i.test(d.name);
+    const blob = await new Promise(ok => c.toBlob(ok, png ? 'image/png' : 'image/jpeg', 0.92));
+    if (!blob) throw new Error('leer');
+    await sp.ersetzen(d.id, blob);
+    d.bild = c.toDataURL('image/jpeg', 0.5).length < 400000 ? c.toDataURL('image/jpeg', 0.5) : d.bild;
+    melden('Gedreht gespeichert. Die Fassung davor steht im Versionsverlauf von SharePoint.', 6000);
+    await schauLaden();
+  } catch (e) {
+    melden(sp.gesperrt?.(e) ? 'Keine Berechtigung, diese Datei zu ändern.' : 'Gedreht speichern ging nicht. Die Datei ist unverändert.', 6000);
+  } finally { $('bildDrehSpeichern').disabled = false; }
+};
+$('bildEinzeichnen').onclick = () => { const d = schau.liste[schau.i]; if (d) aufmassOeffnen(null, d); };
 $('bildWeiter').onclick = () => { const d = schau.liste[schau.i]; if (d) aufmassOeffnen(d.name.replace(/\.pdf$/i, '')); };
 $('bildVor').onclick = () => blaettern(-1);
 $('bildNach').onclick = () => blaettern(1);
@@ -1718,7 +1768,7 @@ $('dlgNotiz').addEventListener('close', () => {
   dateienSpeichern([blob], () => `Notiz ${zustand.baustelle} ${uhrzeit(d).slice(0, 4)} ${datumHeute(d)}.txt`);
 });
 
-async function aufmassOeffnen(zeichnung) {
+async function aufmassOeffnen(zeichnung, vorlage = null) {
   const ziel = new URL(CONFIG.aufmassUrl, location.href);
   try {
     // Zeigt die Adresse auf das Dashboard selbst (Test am PC), gibt es dort keine Aufmaß-App
@@ -1735,7 +1785,10 @@ async function aufmassOeffnen(zeichnung) {
   if (nr) ziel.searchParams.set('projektNr', nr);
   if (CONFIG.aufmassBibliothek) ziel.searchParams.set('bibliothek', CONFIG.aufmassBibliothek); // Zeichen-App speichert in diese Bibliothek
   if (typeof zeichnung === 'string' && zeichnung) ziel.searchParams.set('zeichnung', zeichnung);
-  location.href = ziel.href;
+  // v32: Bild oder PDF zum Einzeichnen mitgeben (die Zeichen-App legt es als Hintergrund auf ein neues Blatt)
+  if (vorlage?.id) { ziel.searchParams.set('vorlage', vorlage.id); ziel.searchParams.set('vorlageName', vorlage.name || ''); }
+  // v32: ersetzen statt anhängen, damit die Zurück-Taste nicht zwischen Dashboard und Zeichen-App pendelt (die Zeichen-App führt selbst zurück)
+  location.replace(ziel.href);
 }
 
 // ---------- Warteschlange ----------
@@ -1923,3 +1976,29 @@ async function start() {
 }
 
 start();
+
+// ---------- v32 (Stefan, 18.12.2026): Zurück-Taste des Tablets geht einen Schritt zurück, statt das Dashboard zu schließen ----------
+// Jede Ebene (Baustelle offen, Ordner offen, Betrachter offen) ist ein Eintrag im Verlauf des Browsers. Zurück nimmt die
+// oberste Ebene weg. Auf der obersten Ebene (Liste der Baustellen) schließt Zurück das Dashboard wie bisher.
+// Einträge entstehen erst nach der ersten Berührung, sonst überspringt Chrome sie.
+const hSoll = () => (zustand.baustelle ? 1 : 0) + (zustand.baustelle && zustand.ordner ? 1 : 0) + ($('dlgBild').open ? 1 : 0);
+var hBereit = false; // var: hSync läuft schon beim Aufbau der Seite
+function hSync() {
+  if (!hBereit) return;
+  const ist = history.state?.dash || 0, soll = hSoll();
+  if (soll > ist) for (let n = ist + 1; n <= soll; n++) history.pushState({ dash: n }, '');
+  else if (soll < ist) history.go(soll - ist);
+}
+function hSchritt() {
+  if ($('dlgBild').open) { $('dlgBild').close(); return true; }
+  if (zustand.baustelle && zustand.ordner) { zustand.ordner = null; auswahl = null; merkeZustand(); baustelleZeichnen(); ordnerZeichnen(); sicht('ordner'); return true; }
+  if (zustand.baustelle) { zustand.baustelle = null; zustand.ordner = null; merkeZustand(); linksZu(false); listeSchmal(false); allesZeichnen(); sicht('baustellen'); return true; }
+  return false;
+}
+addEventListener('popstate', (e) => {
+  const fenster = [...document.querySelectorAll('dialog[open]')].filter(d => d.id !== 'dlgBild').pop();
+  if (fenster) { fenster.close(); hSync(); return; } // erst das offene Fenster schließen, die Ebene bleibt
+  const ist = e.state?.dash || 0;
+  for (let i = 0; i < 4 && hSoll() > ist; i++) if (!hSchritt()) break;
+});
+for (const art of ['pointerdown', 'keydown']) addEventListener(art, () => { if (!hBereit) { hBereit = true; hSync(); } }, true);
