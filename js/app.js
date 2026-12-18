@@ -2,7 +2,7 @@
 
 import { Editor, STAERKEN, INFO_KNOPF } from './editor.js';
 import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor } from './details.js';
-import { zahlAus, schenkelStrecke, meterAus, meterText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe } from './zuschnitt.js';
+import { zahlAus, schenkelStrecke, meterAus, meterText, seiteText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe } from './zuschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern } from './winkel.js';
@@ -19,7 +19,7 @@ let ordner = null; // {id, name, pfad}
 let textZiel = null;
 
 const editor = new Editor($('blatt'), {
-  onAenderung: entwurfMerken,
+  onAenderung: () => { ungespeichert = true; entwurfMerken(); },
   onTextAnfrage: textDialog,
   onZustand: knoepfeAktualisieren,
   // v52: Wird hier gerade eine Zahl geschrieben? Dann zählt ein Tipp nicht als Antippen von Linie oder Anzeige.
@@ -380,7 +380,7 @@ async function handAuswerten(gruppe) {
           const wert = await seiteSetzen(seiteM.el, seiteM.i, { wert: gelesen.erg.wert }, false, false);
           if (wert == null) return;
           spaeterEntfernen(klein);
-          toast(`${meterText(wert)} m übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seiteM.el, index: seiteM.i, wert: seiteM.el.seiten?.[seiteM.i], hand: seiteM.el.seitenHand?.[seiteM.i] }) });
+          toast(`${seiteText(seiteM.el, wert, true)} übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seiteM.el, index: seiteM.i, wert: seiteM.el.seiten?.[seiteM.i], hand: seiteM.el.seitenHand?.[seiteM.i] }) });
           return;
         }
         const ziel = gewaehlt || editor.bauteilNahe(gelesen.mitte, Math.max(900, zh * 8)) || editor.gewaehlterSchenkel()?.el;
@@ -432,7 +432,7 @@ async function handAuswerten(gruppe) {
     const wert = await seiteSetzen(seite.el, seite.i, { wert: geschriebeneLaenge(gel.erg) }, sids, true);
     if (wert == null) return;
     massErsetzenPlanen(seite.el, seite.i, 'seiten', klein);
-    toast(`${meterText(wert)} m übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seite.el, index: seite.i, wert: seite.el.seiten?.[seite.i], hand: seite.el.seitenHand?.[seite.i] }) });
+    toast(`${seiteText(seite.el, wert, true)} übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seite.el, index: seite.i, wert: seite.el.seiten?.[seite.i], hand: seite.el.seitenHand?.[seite.i] }) });
     return;
   }
   const gelesen = zahlLesen(klein, null, wahl);
@@ -519,10 +519,10 @@ function massDialog(ziel) {
   $('massTitel').textContent = istWinkel ? 'Biegewinkel (Grad)' : istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils' : istSeite ? 'Länge dieser Seite' : 'Maß für diesen Schenkel (cm)';
   $('massHinweis').textContent = istWinkel ? 'Biegewinkel wie an der Maschine: 0 = gerade, 90 = rechter Winkel. Das Teil dreht sich ab dieser Biegung mit, die Maße bleiben.' : istLaenge
     ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (3,0 = 3 m). Zugabe mit Plus in cm: 3,0 + 5.'
-    : istSeite ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (12,5 = 12,50 m). Die Summe steht neben dem Umriss.'
+    : istSeite ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (12,5 = 12,50 m).' + (ziel.seite.summe ? ' Die Summe steht neben dem Umriss.' : '')
     : 'Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.';
   $('massEingabe').inputMode = istSeite || istLaenge ? 'text' : 'decimal';
-  $('massAusZeile').hidden = !istSeite;
+  $('massAusZeile').hidden = !istSeite || !ziel.seite.summe;
   $('massMehr').hidden = !istLaenge;
   if (istSeite) $('massAus').checked = (ziel.seite.seitenAus || []).includes(ziel.index);
   $('massEingabe').value = istLinie ? (ziel.element.text || '') : ziel.wert == null ? '' : istLaenge ? laengeEingabe(ziel.wert, ziel.laengeVon.zugabe) : istSeite ? laengeEingabe(ziel.wert) : String(ziel.wert).replace('.', ',');
@@ -1383,6 +1383,7 @@ $('btnNeu').onclick = async () => {
   geoeffnetSetzen(null);
   $('skizzenName').value = '';
   kopfAutomatisch({ neu: true });
+  ungespeichert = false; autoGesperrt = false;
   entwurfMerken();
 };
 $('skizzenName').addEventListener('input', entwurfMerken);
@@ -1436,11 +1437,13 @@ $('textLoeschen').onclick = () => {
 
 // ---------- Entwurf sichern ----------
 let entwurfTimer = null;
+// v67: seit dem letzten Speichern oder Öffnen geändert (steuert das automatische Speichern beim Verlassen)
+let ungespeichert = false;
 function entwurfMerken() {
   clearTimeout(entwurfTimer);
   entwurfTimer = setTimeout(async () => {
     try {
-      await speicher.schreiben('entwurf', { daten: editor.daten(), name: $('skizzenName').value, zeit: Date.now() });
+      await speicher.schreiben('entwurf', { daten: editor.daten(), name: $('skizzenName').value, zeit: Date.now(), offen: ungespeichert });
       status('Entwurf gesichert ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
     } catch {
       status('Entwurf nicht gesichert');
@@ -1578,7 +1581,7 @@ $('ordnerOk').onclick = () => {
 };
 
 // ---------- Speichern ----------
-async function dateienErzeugen() {
+async function dateienErzeugen(auto = false) {
   kopfAutomatisch();
   await editor.bilderBereit(); // sonst fehlen frisch eingefügte Fotos im Export
   const mitRaster = $('spRaster').checked;
@@ -1600,8 +1603,8 @@ async function dateienErzeugen() {
     }
     dateien.push({ name: dateiname('pdf'), blob: pdf });
   }
-  if ($('spZeichnung').checked) dateien.push({ name: dateiname('aufmass'), blob: zeichnungsDatei(), unter: ZEICHNUNGEN });
-  if (!$('spPng').checked) return Promise.resolve(dateien);
+  if (auto || $('spZeichnung').checked) dateien.push({ name: dateiname('aufmass'), blob: zeichnungsDatei(), unter: ZEICHNUNGEN });
+  if (auto || !$('spPng').checked) return Promise.resolve(dateien);
   // ein PNG je Seite
   return Promise.all(seiten.map((c, i) => new Promise((ok) => c.toBlob((b) => ok({
     name: dateiname('png', seiten.length > 1 ? ` Seite ${i + 1}` : ''), blob: b,
@@ -1646,19 +1649,22 @@ $('spKantliste').addEventListener('change', () => speicher.schreiben('kantlisteA
 $('spKantliste').checked = true;
 speicher.lesen('kantlisteAnhaengen').then(v => { if (typeof v === 'boolean' && !kantlisteAusDatei) $('spKantliste').checked = v; }).catch(() => {});
 
-$('spOk').onclick = async () => {
-  const dateien = await dateienErzeugen();
-  if (!dateien.length) return;
-  $('dlgSpeichern').close();
-  status('Speichere ...');
+// Dateien hochladen; was nicht geht, wartet in der Warteschlange. v67: merkt sich nach dem ersten Speichern einer neuen
+// Skizze den Dateinamen (geoeffnet), damit jedes weitere Speichern dieselben Dateien ersetzt statt "Name 1" anzulegen.
+let speichertGerade = false;
+async function dateienHochladen(dateien) {
   const ersetzen = !!geoeffnet; // geöffnete Zeichnung: gleiche Dateien überschreiben
   let ok = 0, wartet = 0, braucht = 0, grund = '';
+  const staemme = new Set();
+  speichertGerade = true;
+  const standVorher = editor.verlauf.length;
   for (const d of dateien) {
     const versuch = Date.now();
     const ziel = zielOrdner(d);
     try {
       await ordnerIdSichern(ziel);
-      await sp.hochladen(ziel.id, d.name, d.blob, lwVon(ziel), ersetzen);
+      const r = await sp.hochladen(ziel.id, d.name, d.blob, lwVon(ziel), ersetzen);
+      if (/\.(pdf|aufmass)$/i.test(d.name)) staemme.add(String(r?.name || d.name).replace(/\.(pdf|aufmass)$/i, ''));
       ok++;
     } catch (e) {
       const art = fehlerArt(e);
@@ -1668,15 +1674,202 @@ $('spOk').onclick = async () => {
       grund = art.text;
     }
   }
+  speichertGerade = false;
+  if (!wartet) {
+    if (editor.verlauf.length === standVorher) ungespeichert = false; // während des Hochladens nichts geändert
+    // neue Skizze: nur merken, wenn Zeichnung und PDF denselben Namen bekommen haben (sonst könnte später eine fremde Datei ersetzt werden)
+    if (!ersetzen && staemme.size === 1 && dateien.some(d => /\.aufmass$/i.test(d.name))) geoeffnetSetzen([...staemme][0]);
+    else if (!ersetzen) autoGesperrt = true;
+    entwurfMerken();
+  }
   await warteschlangeAnzeigen();
+  return { ok, wartet, braucht, grund };
+}
+
+$('spOk').onclick = async () => {
+  const dateien = await dateienErzeugen();
+  if (!dateien.length) return;
+  $('dlgSpeichern').close();
+  status('Speichere ...');
+  const { ok, wartet, braucht, grund } = await dateienHochladen(dateien);
   if (braucht) {
     toast(`${ok} gespeichert, ${wartet} nicht: ${grund}.`, { text: 'Ansehen', aktion: warteDialog });
   } else if (wartet) {
     toast(`${ok} gespeichert, ${wartet} warten (${grund}). Die App lädt sie von selbst nach.`, { text: 'Ansehen', aktion: warteDialog });
   } else {
-    toast(`Gespeichert in ${ordner.name}.`, { text: 'Neue Skizze', aktion: () => { editor.leeren(); geoeffnetSetzen(null); $('skizzenName').value = ''; entwurfMerken(); } });
+    toast(`Gespeichert in ${ordner.name}.`, { text: 'Neue Skizze', aktion: () => { editor.leeren(); geoeffnetSetzen(null); $('skizzenName').value = ''; ungespeichert = false; entwurfMerken(); } });
   }
 };
+
+// ---------- v67 (Stefan, 18.12.2026): automatisch speichern beim Verlassen, Zurück zum Dashboard ----------
+// Gespeichert wird nur, wenn seit dem letzten Speichern etwas geändert wurde. Mit Anmeldung und Ordner geht die Zeichnung
+// (PDF nach Haken, bearbeitbare Zeichnung immer) nach SharePoint; sonst bleibt sie als Entwurf auf dem Tablet.
+let autoGesperrt = false; // erstes Speichern ergab uneinheitliche Namen: nicht automatisch ersetzen
+/** @returns {'nichts'|'entwurf'|'gespeichert'|'wartet'} */
+async function autoSpeichern() {
+  if (!ungespeichert || editor.istLeer() || speichertGerade) { if (ungespeichert) await entwurfSofort().catch(() => {}); return 'nichts'; }
+  await entwurfSofort().catch(() => {});
+  if (!sp.istEingerichtet() || !sp.angemeldet() || !ordner || autoGesperrt) return 'entwurf';
+  let dateien;
+  try { dateien = await dateienErzeugen(true); } catch { return 'entwurf'; }
+  if (!dateien.length) return 'entwurf';
+  status('Speichere ...');
+  const neu = !geoeffnet;
+  const r = await dateienHochladen(dateien);
+  if (r.wartet && neu) autoGesperrt = true; // neue Skizze wartet in der Schlange: nicht bei jedem Verlassen noch einmal einreihen
+  status(r.wartet ? 'Speichern wartet' : 'Gespeichert ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
+  return r.wartet ? 'wartet' : 'gespeichert';
+}
+const HERKUNFT = 'aufmass-herkunft'; // vom Dashboard geöffnet: '' = Baustellen-Dashboard, sonst Name der Bibliothek
+function dashboardAdresse() {
+  const bib = sessionStorage.getItem(HERKUNFT) ?? (ordner ? bibVon(ordner) : '');
+  return new URL(CONFIG.dashboards?.[bib || ''] || 'dashboard/', new URL('./', location.href)).href;
+}
+let gehtZurueck = false;
+async function zumDashboard() {
+  if (gehtZurueck) return;
+  gehtZurueck = true;
+  try {
+    const erg = await autoSpeichern();
+    if (erg === 'wartet') toast('Die Zeichnung wartet auf dem Tablet und wird nachgeladen, sobald SharePoint erreichbar ist.');
+  } catch { /* der Entwurf liegt auf dem Tablet */ }
+  location.replace(dashboardAdresse());
+}
+$('btnDashboard').onclick = zumDashboard;
+// App wechseln oder schließen: sofort den Entwurf sichern und, wenn möglich, hochladen
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && !gehtZurueck) autoSpeichern().catch(() => {}); });
+addEventListener('pagehide', () => { if (ungespeichert) entwurfSofort().catch(() => {}); });
+// Zurück-Taste des Tablets: wie der Knopf oben links (nur wenn die App vom Dashboard geöffnet wurde)
+function zurueckTasteFangen() {
+  if (sessionStorage.getItem(HERKUNFT) == null) return;
+  history.pushState({ aufmass: 1 }, '');
+  addEventListener('popstate', () => {
+    const offen = [...document.querySelectorAll('dialog[open]')].pop();
+    if (offen) { offen.close(); history.pushState({ aufmass: 1 }, ''); return; } // erst das offene Fenster schließen
+    zumDashboard();
+  });
+}
+
+// ---------- v67 (Stefan, 18.12.2026): Einzeichnen. Bild oder PDF aus dem Dashboard als Hintergrund, gespeichert wird eine neue Datei ----------
+const VORLAGE_PX = 2400, VORLAGE_SEITEN = 10;
+async function bildAusBlob(blob) {
+  const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+  const f = Math.min(1, VORLAGE_PX / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * f); c.height = Math.round(bmp.height * f);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return { url: c.toDataURL('image/jpeg', 0.85), w: c.width, h: c.height };
+}
+async function pdfSeitenBilder(blob) {
+  const basis = new URL('./', location.href);
+  const leser = await import(new URL(CONFIG.pdfLeser, basis).href);
+  leser.GlobalWorkerOptions.workerSrc = new URL(CONFIG.pdfArbeiter, basis).href;
+  const doc = await leser.getDocument({ data: await blob.arrayBuffer() }).promise;
+  const bilder = [];
+  try {
+    for (let nr = 1; nr <= Math.min(doc.numPages, VORLAGE_SEITEN); nr++) {
+      const seite = await doc.getPage(nr);
+      const v1 = seite.getViewport({ scale: 1 });
+      const vp = seite.getViewport({ scale: VORLAGE_PX / Math.max(v1.width, v1.height) });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await seite.render({ canvasContext: ctx, viewport: vp }).promise;
+      bilder.push({ url: c.toDataURL('image/jpeg', 0.85), w: c.width, h: c.height });
+    }
+    bilder.mehr = Math.max(0, doc.numPages - VORLAGE_SEITEN);
+  } finally { try { doc.destroy(); } catch { /* schon zu */ } }
+  return bilder;
+}
+async function vorlageHolen() {
+  let v = null;
+  try { v = JSON.parse(sessionStorage.getItem(VORLAGE) || 'null'); } catch { /* unlesbar */ }
+  if (!v?.id) return;
+  if (!sp.istEingerichtet() || !sp.angemeldet()) { toast('Bitte oben rechts anmelden, dann wird die Datei zum Einzeichnen geladen.'); return; }
+  sessionStorage.removeItem(VORLAGE);
+  try {
+    status('Lade Datei ...');
+    const blob = await sp.dateiBlob(v.id, lwVon(ordner));
+    const bilder = /\.pdf$/i.test(v.name) || blob.type === 'application/pdf' ? await pdfSeitenBilder(blob) : [await bildAusBlob(blob)];
+    editor.hintergrundSetzen(bilder);
+    status('');
+    toast(`${v.name} liegt als Hintergrund auf ${bilder.length === 1 ? 'dem Blatt' : bilder.length + ' Blättern'}${bilder.mehr ? ` (${bilder.mehr} weitere Seiten nicht geladen)` : ''}. Speichern legt eine neue Datei an, das Original bleibt.`);
+  } catch (e) {
+    status('');
+    toast('Die Datei ließ sich nicht zum Einzeichnen laden: ' + fehlerArt(e).text + '.');
+  }
+}
+
+// ---------- v67: Versionsverlauf ----------
+async function zeichnungsDateiFinden() {
+  const lw = lwVon(ordner);
+  if (!ordner.id) { ordner.id = (await sp.ordnerPerPfad(ordner.pfad, lw)).id; speicher.schreiben('ordner', ordner); }
+  const datei = `${geoeffnet}.aufmass`;
+  const unter = await sp.unterordnerHolen(ordner.id, ZEICHNUNGEN, lw);
+  let treffer = unter ? (await sp.dateienImOrdner(unter.id, '.aufmass', lw)).find(d => d.name === datei) : null;
+  if (!treffer) treffer = (await sp.dateienImOrdner(ordner.id, '.aufmass', lw)).find(d => d.name === datei);
+  return treffer || null;
+}
+let verlaufAnfrage = 0;
+async function verlaufDialog() {
+  const ul = $('verlaufListe');
+  const zeile = (text) => { const li = document.createElement('li'); li.className = 'leer'; li.textContent = text; ul.replaceChildren(li); };
+  const nr = ++verlaufAnfrage;
+  $('dlgVerlauf').showModal();
+  $('verlaufHinweis').textContent = 'SharePoint hebt bei jedem Speichern die Fassung davor auf. Antippen zeigt eine frühere Fassung; nichts wird gelöscht.';
+  if (!sp.istEingerichtet() || !sp.angemeldet()) { zeile(!sp.istEingerichtet() ? 'Testversion ohne SharePoint: kein Verlauf.' : 'Nicht angemeldet. Bitte oben rechts anmelden.'); return; }
+  if (!ordner || !geoeffnet) { zeile('Diese Zeichnung ist noch nicht gespeichert. Einen Verlauf gibt es ab dem zweiten Speichern.'); return; }
+  zeile('Lade ...');
+  try {
+    const datei = await zeichnungsDateiFinden();
+    if (nr !== verlaufAnfrage) return;
+    if (!datei) { zeile('Die gespeicherte Zeichnung wurde in diesem Ordner nicht gefunden.'); return; }
+    const liste = await sp.versionen(datei.id, lwVon(ordner));
+    if (nr !== verlaufAnfrage) return;
+    if (liste.length < 2) { zeile('Es gibt nur die aktuelle Fassung.'); return; }
+    ul.replaceChildren(...liste.map((v, i) => {
+      const li = document.createElement('li');
+      const wann = new Date(v.zeit).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      li.append(`${wann}${i === 0 ? '  (aktuell)' : ''}`);
+      const k = document.createElement('small'); k.textContent = [v.von, v.groesse ? Math.max(1, Math.round(v.groesse / 1024)) + ' kB' : ''].filter(Boolean).join(' · '); li.append(k);
+      li.onclick = () => verlaufLaden(datei, v, i === 0, wann);
+      return li;
+    }));
+  } catch (e) {
+    if (nr === verlaufAnfrage) zeile('Verlauf nicht lesbar: ' + fehlerArt(e).text + '.');
+  }
+}
+async function verlaufLaden(datei, v, aktuell, wann) {
+  try {
+    status('Öffne ...');
+    const lw = lwVon(ordner);
+    const text = aktuell ? await sp.dateiText(datei.id, lw) : await sp.versionText(datei.id, v.id, lw);
+    let inhalt;
+    try { inhalt = JSON.parse(text); } catch { toast('Diese Fassung ist nicht lesbar.'); return; }
+    const daten = inhalt?.art === 'aufmass-zeichnung' ? inhalt.daten : inhalt;
+    if (!daten || !Array.isArray(daten.elemente)) { toast('Diese Fassung ist nicht lesbar.'); return; }
+    if (ungespeichert && !editor.istLeer() && !await frage('Die Zeichnung auf dem Blatt hat nicht gespeicherte Änderungen. Sie werden durch die gewählte Fassung ersetzt.', 'Fassung zeigen')) return;
+    editor.laden(daten);
+    $('skizzenName').value = inhalt?.name || $('skizzenName').value;
+    editor.einpassen?.();
+    knoepfeAktualisieren();
+    ungespeichert = false; // nur ansehen: beim Verlassen wird nichts überschrieben
+    await entwurfSofort();
+    $('dlgVerlauf').close();
+    if (aktuell) toast(`Aktuelle Fassung vom ${wann} geladen.`);
+    else toast(`Fassung vom ${wann}. Sie ist noch nicht die aktuelle.`, { text: 'Wiederherstellen', aktion: async () => {
+      const dateien = await dateienErzeugen(true);
+      status('Speichere ...');
+      const r = await dateienHochladen(dateien);
+      toast(r.wartet ? `Wiederherstellen wartet (${r.grund}).` : `Fassung vom ${wann} ist wieder die aktuelle. Die bisherige steht im Verlauf.`);
+    } });
+  } catch (e) {
+    toast('Öffnen fehlgeschlagen: ' + fehlerArt(e).text + '.');
+  } finally { warteschlangeAnzeigen(); }
+}
+$('btnVerlauf').onclick = verlaufDialog;
+$('verlaufZu').onclick = () => $('dlgVerlauf').close();
 
 // Ordner, der nur als Pfad bekannt ist (Übergabe vom Dashboard): beim ersten Speichern suchen oder anlegen
 async function ordnerIdSichern(o) {
@@ -1694,6 +1887,7 @@ async function ordnerIdSichern(o) {
 // Aufruf: ?ordner=<Pfad ab Bibliothek>&baustelle=<Name>&projektNr=<Nr.>&zeichnung=<Name ohne Endung>
 // Mit zeichnung öffnet die App nach der Anmeldung genau diese gespeicherte Zeichnung zum Weiterbearbeiten.
 const WUNSCH = 'aufmass-zeichnung-oeffnen'; // übersteht die Umleitung zur Anmeldung
+const VORLAGE = 'aufmass-vorlage'; // v67: Bild oder PDF zum Einzeichnen, wird nach der Anmeldung geholt
 // Setzt Zielordner und Blattkopf. Der Ordner entsteht erst beim Speichern.
 async function uebergabeAnnehmen() {
   const q = new URLSearchParams(location.search);
@@ -1704,7 +1898,11 @@ async function uebergabeAnnehmen() {
   // Angaben aus der Adresse nehmen, damit ein Neuladen nicht noch einmal fragt
   const zeichnung = (q.get('zeichnung') || '').trim().slice(0, 200);
   const bib = q.get('bibliothek') || '';
-  for (const k of ['ordner', 'baustelle', 'projektNr', 'zeichnung', 'bibliothek']) q.delete(k);
+  sessionStorage.setItem(HERKUNFT, CONFIG.bibliotheken?.[bib] ? bib : ''); // v67: Zurück führt in dieses Dashboard
+  // v67: Bild oder PDF aus dem Dashboard zum Einzeichnen (Datei-ID und Name)
+  const vId = (q.get('vorlage') || '').trim();
+  const vorlage = /^[A-Za-z0-9!_.-]{1,200}$/.test(vId) ? { id: vId, name: bereinigen(q.get('vorlageName')).slice(0, 200) } : null;
+  for (const k of ['ordner', 'baustelle', 'projektNr', 'zeichnung', 'bibliothek', 'vorlage', 'vorlageName']) q.delete(k);
   history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
   if (!pfad.length || pfad.length > 12 || pfad.some(t => t === '.' || t === '..' || /[\\:*?"<>|]/.test(t))) { toast('Die Übergabe vom Dashboard enthält keinen gültigen Ordner.'); return; }
   if (bib && !CONFIG.bibliotheken?.[bib]) { toast('Die Übergabe nennt eine unbekannte Bibliothek.'); return; }
@@ -1716,13 +1914,15 @@ async function uebergabeAnnehmen() {
     sessionStorage.setItem(WUNSCH, JSON.stringify({ pfad: ziel, name: zeichnung, bib }));
     return;
   }
-  if (!editor.istLeer() && !gleicherOrdner && !(await frage(`${bib ? 'Neue Skizze' : 'Neues Aufmaß'} für "${baustelle}" beginnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.`, 'Neu beginnen'))) return;
-  if (!gleicherOrdner) {
+  if (!editor.istLeer() && (!gleicherOrdner || vorlage) && !(await frage(vorlage ? `"${vorlage.name}" zum Einzeichnen öffnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.` : `${bib ? 'Neue Skizze' : 'Neues Aufmaß'} für "${baustelle}" beginnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.`, vorlage ? 'Öffnen' : 'Neu beginnen'))) return;
+  if (!gleicherOrdner || vorlage) {
     editor.leeren();
     geoeffnetSetzen(null);
-    $('skizzenName').value = '';
-    ordnerAnzeigen(neuerOrdner());
+    $('skizzenName').value = vorlage ? `Einzeichnung ${vorlage.name.replace(/\.[A-Za-z0-9]{2,5}$/, '')}`.slice(0, 120) : '';
+    if (!gleicherOrdner) ordnerAnzeigen(neuerOrdner());
+    ungespeichert = false; autoGesperrt = false;
   }
+  if (vorlage) sessionStorage.setItem(VORLAGE, JSON.stringify(vorlage));
   const k = { ...editor.kopf, ...(bib ? { kunde: '', baustelle, projektNr: '' } : kopfAusOrdnername(baustelle)) };
   if (projektNr) k.projektNr = projektNr;
   editor.kopfSetzen(k);
@@ -1899,6 +2099,7 @@ async function zeichnungUebernehmen(text, dateiName) {
   $('skizzenName').value = inhalt?.name || '';
   editor.einpassen?.();
   knoepfeAktualisieren();
+  ungespeichert = false; autoGesperrt = false;
   await entwurfSofort();
   toast(`Geöffnet: ${dateiName}`);
   return true;
@@ -2073,14 +2274,15 @@ $('btnKonto').onclick = async () => {
 
 async function entwurfSofort() {
   clearTimeout(entwurfTimer);
-  await speicher.schreiben('entwurf', { daten: editor.daten(), name: $('skizzenName').value, zeit: Date.now() });
+  await speicher.schreiben('entwurf', { daten: editor.daten(), name: $('skizzenName').value, zeit: Date.now(), offen: ungespeichert });
 }
 
 // ---------- Start ----------
 (async function start() {
+  let startOffen = false; // v67: der Entwurf vom letzten Mal hatte nicht gespeicherte Änderungen
   try {
     const e = await speicher.lesen('entwurf');
-    if (e?.daten) { editor.laden(e.daten); $('skizzenName').value = e.name || ''; }
+    if (e?.daten) { editor.laden(e.daten); $('skizzenName').value = e.name || ''; startOffen = e.offen === true; }
     const o = await speicher.lesen('ordner');
     if (o) ordnerAnzeigen(o);
     formWaehlen(await speicher.lesen('formTyp'));
@@ -2094,7 +2296,10 @@ async function entwurfSofort() {
     toast('Anmeldung fehlgeschlagen: ' + e.message);
   }
   if (sessionStorage.getItem(WUNSCH) && sp.istEingerichtet() && !sp.angemeldet()) toast('Bitte oben rechts anmelden, dann öffnet sich die Zeichnung.');
+  ungespeichert = startOffen && !editor.istLeer(); // Aufbau beim Start (Blattkopf, Übergabe) zählt nicht als Änderung
   wunschOeffnen();
+  vorlageHolen();
+  zurueckTasteFangen();
   kontoAnzeigen();
   kopfAutomatisch();
   profile.abgleichen().catch(() => {});
@@ -2116,4 +2321,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };
+window.aufmassApp = { editor, v67: { autoSpeichern, bildAusBlob, pdfSeitenBilder, zustand: () => ({ ungespeichert, geoeffnet, autoGesperrt }) }, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };

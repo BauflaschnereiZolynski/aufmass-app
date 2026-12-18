@@ -26,6 +26,12 @@ export const CONFIG = {
   // Eigene Standardprofile (für alle Geräte)
   profilDatei: '10_Vorlagen/Aufmass_App/Eigene_Profile.json',
 
+  // v67: Zurück-Knopf oben links: Adresse des Dashboards je Bibliothek ('' = Baustellen), relativ zur Zeichen-App
+  dashboards: { '': 'dashboard/', gutachter: 'gutachter/' },
+  // v67: PDF-Leser für "Einzeichnen" (liegt beim Dashboard, wird nur bei Bedarf geladen)
+  pdfLeser: 'dashboard/lib/pdf.min.mjs',
+  pdfArbeiter: 'dashboard/lib/pdf.worker.min.mjs',
+
   // Weitere Bibliotheken, in die die App auf Übergabe eines Dashboards speichert (?bibliothek=<Schlüssel>).
   // Blattkopf, Feldnamen und Dateiname richten sich dann nach diesem Eintrag.
   bibliotheken: {

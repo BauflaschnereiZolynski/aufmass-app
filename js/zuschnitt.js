@@ -283,6 +283,12 @@ export function umrissSumme(el, elemente) {
   return { werte, anzahl, gesamt, summe: Math.round(summe * 1000) / 1000 };
 }
 
+/** v67: Seitenmaß eines Umrisses als Text. Mit Gesamtlänge (Grundriss) in Metern, sonst (Blechzuschnitt, Skizze) in Zentimetern. */
+export function seiteText(el, wert, einheit = false) {
+  if (el?.summe) return meterText(wert) + (einheit ? ' m' : '');
+  return zahlText(Math.round(wert * 1000) / 10) + (einheit ? ' cm' : '');
+}
+
 export function meterText(z) {
   return (Math.round(z * 100) / 100).toFixed(2).replace('.', ',');
 }

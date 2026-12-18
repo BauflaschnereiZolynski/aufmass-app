@@ -4,7 +4,7 @@
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, zugPutzen, knickAendern, biegungen, biegewinkelText } from './winkel.js';
-import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, abschnitteVon, abschnitteText, laengeText } from './zuschnitt.js';
+import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, seiteText, abschnitteVon, abschnitteText, laengeText } from './zuschnitt.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
@@ -141,21 +141,36 @@ function stiftKnopf(e) {
 }
 
 // Ecken eines Kantteils mit Biegewinkel (ohne Rundungen und Umschlag-Verbinder)
-function bauteilBiegungen(el) {
+// alle (v67): auch rechte Winkel (90) und Umschläge (180, Scheibe am Verbinder; umschlag: true, i = Anfang des Verbinders)
+function bauteilBiegungen(el, alle = false) {
   const f = bauteilForm(el);
   if (!f.punkte || f.punkte.length < 3) return [];
   const ohne = [];
   for (const r of f.rund || []) ohne.push(r - 1, r, r + 1);
   for (const j of f.ohneMass || []) ohne.push(j, j + 1);
-  return biegungen(f.punkte, ohne);
+  const liste = biegungen(f.punkte, ohne, alle);
+  if (alle && !(f.rund || []).length) {
+    const P = f.punkte;
+    for (const j of f.ohneMass || []) {
+      if (j < 1 || j + 2 > P.length - 1) continue;
+      const a = P[j - 1], b = P[j], c = P[j + 1], d = P[j + 2];
+      const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(d[0] - c[0], d[1] - c[1]);
+      if (l1 < 1e-6 || l2 < 1e-6) continue;
+      const r1 = [(b[0] - a[0]) / l1, (b[1] - a[1]) / l1], r2 = [(d[0] - c[0]) / l2, (d[1] - c[1]) / l2];
+      if (r1[0] * r2[0] + r1[1] * r2[1] > -0.96) continue; // kein Umschlag (läuft nicht gegenläufig zurück)
+      liste.push({ p: [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2], grad: 180, u: r1, v: r1, i: j, umschlag: true, weg: r1 });
+    }
+  }
+  return liste;
 }
+const istStandardWinkel = (b) => b.umschlag || Math.abs(b.grad - 90) < 1;
 
 // Biegewinkel als Zahl mit ° in grauer Scheibe innen an der Ecke (Darstellung wie an der Variobend).
 // winkelPlaetze legt nur die Lage fest (T: Umrechnung Blatt -> Ziel, r: Radius im Ziel, belegt: schon gesetzte Scheiben,
 // zahlen: Rahmen der Maßzahlen). Seit v48 haben die Zahlen Vorrang: Die Scheibe sitzt innen in der Ecke; liegt dort
 // eine Zahl, eine andere Scheibe oder ein Schenkel, rückt sie auf die Außenseite der Ecke, sonst weiter weg.
 // Von Hand verschoben: el.wOff[ecke] = Lage der Scheibenmitte relativ zur Ecke.
-function winkelPlaetze(el, T, r, belegt = [], zahlen = []) {
+function winkelPlaetze(el, T, r, belegt = [], zahlen = [], art = 'schief') {
   const liste = [];
   const f = bauteilForm(el), linien = (f.punkte || []).map(T);
   const aufRahmen = (x, y, q, m) => { const dx = Math.max(q.minX - x, 0, x - q.maxX), dy = Math.max(q.minY - y, 0, y - q.maxY); return Math.hypot(dx, dy) < m; };
@@ -182,13 +197,16 @@ function winkelPlaetze(el, T, r, belegt = [], zahlen = []) {
     }
     return true;
   };
-  for (const b of bauteilBiegungen(el)) {
+  // art: 'schief' = nur Winkel, die nicht 90 oder 180 sind (wie bis v66); 'standard' = nur 90 und 180 (v67, kleiner und heller)
+  for (const b of bauteilBiegungen(el, art === 'standard')) {
+    if ((art === 'standard') !== istStandardWinkel(b)) continue;
     let wx = b.u[0] + b.v[0], wy = b.u[1] + b.v[1];
+    if (b.umschlag) { const t0 = T([0, 0]), t1 = T(b.weg); wx = t1[0] - t0[0]; wy = t1[1] - t0[1]; }
     const wl = Math.hypot(wx, wy);
     if (wl < 1e-6) continue;
     wx /= wl; wy /= wl;
-    const halb = Math.acos(Math.max(-1, Math.min(1, b.u[0] * b.v[0] + b.u[1] * b.v[1]))) / 2;
-    const d = (r * 1.15) / Math.max(Math.sin(halb), 0.2);
+    const halb = b.umschlag ? Math.PI / 2 : Math.acos(Math.max(-1, Math.min(1, b.u[0] * b.v[0] + b.u[1] * b.v[1]))) / 2;
+    const d = b.umschlag ? r * 1.35 : (r * 1.15) / Math.max(Math.sin(halb), 0.2);
     const [px, py] = T(b.p);
     const hand = el.wOff?.[b.i];
     let cx, cy, strich;
@@ -198,11 +216,12 @@ function winkelPlaetze(el, T, r, belegt = [], zahlen = []) {
       strich = Math.hypot(cx - px, cy - py) > r * 1.6;
     } else {
       // innen in der Ecke, außen an der Ecke, dann jeweils weiter weg (ab dem dritten Platz mit Hilfsstrich)
-      const wahl = [[d, false], [-(r * 1.3), false], [d + 1.2 * r, true], [-(r * 2.5), true], [d + 2.4 * r, true], [-(r * 3.7), true], [d + 3.6 * r, true], [-(r * 4.9), true]];
+      const wahl = b.umschlag ? [[d, false], [d + 1.2 * r, true], [d + 2.4 * r, true], [d + 3.6 * r, true]]
+        : [[d, false], [-(r * 1.3), false], [d + 1.2 * r, true], [-(r * 2.5), true], [d + 2.4 * r, true], [-(r * 3.7), true], [d + 3.6 * r, true], [-(r * 4.9), true]];
       const w = wahl.find(([x, st]) => frei(px + wx * x, py + wy * x, px, py, st)) || wahl[0];
       cx = px + wx * w[0]; cy = py + wy * w[0]; strich = w[1];
     }
-    liste.push({ minX: cx - r, maxX: cx + r, minY: cy - r, maxY: cy + r, el, ecke: b.i, grad: b.grad, px, py, r, strich });
+    liste.push({ minX: cx - r, maxX: cx + r, minY: cy - r, maxY: cy + r, el, ecke: b.i, grad: b.grad, px, py, r, strich, ...(art === 'standard' ? { standard: true } : {}), ...(b.umschlag ? { umschlag: true } : {}) });
   }
   return liste;
 }
@@ -215,9 +234,9 @@ function winkelScheibenZeichnen(ctx, liste) {
       ctx.strokeStyle = '#aab0b9'; ctx.lineWidth = Math.max(1, r * 0.08);
       ctx.beginPath(); ctx.moveTo(l.px, l.py); ctx.lineTo(cx, cy); ctx.stroke();
     }
-    ctx.fillStyle = '#d9dde3';
+    ctx.fillStyle = l.standard ? '#eef0f3' : '#d9dde3';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#222222'; ctx.font = `bold ${Math.round(r * 0.78)}px sans-serif`;
+    ctx.fillStyle = l.standard ? '#6b7280' : '#222222'; ctx.font = `bold ${Math.round(r * 0.78)}px sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(biegewinkelText(l.grad), cx, cy + r * 0.04);
     ctx.restore();
@@ -226,6 +245,7 @@ function winkelScheibenZeichnen(ctx, liste) {
 
 // Radius der Winkelscheibe auf dem Blatt (v48: zwei Drittel der früheren 54)
 const WINKEL_R = 36;
+const WINKEL_R_KLEIN = 27; // v67: Scheiben für 90 und 180
 
 // Roter Stempel KONISCH (Tropfbleche: konisch kanten, damit die Stöße überlappen). Gibt die Breite zurück.
 function stempelKonisch(ctx, x, y, gr) {
@@ -642,7 +662,7 @@ export class Editor {
       if (this.werkzeug === 'korrektur') {
         const endp = this.elemente.flatMap(endpunkteVon);
         const form = formErkennen(a.punkte.map(q => [q[0], q[1]]), endp, this.view.s, !!this.raster);
-        this._hinzu({ ...form, farbe: this.farbe, breite: st });
+        if (!this._ansetzen(form)) this._hinzu({ ...form, farbe: this.farbe, breite: st });
       } else {
         const pts = a.punkte.length === 1 ? [a.punkte[0], [a.punkte[0][0] + 0.1, a.punkte[0][1], a.punkte[0][2]]] : a.punkte;
         const strich = { typ: 'strich', punkte: pts.map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10, Math.round(q[2] * 100) / 100]), farbe: this.farbe, breite: st, druck: !!a.stift };
@@ -719,7 +739,7 @@ export class Editor {
   seiteNahe(p, maxAbstand) {
     let best = null;
     for (const el of this.elemente) {
-      if (!el.summe || !istUmriss(el)) continue;
+      if (!istUmriss(el)) continue; // v67: auch ohne Gesamtlänge (Blechzuschnitt): Seiten lassen sich bemaßen
       for (const i of schenkelListe(el)) {
         const d = this._schenkelAbstand(el, i, p);
         if (d >= maxAbstand) continue;
@@ -1119,6 +1139,25 @@ export class Editor {
     this.bilder[id] = url;
     const f = Math.min(1600 / breite, 1000 / hoehe);
     this.einfuegen([{ typ: 'bild', bild: id, cx: 0, cy: 0, w: breite * f, h: hoehe * f, winkel: 0 }]);
+  }
+  /**
+   * v67: Bilder (Foto, Seiten eines PDFs) als Hintergrund auf die Blätter legen, eines je Blatt, unter allem anderen.
+   * @param {Array<{url:string, w:number, h:number}>} bilder
+   */
+  hintergrundSetzen(bilder) {
+    if (!bilder.length) return;
+    this._sichern();
+    const maxW = BLATT_BREITE - 120, maxH = BLATT_HOEHE - KOPF_HOEHE - 120;
+    const neu = bilder.map((b, k) => {
+      const id = 'b' + Date.now().toString(36) + k + Math.random().toString(36).slice(2, 6);
+      this.bilder[id] = b.url;
+      const f = Math.min(maxW / b.w, maxH / b.h);
+      return { typ: 'bild', bild: id, cx: BLATT_BREITE / 2, cy: k * SEITE + KOPF_HOEHE + (BLATT_HOEHE - KOPF_HOEHE) / 2, w: b.w * f, h: b.h * f, winkel: 0 };
+    });
+    this.elemente.unshift(...neu);
+    this._geaendert();
+    this.einpassen();
+    this.zeichnen();
   }
   /** Wartet, bis alle eingefügten Bilder geladen sind (vor dem Export) */
   async bilderBereit() {
@@ -1680,7 +1719,7 @@ export class Editor {
     };
     // Umrisse mit eingeschalteter Gesamtlänge: Seitenmaße in Metern und die Summe daneben
     for (const el of this.elemente) {
-      if (!el.summe || !istUmriss(el)) continue;
+      if (!istUmriss(el) || !(el.summe || (el.seiten && Object.keys(el.seiten).length))) continue;
       const u = umrissSumme(el, this.elemente);
       const gr = 50, aus = new Set(el.seitenAus || []);
       ctx.save();
@@ -1688,8 +1727,9 @@ export class Editor {
       for (const [i, wert] of Object.entries(u.werte)) {
         if (el.seitenHand?.[i]) continue; // die geschriebene Zahl steht noch da
         ctx.fillStyle = aus.has(+i) ? '#8a8f98' : el.farbe;
-        zahlAmSchenkel(el, i, aus.has(+i) ? `(${meterText(wert)})` : meterText(wert), gr, true);
+        zahlAmSchenkel(el, i, aus.has(+i) && el.summe ? `(${seiteText(el, wert)})` : seiteText(el, wert), gr, true);
       }
+      if (!el.summe) { ctx.restore(); continue; } // v67: Zuschnitt ohne Gesamtlänge: nur die Seitenmaße (cm), keine Summe
       const r = rahmenVon(el, this);
       ctx.font = `bold ${gr + 6}px sans-serif`;
       ctx.textBaseline = 'top'; ctx.textAlign = 'left';
@@ -1719,6 +1759,15 @@ export class Editor {
       this._wLabels.push(...scheiben);
       winkelScheibenZeichnen(ctx, scheiben);
     }
+    // v67 (Stefan, 18.12.2026): Winkel grundsätzlich angeben, auch 90 (rechter Winkel) und 180 (Umschlag): kleiner und heller,
+    // antippbar wie die anderen. Bei allen geraden Kantteilen, bei frei gezeichneten erst mit Maßen.
+    const bemasst = new Set(mitMass);
+    for (const el of this.elemente) {
+      if (!istBauteil(el) || (el.typ === 'strich' && !bemasst.has(el))) continue;
+      const scheiben = winkelPlaetze(el, (q) => q, WINKEL_R_KLEIN, this._wLabels, this._mLabels, 'standard');
+      this._wLabels.push(...scheiben);
+      winkelScheibenZeichnen(ctx, scheiben);
+    }
     // Positionsnummern wie in der Kantliste, sobald es mehr als ein bemaßtes Teil gibt
     const liste = kantliste(this.elemente);
     const pos = new Map(liste.length > 1 ? liste.map(k => [k.el, k.pos]) : []);
@@ -1732,6 +1781,31 @@ export class Editor {
       const anzahl = Object.keys(z.werte).length;
       if (!anzahl) continue;
       const istSeite = blechVon.has(el), hatSeite = paare.has(el), kz = zeileVon.get(el);
+      const fehltRot = () => {
+        if (!(z.fehlend && this._amBildschirm)) return;
+        ctx.save();
+        ctx.strokeStyle = '#c62828'; ctx.lineWidth = Math.max(5, 3 / this.view.s); ctx.setLineDash([18, 14]); ctx.lineCap = 'butt';
+        for (const i of schenkelListe(el)) {
+          if (z.werte[i] != null) continue;
+          const st = schenkelStrecke(el, i);
+          if (!st?.a || !st?.b) continue;
+          ctx.beginPath(); ctx.moveTo(st.a[0], st.a[1]); ctx.lineTo(st.b[0], st.b[1]); ctx.stroke();
+        }
+        ctx.restore();
+      };
+      // v67 (Stefan, 18.12.2026): Profil und zweite Ansicht teilen sich ein Infofenster (am Profil). Die Ansicht trägt nur ein kleines graues Wort.
+      if (istSeite) {
+        fehltRot();
+        const r0 = rahmenVon(el, this), g0 = 36;
+        ctx.save();
+        ctx.font = `${g0}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        const wort = pos.has(el) ? `Ansicht Pos. ${pos.get(el)}` : 'Ansicht', w0 = ctx.measureText(wort).width;
+        const [ax, ay] = Array.isArray(el.zOff) ? [r0.minX + el.zOff[0], r0.minY + el.zOff[1]] : this._zPlatz(el, r0, w0 + 12, g0 + 12, true).map(v => v + 6);
+        ctx.fillStyle = '#6b7280'; ctx.fillText(wort, ax, ay);
+        ctx.restore();
+        this._zLabels.push({ minX: ax - 8, maxX: ax + w0 + 8, minY: ay - 8, maxY: ay + g0 + 8, el, zx: ax, zy: ay, ansicht: true, kasten: { minX: ax - 8, minY: ay - 8, maxX: ax + w0 + 8, maxY: ay + g0 + 8 } });
+        continue;
+      }
       // v51: Kästchen unter dem Teil. Oben "Pos. n  Z = …", darunter jede Länge in einer eigenen Zeile.
       const gr = 46, klein = 40, zh = klein + 14, pad = 14;
       ctx.save();
@@ -1795,7 +1869,7 @@ export class Editor {
     }
     // v51: Grundrisse (Skizzen aus mehreren Seiten) sind als solche gekennzeichnet, damit sie nicht wie ein Profil wirken
     for (const el of this.elemente) {
-      if (!istUmriss(el) || (bauteilForm(el).punkte || []).length < 4) continue;
+      if (!istUmriss(el) || !el.summe || (bauteilForm(el).punkte || []).length < 4) continue; // v67: nur mit Gesamtlänge, ein Blechzuschnitt ist kein Grundriss
       const r = rahmenVon(el, this), gr = 36;
       ctx.save();
       ctx.font = `${gr}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
@@ -2122,9 +2196,10 @@ export class Editor {
       delete el.rund;
     }
     const t = this.schenkelTabelle(el);
-    const s = t?.schenkel.find(x => x.ab === ecke && !x.umschlag && x.winkel != null);
+    const s = t?.schenkel.find(x => x.ab === ecke && !x.umschlag && x.winkel != null)
+      || t?.schenkel.find(x => x.umschlag && x.ab === ecke + 1 && (el.ohneMass || []).includes(ecke)); // v67: Scheibe 180 am Umschlag
     if (!s) { this._geaendert(); return false; }
-    const ende = knickAendern(t.schenkel, t.schenkel.indexOf(s), () => { if (grad >= 180) { s.umschlag = true; s.winkel = 0; } else s.winkel = 180 - grad; });
+    const ende = knickAendern(t.schenkel, t.schenkel.indexOf(s), () => { if (grad >= 180) { s.umschlag = true; s.winkel = 0; } else { s.umschlag = false; delete s.spalt; s.winkel = 180 - grad; } });
     return this.schenkelTabelleSetzen(el, t.schenkel, true, ende);
   }
   /** Nächste Winkelscheibe zu p (für den geschriebenen Winkel) */
@@ -2153,6 +2228,39 @@ export class Editor {
     this.elemente.push(...elemente);
     this.auswahl = [...elemente];
     this._geaendert();
+  }
+
+  /**
+   * v67 (Stefan, 18.12.2026): Korrekturstift setzt am Ende eines vorhandenen geraden Profils an: Der neue Strich wird
+   * sofort ein Teil dieses Profils (ein Zurück-Schritt). Nicht im Grundriss-Modus und nicht an Grundrissen.
+   * @returns {boolean} true, wenn der Strich an ein Profil angehängt wurde
+   */
+  _ansetzen(form) {
+    const gerade = (x) => (x.typ === 'linienzug' || x.typ === 'linie') && !x.bogen && !x.rund?.length && x.punkte?.length >= 2;
+    if (this.grundriss || !gerade(form)) return false;
+    const tol = Math.min(60, Math.max(20, 16 / this.view.s));
+    const enden = (x) => [x.punkte[0], x.punkte[x.punkte.length - 1]];
+    const nah = (x, y) => enden(x).some(p => enden(y).some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) <= tol));
+    const als = (x) => ({ punkte: x.punkte, ohneMass: x.ohneMass, masse: x.masse, masseHand: x.masseHand });
+    let haupt = null, stand = { punkte: form.punkte.map(q => [q[0], q[1]]), ohneMass: form.ohneMass || [] };
+    const raus = new Set();
+    for (const el of [...this.elemente].reverse()) {
+      if (!gerade(el) || el.summe || el.kantteil === false || !istBauteil(el) || !nah(el, stand)) continue;
+      const z = zuegeVerbinden([als(el), als(stand)], tol);
+      if (z.length !== 1) continue;
+      if (!haupt) this._sichern();
+      const ziel = haupt || el;
+      Object.assign(ziel, { typ: 'linienzug', punkte: z[0].punkte, ohneMass: z[0].ohneMass, masse: z[0].masse, masseHand: z[0].masseHand });
+      delete ziel.mOff; delete ziel.wOff; delete ziel.detail;
+      if (haupt) raus.add(el); else haupt = el;
+      stand = haupt;
+    }
+    if (!haupt) return false;
+    if (raus.size) { this.elemente = this.elemente.filter(x => !raus.has(x)); this.auswahl = this.auswahl.filter(x => !raus.has(x)); }
+    this._lWahl = null;
+    this._rahmenCache = new WeakMap();
+    this._geaendert();
+    return true;
   }
 
   _hinzu(el) {
@@ -2564,14 +2672,14 @@ export class Editor {
     }
     // geschriebene Seitenmaße eines Umrisses (Meter): Kontrollwert bleibt stehen
     for (const el of this.elemente) {
-      if (!el.summe || !istUmriss(el)) continue;
+      if (!istUmriss(el)) continue;
       for (const [i, quelle] of Object.entries(el.seitenHand || {})) {
         if (!Array.isArray(quelle) || el.seiten?.[i] == null) continue;
         const st = quelle.map(id => striche.get(id)).filter(Boolean);
         if (st.length !== quelle.length) continue;
         let maxX = -Infinity, minY = Infinity;
         for (const s of st) for (const q of s.punkte) { maxX = Math.max(maxX, q[0]); minY = Math.min(minY, q[1]); }
-        const t = meterText(el.seiten[i]) + ' m';
+        const t = seiteText(el, el.seiten[i], true);
         const w = ctx.measureText(t).width, pad = 4 / this.view.s;
         const x = maxX + 6 / this.view.s, y = minY;
         ctx.fillStyle = 'rgba(255,255,255,0.85)';
