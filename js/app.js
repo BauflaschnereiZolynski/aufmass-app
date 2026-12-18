@@ -5,7 +5,7 @@ import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFak
 import { zahlAus, schenkelStrecke, meterAus, meterText, abschnitteText } from './zuschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
-import { zugZuSchenkeln, schenkelZuZug, zuegeVerbinden } from './winkel.js';
+import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden } from './winkel.js';
 import { pdfAusCanvas } from './pdf.js';
 import { pdfVektor } from './pdfvektor.js';
 import { CONFIG } from './config.js';
@@ -413,7 +413,11 @@ async function handAuswerten(gruppe) {
   const { erg, g, mitte } = gelesen;
   const hoehe = Math.max(g.maxX - g.minX, g.maxY - g.minY);
   const ziel = wahl || editor.schenkelNahe(mitte, Math.max(350, hoehe * 3));
-  if (!ziel) return;
+  if (!ziel) {
+    // v54: Zahl ohne Teil in der Nähe: bei eingeschalteter Druckschrift steht sie nach kurzer Zeit gedruckt da
+    if (druckschrift) spaeterErsetzen(() => editor.zahlAlsText(klein, erg.text || String(erg.wert).replace('.', ',')));
+    return;
+  }
   // Striche kennzeichnen: Radieren der Zahl entfernt auch das Maß
   const sids = klein.map(s => (s.sid = s.sid || 'h' + Math.random().toString(36).slice(2, 9)));
   editor.schenkelMassSetzen(ziel.el, ziel.i, erg.wert, sids, true); // sofort übernehmen, ohne eigenen Zurück-Schritt
@@ -631,8 +635,11 @@ function detailsAufbauen() {
   const liste = $('detailListe');
   liste.replaceChildren();
   const eigene = profile.sichtbare().map(p => ({ ...p, eigen: true }));
+  // v54: Eine geänderte Standardvorlage (standard = Kennung des festen Details) steht an dessen Stelle
+  const ersatz = new Map(eigene.filter(p => p.standard && DETAILS.some(d => d.id === p.standard)).map(p => [p.standard, p]));
+  const alleVorlagen = [...DETAILS.map(d => ersatz.get(d.id) || d), ...eigene.filter(p => ersatz.get(p.standard) !== p)];
   for (const typ of alleGruppen()) {
-    const eintraege = [...DETAILS, ...eigene].filter(d => d.typ === typ);
+    const eintraege = alleVorlagen.filter(d => d.typ === typ);
     if (!eintraege.length) continue;
     const h = document.createElement('h3'); h.textContent = typ;
     const raster = document.createElement('div'); raster.className = 'raster';
@@ -643,8 +650,9 @@ function detailsAufbauen() {
       const s = document.createElement('small'); s.textContent = d.name; b.append(s);
       b.onclick = () => { if (b.dataset.lang) { delete b.dataset.lang; return; } detailEinfuegen(d); $('dlgDetails').close(); };
       if (d.eigen) b.classList.add('eigen');
+      if (d.standard) b.classList.add('standardGeaendert');
       {
-        // langes Drücken: eigene Vorlage pflegen, festes Standarddetail als eigene Vorlage kopieren
+        // langes Drücken: Vorlage pflegen (eigene und feste Standardvorlagen)
         let t = null;
         b.addEventListener('pointerdown', () => { t = setTimeout(() => { b.dataset.lang = '1'; $('dlgDetails').close(); profilDialog(d); }, 600); });
         for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => clearTimeout(t));
@@ -662,6 +670,7 @@ function detailEinfuegen(d) {
   editor.einfuegen(teile.map(t => ({
     typ: t.punkte.length > 2 ? 'linienzug' : 'linie', punkte: t.punkte.map(p => [p[0] * f, p[1] * f]), farbe: editor.farbe, breite: STAERKEN[editor.staerke],
     detail: d.id, name: teile.length > 1 ? '' : d.name, ohneMass: [...t.ohneMass], ...(t.rund.length ? { rund: [...t.rund] } : {}),
+    ...(Object.keys(t.masse || {}).length ? { masse: { ...t.masse } } : {}), // v54: Standardmaße der Vorlage, am Blatt änderbar
   })));
   document.querySelector('.wz[data-wz="auswahl"]').click();
   editor.zeichnen();
@@ -694,6 +703,7 @@ function kantlisteZeigen() {
     const z = t.insertRow();
     z.insertCell().textContent = k.pos;
     const bild = z.insertCell(); bild.className = 'skizze'; bild.append(editor.skizzeBild(k.el));
+    if (k.ansicht) bild.append(editor.skizzeBild(k.ansicht.el)); // v54: Seitenansicht daneben
     const nameZelle = z.insertCell();
     nameZelle.append(feld(k.name, 'Kantteil', false, (v) => editor.bauteilAngabeSetzen(k.el, { name: v.slice(0, 60) })));
     if (k.el.konisch) { const st = document.createElement('div'); st.className = 'stempelKonisch'; st.textContent = 'KONISCH'; nameZelle.append(st); }
@@ -702,6 +712,22 @@ function kantlisteZeigen() {
     const wl = editor.biegewinkelListe(k.el);
     if (wl.length) { const d = document.createElement('div'); d.className = 'winkelZeile'; d.textContent = 'Winkel ' + wl.join(' / '); sz.append(d); }
     const zz = z.insertCell(); zz.className = 'z'; zz.textContent = k.z == null ? `? (${k.fehlend} fehlt)` : String(k.z).replace('.', ',');
+    if (k.ansicht) {
+      // v54: Blech mit zweiter Ansicht: Zuschnitt Breite x Länge, die Länge kommt aus der Seitenansicht
+      const ad = document.createElement('div'); ad.className = 'winkelZeile';
+      ad.textContent = 'Ansicht ' + k.ansicht.schenkel.map(w => (w == null ? '?' : String(w).replace('.', ','))).join(' / ');
+      sz.append(ad);
+      zz.textContent += ` × ${k.ansicht.laengeCm == null ? '?' : String(k.ansicht.laengeCm).replace('.', ',')}`;
+      z.insertCell().append(feld(String(k.stueck), '1', true, (v) => {
+        if (!v) return editor.bauteilAngabeSetzen(k.el, { stueck: null });
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 1 || n > 9999) return false;
+        editor.bauteilAngabeSetzen(k.el, { stueck: n });
+      }));
+      const lz = z.insertCell(); lz.textContent = k.laenge == null ? '?' : meterText(k.laenge); lz.title = 'Länge aus der Seitenansicht';
+      const f = z.insertCell(); f.className = 'z'; f.textContent = k.flaeche == null ? '' : k.flaeche.toFixed(2).replace('.', ',');
+      continue;
+    }
     if (k.abschnitte) {
       // mehrere Abschnitte: Stück gesamt, Knopf mit den Abschnitten öffnet die Liste
       z.insertCell().textContent = String(k.stueck);
@@ -744,15 +770,16 @@ const vorlagenTeile = () => editor.auswahl.filter(el => (el.typ === 'linienzug' 
 const vorlagenAnzahl = () => { const a = vorlagenTeile(), g = a.filter(el => !el.rund?.length); return a.length - g.length + zuegeVerbinden(g.map(el => ({ punkte: el.punkte, ohneMass: el.ohneMass }))).length; };
 function profilDialog(vorhanden = null) {
   profilZiel = vorhanden;
-  const kopie = vorhanden && !vorhanden.eigen;
+  const fest = vorhanden && !vorhanden.eigen; // festes Standarddetail, noch nie geändert
   const sel = $('profilGruppe');
   sel.replaceChildren(...alleGruppen().map(g => new Option(g, g)), new Option('Neue Gruppe ...', '__neu'));
   sel.value = vorhanden?.typ || DETAIL_TYPEN[0];
   $('profilGruppeNeu').value = ''; $('profilGruppeNeu').hidden = true;
-  $('profilName').value = kopie ? `${vorhanden.name} eigen` : (vorhanden?.name || '');
-  $('profilTitel').textContent = kopie ? 'Als eigene Vorlage kopieren' : vorhanden ? 'Eigene Vorlage' : (vorlagenAnzahl() > 1 ? `Vorlage aus ${vorlagenAnzahl()} Teilen speichern` : 'Als Vorlage speichern');
-  $('profilEntfernen').style.display = vorhanden && !kopie ? '' : 'none';
-  $('profilForm').style.display = vorhanden && !kopie ? '' : 'none';
+  $('profilName').value = vorhanden?.name || '';
+  $('profilTitel').textContent = fest ? 'Standardvorlage' : vorhanden?.standard ? 'Standardvorlage (geändert)' : vorhanden ? 'Eigene Vorlage' : (vorlagenAnzahl() > 1 ? `Vorlage aus ${vorlagenAnzahl()} Teilen speichern` : 'Als Vorlage speichern');
+  $('profilEntfernen').style.display = vorhanden && !fest ? '' : 'none';
+  $('profilEntfernen').textContent = vorhanden?.standard ? 'Auf Werkszustand zurücksetzen' : 'Entfernen';
+  $('profilForm').style.display = vorhanden ? '' : 'none';
   $('dlgProfil').showModal();
   setTimeout(() => $('profilName').focus(), 50);
 }
@@ -772,26 +799,29 @@ $('profilOk').onclick = async () => {
   let online;
   if (profilZiel?.eigen) online = await profile.aendern(profilZiel.id, { name, typ });
   else {
-    // neu aus der Markierung (ein Teil oder Baugruppe) oder Kopie eines festen Standarddetails
+    // neu aus der Markierung (ein Teil oder Baugruppe) oder geänderte Fassung eines festen Standarddetails (v54)
     let roh, groesse;
-    if (profilZiel) { roh = detailTeile(profilZiel); groesse = profile.teileGroesse(roh) * vorlageFaktor(profilZiel); }
-    else {
+    if (profilZiel) {
+      if (name === profilZiel.name && typ === profilZiel.typ) return; // nichts geändert
+      roh = detailTeile(profilZiel); groesse = profile.teileGroesse(roh) * vorlageFaktor(profilZiel);
+    } else {
       // zusammenhängende gerade Linien werden ein Teil, der Rest bleibt eine Baugruppe aus getrennten Teilen
+      // v54: Maße der markierten Teile bleiben als Standardmaße an der Vorlage
       const alle = vorlagenTeile(), gerade = alle.filter(el => !el.rund?.length);
-      roh = [...zuegeVerbinden(gerade.map(el => ({ punkte: el.punkte, ohneMass: el.ohneMass }))).map(z => ({ punkte: z.punkte, ohneMass: z.ohneMass, rund: [] })),
-        ...alle.filter(el => el.rund?.length).map(el => ({ punkte: el.punkte, ohneMass: el.ohneMass, rund: el.rund }))];
+      roh = [...zuegeVerbinden(gerade.map(el => ({ punkte: el.punkte, ohneMass: el.ohneMass, masse: el.masse }))).map(z => ({ punkte: z.punkte, ohneMass: z.ohneMass, rund: [], masse: z.masse })),
+        ...alle.filter(el => el.rund?.length).map(el => ({ punkte: el.punkte, ohneMass: el.ohneMass, rund: el.rund, masse: el.masse || {} }))];
       if (roh.length) groesse = profile.teileGroesse(roh);
     }
     if (!roh.length) return;
     const teile = profile.teileNormieren(roh);
-    online = await profile.anlegen({ name, typ, punkte: teile[0].punkte, ohneMass: teile[0].ohneMass, rund: teile[0].rund, teile, groesse, von: erstellerName() });
+    online = await profile.anlegen({ name, typ, punkte: teile[0].punkte, ohneMass: teile[0].ohneMass, rund: teile[0].rund, masse: teile[0].masse, teile, groesse, von: erstellerName(), standard: profilZiel ? profilZiel.id : undefined });
   }
   toast(online ? `Vorlage „${name}“ gespeichert, in SharePoint abgelegt.` : `Vorlage „${name}“ auf diesem Gerät gespeichert. SharePoint folgt nach der Anmeldung.`);
 };
 $('profilForm').onclick = () => {
   const z = profilZiel;
   $('dlgProfil').close();
-  if (z?.eigen) winkelDialog({ profil: z });
+  if (z) winkelDialog({ profil: z });
 };
 
 // ---------- Schenkel bearbeiten: Länge, Winkel, Umschlag ----------
@@ -803,13 +833,18 @@ function winkelDialog(ziel) {
   if (ziel.el) {
     const t = editor.schenkelTabelle(ziel.el);
     if (!t) { toast('Dieses Teil hat eine Rundung oder ist kein Kantteil. Die Tabelle gibt es nur für gerade Schenkel.'); return; }
+    t.schenkel.forEach(x => { x.quelleAb = x.ab; }); // v54: Maße folgen ihrer Zeile, auch wenn Zeilen dazukommen oder wegfallen
     teile = [t];
   } else {
     // Vorlage in Blattgröße rechnen (wie beim Einfügen), damit der Spalt eines Umschlags stimmt
     const roh = detailTeile(ziel.profil);
     const f = vorlageFaktor(ziel.profil);
-    teile = roh.map(t => (t.rund.length ? { fest: { punkte: t.punkte.map(p => [p[0] * f, p[1] * f]), ohneMass: t.ohneMass, rund: t.rund } }
-      : zugZuSchenkeln(t.punkte.map(p => [p[0] * f, p[1] * f]), t.ohneMass)));
+    teile = roh.map(t => {
+      if (t.rund.length) return { fest: { punkte: t.punkte.map(p => [p[0] * f, p[1] * f]), ohneMass: t.ohneMass, rund: t.rund, masse: t.masse || {} } };
+      const z = zugZuSchenkeln(t.punkte.map(p => [p[0] * f, p[1] * f]), t.ohneMass);
+      z.schenkel.forEach(x => { const m = t.masse?.[x.ab]; if (m != null) x.mass = m; }); // v54: Standardmaß je Schenkel (cm)
+      return z;
+    });
     if (teile.every(t => t.fest)) { toast('Diese Vorlage besteht nur aus Rundungen. Die Tabelle gibt es nur für gerade Schenkel.'); return; }
   }
   winkel = { ...ziel, teile, nr: Math.max(0, teile.findIndex(t => !t.fest)) };
@@ -817,7 +852,37 @@ function winkelDialog(ziel) {
   winkelZeigen();
   $('dlgWinkel').showModal();
 }
-const winkelZug = (t) => (t.fest ? t.fest : { ...schenkelZuZug(t.start, t.schenkel), rund: [] });
+const winkelZug = (t) => {
+  if (t.fest) return t.fest;
+  const seg = schenkelSegmente(t.schenkel), masse = {};
+  t.schenkel.forEach((x, k) => { if (x.mass != null && !x.ohne) masse[seg[k]] = x.mass; });
+  return { ...schenkelZuZug(t.start, t.schenkel), rund: [], masse };
+};
+// v54: Zeichnung einer Vorlage richtet sich nach dem echten Maß: 1 cm = 20 Blatteinheiten (etwa 1:5 auf dem Ausdruck)
+const VORLAGE_JE_CM = 20;
+const grad = (w) => w * Math.PI / 180;
+function schenkelDazu(t, vorne) {
+  const s = t.schenkel, lang = 200;
+  if (!vorne) { s.push({ laenge: lang, winkel: 90, seite: 1, umschlag: false, ohne: false }); return; }
+  const r0 = s[0].richtung || 0, r = r0 - 90;
+  t.start = [t.start[0] - Math.cos(grad(r)) * lang, t.start[1] - Math.sin(grad(r)) * lang];
+  const { richtung, ...alt } = s[0];
+  s[0] = { ...alt, winkel: 90, seite: 1 };
+  s.unshift({ laenge: lang, richtung: r, seite: 1, umschlag: false, ohne: false });
+}
+function schenkelWeg(t, k) {
+  const s = t.schenkel;
+  if (s.length < 2) return;
+  if (k === 0) {
+    const r0 = s[0].richtung || 0, n = s[1];
+    const r1 = n.umschlag ? r0 + 180 : r0 + (n.seite < 0 ? -1 : 1) * (180 - n.winkel);
+    t.start = [t.start[0] + Math.cos(grad(r0)) * s[0].laenge, t.start[1] + Math.sin(grad(r0)) * s[0].laenge];
+    const { winkel, spalt, ...rest } = n;
+    s.splice(0, 2, { ...rest, richtung: r1, seite: 1, umschlag: false });
+    return;
+  }
+  s.splice(k, 1);
+}
 function winkelBild() {
   const zuege = winkel.teile.map(winkelZug);
   const pts = zuege.flatMap(z => z.punkte);
@@ -838,7 +903,16 @@ function winkelZeigen() {
   winkelBild();
   if (t.fest) { tab.insertRow().insertCell().textContent = 'Dieses Teil hat eine Rundung und bleibt unverändert.'; return; }
   const kopf = tab.insertRow();
-  for (const x of ['Nr.', 'Länge mm', 'Winkel °', 'Seite', 'Umschlag']) { const th = document.createElement('th'); th.textContent = x; kopf.append(th); }
+  const vorlage = !!winkel.profil;
+  for (const x of ['Nr.', ...(vorlage ? ['Maß cm', 'Zeichnung mm'] : ['Länge mm']), 'Winkel °', 'Seite', 'Umschlag', '']) { const th = document.createElement('th'); th.textContent = x; kopf.append(th); }
+  const weg = (z, k) => {
+    const c = z.insertCell();
+    if (t.schenkel.length < 2) return;
+    const b = document.createElement('button');
+    b.textContent = '✕'; b.title = 'Schenkel entfernen'; b.className = 'schenkelWeg';
+    b.onclick = () => { schenkelWeg(t, k); winkelZeigen(); };
+    c.append(b);
+  };
   const eingabe = (wert, lesen) => {
     const i = document.createElement('input');
     i.type = 'text'; i.inputMode = 'decimal'; i.autocomplete = 'off'; i.value = wert;
@@ -848,12 +922,26 @@ function winkelZeigen() {
   t.schenkel.forEach((s, k) => {
     const z = tab.insertRow();
     z.insertCell().textContent = String(k + 1);
+    if (vorlage) {
+      // echtes Maß in cm: leer = kein Standardmaß. Mit Maß richtet sich die gezeichnete Länge danach.
+      const m = document.createElement('input');
+      m.type = 'text'; m.inputMode = 'decimal'; m.autocomplete = 'off'; m.dataset.art = 'mass'; m.placeholder = s.ohne ? '' : 'ohne';
+      m.value = s.mass == null ? '' : zahlDE(s.mass, 2); m.disabled = !!s.ohne;
+      m.onchange = () => {
+        const roh = m.value.trim();
+        if (!roh) delete s.mass;
+        else { const v = zahlAus(roh); if (v == null || !(v > 0) || v > 999) toast('Keine gültige Zahl.'); else { s.mass = Math.round(v * 100) / 100; s.laenge = Math.max(8, s.mass * VORLAGE_JE_CM); } }
+        winkelZeigen();
+      };
+      z.insertCell().append(m);
+    }
     z.insertCell().append(eingabe(zahlDE(s.laenge / 10), (v) => { if (!(v > 0) || v > 2000) return false; s.laenge = v * 10; }));
     const zw = z.insertCell(), zs = z.insertCell(), zu = z.insertCell();
     if (k === 0) {
       const i = eingabe(zahlDE(s.richtung || 0), (v) => { if (Math.abs(v) > 360) return false; s.richtung = v; });
       i.title = 'Richtung auf dem Blatt'; i.dataset.art = 'richtung';
       zw.append(i);
+      weg(z, k);
       return;
     }
     if (s.umschlag) zw.textContent = 'Umschlag';
@@ -866,8 +954,11 @@ function winkelZeigen() {
     u.type = 'checkbox'; u.checked = !!s.umschlag; u.title = '180° Umschlag';
     u.onchange = () => { s.umschlag = u.checked; if (s.umschlag) s.winkel = 0; else { s.winkel = 90; delete s.spalt; } winkelZeigen(); };
     zu.append(u);
+    weg(z, k);
   });
 }
+$('winkelDazuVorn').onclick = () => { const t = winkel?.teile[winkel.nr]; if (t && !t.fest) { schenkelDazu(t, true); winkelZeigen(); } };
+$('winkelDazuEnde').onclick = () => { const t = winkel?.teile[winkel.nr]; if (t && !t.fest) { schenkelDazu(t, false); winkelZeigen(); } };
 const winkelTeilWechseln = (d) => { const n = winkel.teile.length; winkel.nr = (winkel.nr + d + n) % n; winkelZeigen(); };
 $('winkelZurueck').onclick = () => winkelTeilWechseln(-1);
 $('winkelVor').onclick = () => winkelTeilWechseln(1);
@@ -876,16 +967,31 @@ $('winkelOk').onclick = async () => {
   const w = winkel;
   $('dlgWinkel').close();
   if (!w) return;
-  if (w.el) { editor.schenkelTabelleSetzen(w.el, w.teile[0].schenkel); editor.zeichnen(); return; }
+  if (w.el) {
+    // der erste Punkt des Teils wandert mit, wenn vorne ein Schenkel dazukam oder wegfiel
+    const start = w.teile[0].start;
+    if (start && (start[0] !== w.el.punkte[0][0] || start[1] !== w.el.punkte[0][1])) w.el.punkte = [[start[0], start[1]], ...w.el.punkte.slice(1)];
+    editor.schenkelTabelleSetzen(w.el, w.teile[0].schenkel); editor.zeichnen(); return;
+  }
   const blatt = w.teile.map(winkelZug);
   const teile = profile.teileNormieren(blatt);
-  const online = await profile.formErsetzen(w.profil.id, { punkte: teile[0].punkte, ohneMass: teile[0].ohneMass, rund: teile[0].rund, teile, groesse: profile.teileGroesse(blatt) });
+  const form = { punkte: teile[0].punkte, ohneMass: teile[0].ohneMass, rund: teile[0].rund, masse: teile[0].masse, teile, groesse: profile.teileGroesse(blatt) };
+  // v54: festes Standarddetail zum ersten Mal geändert: die neue Fassung ersetzt es in der Liste (Werkszustand bleibt in der App)
+  const online = w.profil.eigen ? await profile.formErsetzen(w.profil.id, form)
+    : await profile.anlegen({ name: w.profil.name, typ: w.profil.typ, ...form, von: erstellerName(), standard: w.profil.id });
   toast(online ? `Vorlage „${w.profil.name}“ geändert, in SharePoint abgelegt.` : `Vorlage „${w.profil.name}“ auf diesem Gerät geändert. SharePoint folgt nach der Anmeldung.`);
 };
 $('profilEntfernen').onclick = async () => {
   const z = profilZiel;
   $('dlgProfil').close();
-  if (!z || !(await frage(`Profil „${z.name}“ aus der Liste nehmen?`, 'Entfernen'))) return;
+  if (!z) return;
+  if (z.standard) {
+    if (!(await frage(`Vorlage „${z.name}“ auf den Werkszustand zurücksetzen? Ihre geänderte Fassung wird aus der Liste genommen.`, 'Zurücksetzen'))) return;
+    await profile.entfernen(z.id);
+    toast('Vorlage steht wieder im Werkszustand.');
+    return;
+  }
+  if (!(await frage(`Profil „${z.name}“ aus der Liste nehmen?`, 'Entfernen'))) return;
   await profile.entfernen(z.id);
   toast(`Profil „${z.name}“ entfernt.`);
 };
@@ -991,6 +1097,11 @@ function auswahlLeisteZeigen(r) {
   $('auswahlSumme').hidden = r.summe == null;
   $('auswahlSumme').textContent = r.summe ? 'Gesamtlänge aus' : 'Gesamtlänge ein';
   $('auswahlVerbinden').hidden = !r.verbindbar;
+  $('auswahlAnsicht').hidden = !r.ansicht;
+  $('auswahlAnsicht').textContent = r.ansicht === 'verbunden' ? 'Ansicht lösen' : 'Zweite Ansicht';
+  $('auswahlAnsichtTausch').hidden = r.ansicht !== 'verbunden';
+  $('auswahlGrundriss').hidden = !r.grundriss;
+  $('auswahlGrundriss').textContent = r.grundriss === 'verbunden' ? 'Grundriss lösen' : 'Längen aus Grundriss';
   l.hidden = false;
   const flaeche = $('blatt').getBoundingClientRect();
   const lw = l.offsetWidth || 300, lh = l.offsetHeight || 52;
@@ -1049,6 +1160,19 @@ $('auswahlVerbinden').onclick = () => {
   toast(n ? 'Verbunden: Die Linien sind jetzt ein Kantteil.' : 'Die markierten Linien berühren sich an den Enden nicht. Nichts geändert.');
   editor.zeichnen();
 };
+// v54: zwei Kantteile sind ein Blech (Querschnitt und Seitenansicht mit Kopf- und Fußkantung)
+$('auswahlAnsicht').onclick = () => {
+  if (editor.auswahlAnsicht() === 'verbunden') { editor.auswahlAnsichtSetzen(false); toast('Ansicht gelöst: wieder zwei getrennte Kantteile.'); }
+  else if (editor.auswahlAnsichtSetzen(true)) toast('Ein Blech aus zwei Ansichten. Querschnitt ist das Teil mit mehr Schenkeln, das andere gibt die Länge. Falsch herum: „Ansicht tauschen“.');
+  editor.zeichnen();
+};
+// v54: Längen eines Profils kommen aus den Seiten eines Grundrisses
+$('auswahlGrundriss').onclick = () => {
+  if (editor.auswahlGrundriss() === 'verbunden') { if (editor.auswahlGrundrissSetzen(false)) toast('Grundriss gelöst. Die Längen bleiben am Profil stehen und sind wieder frei änderbar.'); }
+  else if (editor.auswahlGrundrissSetzen(true)) toast('Das Profil nimmt seine Längen jetzt aus dem Grundriss. Jede Seite mit Maß ist ein Abschnitt.');
+  editor.zeichnen();
+};
+$('auswahlAnsichtTausch').onclick = () => { if (editor.auswahlAnsichtTauschen()) toast('Getauscht: Querschnitt und Seitenansicht haben die Rollen gewechselt.'); editor.zeichnen(); };
 $('auswahlWinkel').onclick = () => { if (editor.auswahl.length === 1) winkelDialog({ el: editor.auswahl[0] }); };
 $('auswahlKopieren').onclick = () => editor.auswahlKopieren();
 $('auswahlStil').onclick = () => editor.auswahlStilSetzen();
@@ -1819,27 +1943,9 @@ $('stiftAktualisieren').onclick = () => jetztAktualisieren('aufmass', (text) => 
   window.addEventListener('blur', () => los());
 }
 
-// ---------- Stift-Test (v45): zeigt, was der Stift meldet, damit der Knopf am Stift richtig eingestellt werden kann ----------
+// ---------- Version (v55): zeigt die Fassung und lädt auf Wunsch die neueste. Der Stift-Test ist entfallen. ----------
 {
-  const feld = $('stiftFeld'), aus = $('stiftWerte');
-  let hoechst = {};
-  const zeigen = (e, art) => {
-    e.preventDefault();
-    hoechst = { buttons: Math.max(hoechst.buttons || 0, e.buttons || 0), button: Math.max(hoechst.button ?? -1, e.button ?? -1) };
-    aus.textContent = [
-      `Ereignis: ${art}`,
-      `Gerät: ${e.pointerType || '?'}`,
-      `button: ${e.button}    buttons: ${e.buttons}`,
-      `höchster Wert bisher: button ${hoechst.button}, buttons ${hoechst.buttons}`,
-      `Druck: ${(e.pressure ?? 0).toFixed(2)}    Neigung: ${e.tiltX ?? 0} / ${e.tiltY ?? 0}`,
-      `Radieren würde: ${e.pointerType === 'pen' && (((e.buttons || 0) & 34) !== 0 || e.button === 5 || e.button === 2) ? 'JA' : 'nein'}`,
-    ].join('\n');
-  };
-  for (const art of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) feld.addEventListener(art, (e) => zeigen(e, art));
-  feld.addEventListener('contextmenu', (e) => { e.preventDefault(); aus.textContent += `\nKontextmenü ausgelöst (gemeldet als: ${e.pointerType || 'ohne Angabe'})`; });
   $('btnStiftTest').onclick = () => {
-    hoechst = {};
-    aus.textContent = 'Noch nichts gemeldet.';
     $('stiftVersion').textContent = 'Version wird gelesen …';
     fetch('sw.js', { cache: 'no-store' }).then(r => r.text()).then(t => { $('stiftVersion').textContent = 'Version: ' + (t.match(/VERSION = '([^']+)'/)?.[1] || 'unbekannt'); }).catch(() => { $('stiftVersion').textContent = 'Version: nicht lesbar'; });
     $('dlgStift').showModal();

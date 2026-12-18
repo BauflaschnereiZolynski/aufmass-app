@@ -3,8 +3,8 @@
 // Das spätere Dashboard bindet ihn genauso ein wie die App selbst.
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
-import { zugZuSchenkeln, schenkelZuZug, zuegeVerbinden, biegungen, biegewinkelText } from './winkel.js';
-import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, istUmriss, umrissSumme, meterText, abschnitteVon, abschnitteText } from './zuschnitt.js';
+import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, biegungen, biegewinkelText } from './winkel.js';
+import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, abschnitteVon, abschnitteText } from './zuschnitt.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
@@ -132,6 +132,8 @@ function verschieben(el, dx, dy) {
   if ('cx' in el) { el.cx += dx; el.cy += dy; }
   if (el.typ === 'text') { el.x += dx; el.y += dy; }
 }
+
+const ansichtSchluessel = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 // Seitenknopf am Stift (buttons 2) oder Radierer-Ende des Stifts (buttons 32, button 5)
 function stiftKnopf(e) {
@@ -939,7 +941,7 @@ export class Editor {
     if (!r) { this.hooks.onAuswahl?.(null); return; }
     const v = this.view;
     this.hooks.onAuswahl?.({ x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length,
-      kantteil: this.auswahlKantteil(), konisch: this.auswahlKonisch(), summe: this.auswahlSumme(), tabelle: this.auswahl.length === 1 && !!this.schenkelTabelle(this.auswahl[0]), verbindbar: this.auswahlVerbindbar().length >= 2 });
+      kantteil: this.auswahlKantteil(), konisch: this.auswahlKonisch(), summe: this.auswahlSumme(), tabelle: this.auswahl.length === 1 && !!this.schenkelTabelle(this.auswahl[0]), ansicht: this.auswahlAnsicht(), grundriss: this.auswahlGrundriss(), verbindbar: this.auswahlVerbindbar().length >= 2 });
   }
 
   auswahlAufheben() {
@@ -962,6 +964,14 @@ export class Editor {
     if (!this.auswahl.length) return;
     this._sichern();
     const kopien = this.auswahl.map(el => JSON.parse(JSON.stringify(el)));
+    // v54: ein kopiertes Blech mit zweiter Ansicht bleibt ein eigenes Paar; eine allein kopierte Ansicht wird ein freies Teil
+    const neuKey = new Map();
+    for (const k of kopien) if (k.ansichtKey) { const n = ansichtSchluessel(); neuKey.set(k.ansichtKey, n); k.ansichtKey = n; }
+    for (const k of kopien) if (k.ansichtVon) { if (neuKey.has(k.ansichtVon)) k.ansichtVon = neuKey.get(k.ansichtVon); else delete k.ansichtVon; }
+    // kopierter Grundriss mit seinen Profilen: eigenes Gespann. Allein kopiertes Profil hängt weiter am selben Grundriss.
+    const neuG = new Map();
+    for (const k of kopien) if (k.grundrissKey) { const n = ansichtSchluessel(); neuG.set(k.grundrissKey, n); k.grundrissKey = n; }
+    for (const k of kopien) if (k.laengenVon && neuG.has(k.laengenVon)) k.laengenVon = neuG.get(k.laengenVon);
     for (const k of kopien) verschieben(k, 60, 60);
     this.elemente.push(...kopien);
     this.auswahl = kopien;
@@ -1045,6 +1055,7 @@ export class Editor {
   }
 
   _geaendert() {
+    this._grundrissLaengen();
     this.hooks.onAenderung?.();
     this.hooks.onZustand?.();
     this.zeichnen();
@@ -1301,7 +1312,12 @@ export class Editor {
     ctx.font = '44px sans-serif';
     for (const k of zeilen) {
       const oben = y;
-      this.skizzeZeichnen(ctx, k.el, X.skizze, oben + 10, X.name - X.skizze - 40, KANTLISTE_ZEILE - 20);
+      if (k.ansicht) {
+        // v54: Querschnitt und Seitenansicht nebeneinander
+        const halb = (X.name - X.skizze - 40) / 2;
+        this.skizzeZeichnen(ctx, k.el, X.skizze, oben + 10, halb, KANTLISTE_ZEILE - 20, 24);
+        this.skizzeZeichnen(ctx, k.ansicht.el, X.skizze + halb, oben + 10, halb, KANTLISTE_ZEILE - 20, 24);
+      } else this.skizzeZeichnen(ctx, k.el, X.skizze, oben + 10, X.name - X.skizze - 40, KANTLISTE_ZEILE - 20);
       ctx.font = '44px sans-serif'; ctx.textBaseline = 'top';
       y += (KANTLISTE_ZEILE - 44) / 2;
       ctx.fillStyle = '#111111'; ctx.textAlign = 'left';
@@ -1310,9 +1326,11 @@ export class Editor {
       if (k.el.konisch) { stempelKonisch(ctx, X.name, y + 62, 34); ctx.font = '44px sans-serif'; ctx.textBaseline = 'top'; ctx.fillStyle = '#111111'; ctx.textAlign = 'left'; }
       ctx.fillText(kuerzen(k.schenkel.map(w => (w == null ? '?' : zahlText(w))).join(' / '), X.z - 330 - X.schenkel), X.schenkel, y);
       const wl = this.biegewinkelListe(k.el);
-      if (wl.length) { ctx.fillStyle = '#555b66'; ctx.font = '36px sans-serif'; ctx.fillText(kuerzen('Winkel ' + wl.join(' / '), X.z - 330 - X.schenkel), X.schenkel, y + 62); ctx.font = '44px sans-serif'; ctx.fillStyle = '#111111'; }
+      // zweite Zeile: Biegewinkel, bei einem Blech mit zweiter Ansicht (v54) dahinter die Schenkel der Seitenansicht
+      const zusatz = [wl.length ? 'Winkel ' + wl.join(' / ') : '', k.ansicht ? 'Ansicht ' + k.ansicht.schenkel.map(w => (w == null ? '?' : zahlText(w))).join(' / ') : ''].filter(Boolean).join('   ');
+      if (zusatz) { ctx.fillStyle = '#555b66'; ctx.font = '36px sans-serif'; ctx.fillText(kuerzen(zusatz, X.z - 330 - X.schenkel), X.schenkel, y + 62); ctx.font = '44px sans-serif'; ctx.fillStyle = '#111111'; }
       ctx.textAlign = 'right';
-      ctx.fillText(k.z == null ? '?' : zahlText(k.z), X.z, y);
+      ctx.fillText(k.ansicht ? `${k.z == null ? '?' : zahlText(k.z)} × ${k.ansicht.laengeCm == null ? '?' : zahlText(k.ansicht.laengeCm)}` : (k.z == null ? '?' : zahlText(k.z)), X.z, y);
       if (k.abschnitte) {
         // mehrere Abschnitte: je Abschnitt eine Zeile mit Stück und Länge, darunter die Summe der Meter
         const zeigen = k.abschnitte.length > 4 ? k.abschnitte.slice(0, 3) : k.abschnitte;
@@ -1639,11 +1657,16 @@ export class Editor {
     // Positionsnummern wie in der Kantliste, sobald es mehr als ein bemaßtes Teil gibt
     const liste = kantliste(this.elemente);
     const pos = new Map(liste.length > 1 ? liste.map(k => [k.el, k.pos]) : []);
+    // v54: zweite Ansicht. Die Seitenansicht trägt die Position ihres Blechs und zeigt die Zuschnittlänge.
+    const paare = ansichtenVon(this.elemente), blechVon = new Map([...paare].map(([h, sa]) => [sa, h]));
+    const zeileVon = new Map(liste.map(k => [k.el, k]));
+    for (const [sa, h] of blechVon) if (pos.has(h)) pos.set(sa, pos.get(h));
     for (const el of this.elemente) {
       if (!istBauteil(el)) continue;
       const z = zuschnitt(el, this.elemente);
       const anzahl = Object.keys(z.werte).length;
       if (!anzahl) continue;
+      const istSeite = blechVon.has(el), hatSeite = paare.has(el), kz = zeileVon.get(el);
       // v51: Kästchen unter dem Teil. Oben "Pos. n  Z = …", darunter jede Länge in einer eigenen Zeile.
       const gr = 46, klein = 40, zh = klein + 14, pad = 14;
       ctx.save();
@@ -1652,11 +1675,15 @@ export class Editor {
       const r = rahmenVon(el, this);
       const fett = `bold ${gr}px sans-serif`, normal = `${klein}px sans-serif`;
       ctx.font = fett;
-      const text = (pos.has(el) ? `Pos. ${pos.get(el)}   ` : '') + (z.fehlend ? 'Z = ?' : `Z = ${zahlText(z.summe)} cm`);
+      const text = (pos.has(el) ? `Pos. ${pos.get(el)}   ` : '') + (istSeite ? (z.fehlend ? 'Ansicht   L = ?' : `Ansicht   L = ${zahlText(z.summe)} cm`) : (z.fehlend ? 'Z = ?' : `Z = ${zahlText(z.summe)} cm`));
       // Längen des Teils in Metern (zählen nicht zum Zuschnitt)
-      const lGewaehlt = this._lWahl === el && this._amBildschirm;
+      const paar = istSeite || hatSeite;
+      const lGewaehlt = !paar && this._lWahl === el && this._amBildschirm;
       const abschn = abschnitteVon(el);
-      const zeilen = abschn.length === 1 && abschn[0].stueck === 1 ? [`L = ${meterText(abschn[0].laenge)} m`]
+      let zeilen;
+      if (istSeite) zeilen = []; // Stück und Länge stehen am Blech
+      else if (hatSeite) zeilen = kz ? [kz.laenge == null ? `${kz.stueck} × ?` : `${kz.stueck} × ${meterText(kz.laenge)} m`, kz.z != null && kz.ansicht.laengeCm != null ? `Zuschnitt ${zahlText(kz.z)} × ${zahlText(kz.ansicht.laengeCm)} cm` : 'Zuschnitt ?'] : [];
+      else zeilen = abschn.length === 1 && abschn[0].stueck === 1 ? [`L = ${meterText(abschn[0].laenge)} m`]
         : abschn.map(a => `${a.stueck} × ${meterText(a.laenge)} m`);
       if (lGewaehlt) zeilen.push(abschn.length ? '+ ?' : 'L = ?');
       const zw = ctx.measureText(text).width;
@@ -1684,7 +1711,7 @@ export class Editor {
           ctx.fillStyle = lGewaehlt && i === zeilen.length - 1 ? '#1565c0' : el.farbe;
           ctx.fillText(t, zx, zy + gr + 12 + i * zh);
         });
-        this._lLabels.push({ minX: zx - pad, maxX: zx + tw + pad, minY: zy + gr + 8, maxY: zy + th + pad, el, zx, zy });
+        if (!paar) this._lLabels.push({ minX: zx - pad, maxX: zx + tw + pad, minY: zy + gr + 8, maxY: zy + th + pad, el, zx, zy });
       }
       // Schenkel ohne Maß: am Bildschirm rot gestrichelt
       if (z.fehlend && this._amBildschirm) {
@@ -1850,14 +1877,127 @@ export class Editor {
     el.punkte = z.punkte; el.ohneMass = z.ohneMass;
     el.typ = z.punkte.length > 2 ? 'linienzug' : 'linie';
     const neu = schenkelListe(el);
+    // v54: Zeilen wurden hinzugefügt oder entfernt (quelleAb = Segment vor der Änderung): Maße folgen ihrer Zeile
+    const mitQuelle = schenkel.some(x => 'quelleAb' in x), seg = schenkelSegmente(schenkel);
     for (const feld of ['masse', 'masseHand']) {
       if (!el[feld]) continue;
       const m = {};
-      alt.forEach((i, k) => { if (el[feld][i] != null && neu[k] != null) m[neu[k]] = el[feld][i]; });
+      if (mitQuelle) schenkel.forEach((x, k) => { if (x.quelleAb != null && el[feld][x.quelleAb] != null) m[seg[k]] = el[feld][x.quelleAb]; });
+      else alt.forEach((i, k) => { if (el[feld][i] != null && neu[k] != null) m[neu[k]] = el[feld][i]; });
       el[feld] = m;
     }
     this._auswahlMelden();
     this._geaendert();
+    return true;
+  }
+
+  // ---------- Längen eines Profils aus einem Grundriss (v54) ----------
+  // Der Grundriss trägt el.grundrissKey, das Profil el.laengenVon mit demselben Wert. Jede zählende Seite des
+  // Grundrisses ist ein Abschnitt des Profils, gleiche Längen zusammengefasst. Wird bei jeder Änderung nachgeführt.
+  _grundrissLaengen() {
+    const quellen = new Map();
+    for (const el of this.elemente) if (el.grundrissKey && istUmriss(el)) quellen.set(el.grundrissKey, el);
+    for (const el of this.elemente) {
+      if (!el.laengenVon) continue;
+      const g = quellen.get(el.laengenVon);
+      if (!g || !istBauteil(el)) { delete el.laengenVon; continue; } // Grundriss weg: die Längen bleiben als normale Abschnitte stehen
+      const u = umrissSumme(g, this.elemente), aus = new Set(g.seitenAus || []), gruppen = new Map();
+      for (const i of schenkelListe(g)) {
+        const w = u.werte[i];
+        if (w == null || aus.has(i)) continue;
+        const k = Math.round(w * 1000) / 1000;
+        gruppen.set(k, (gruppen.get(k) || 0) + 1);
+      }
+      const l = [...gruppen].map(([laenge, stueck]) => ({ stueck, laenge }));
+      delete el.abschnitte; delete el.laenge; delete el.stueck;
+      if (l.length === 1) { el.laenge = l[0].laenge; if (l[0].stueck > 1) el.stueck = l[0].stueck; }
+      else if (l.length > 1) el.abschnitte = l;
+    }
+  }
+  /** 'moeglich': genau ein Grundriss und mindestens ein freies Kantteil markiert. 'verbunden': Markierung enthält eine Zuordnung. */
+  auswahlGrundriss() {
+    const keys = new Set(this.elemente.filter(el => el.grundrissKey && istUmriss(el)).map(el => el.grundrissKey));
+    const benutzt = new Set(this.elemente.filter(el => el.laengenVon && keys.has(el.laengenVon)).map(el => el.laengenVon));
+    if (this.auswahl.some(el => (el.laengenVon && keys.has(el.laengenVon)) || (el.grundrissKey && benutzt.has(el.grundrissKey)))) return 'verbunden';
+    const g = this.auswahl.filter(istUmriss), teile = this.auswahl.filter(istBauteil);
+    return g.length === 1 && teile.length >= 1 && g.length + teile.length === this.auswahl.length ? 'moeglich' : null;
+  }
+  /** ja: die markierten Kantteile bekommen ihre Längen aus dem markierten Grundriss. nein: Zuordnungen der Markierung lösen. Anzahl Teile. */
+  auswahlGrundrissSetzen(ja) {
+    if (!ja) {
+      const keys = new Set(this.auswahl.map(el => el.grundrissKey).filter(Boolean));
+      const teile = this.elemente.filter(el => el.laengenVon && (this.auswahl.includes(el) || keys.has(el.laengenVon)));
+      if (!teile.length) return 0;
+      this._sichern();
+      for (const el of teile) delete el.laengenVon;
+      this._auswahlMelden(); this._geaendert();
+      return teile.length;
+    }
+    if (this.auswahlGrundriss() !== 'moeglich') return 0;
+    const g = this.auswahl.find(istUmriss), teile = this.auswahl.filter(istBauteil);
+    this._sichern();
+    g.summe = true; // Seitenmaße in Metern gehören dazu
+    if (!g.grundrissKey) g.grundrissKey = ansichtSchluessel();
+    for (const el of teile) el.laengenVon = g.grundrissKey;
+    this._auswahlMelden(); this._geaendert();
+    return teile.length;
+  }
+
+  /**
+   * v54: Frei geschriebene Zahl (gehört zu keinem Teil) durch Druckschrift ersetzen: die Striche gehen, ein Text mit der
+   * Zahl steht an ihrer Stelle. Ein Zurück-Schritt bringt die Handschrift wieder.
+   */
+  zahlAlsText(striche, text) {
+    if (!striche.length || !striche.every(s => this.elemente.includes(s))) return false;
+    let minX = Infinity, minY = Infinity, maxY = -Infinity;
+    for (const s of striche) for (const q of s.punkte) { minX = Math.min(minX, q[0]); minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]); }
+    const weg = new Set(striche);
+    this._sichern();
+    this.elemente = this.elemente.filter(x => !weg.has(x));
+    this.elemente.push({ typ: 'text', x: minX, y: minY, text: String(text), farbe: striche[0].farbe || this.farbe, groesse: Math.round(Math.min(130, Math.max(45, (maxY - minY) * 0.9))) });
+    this._geaendert();
+    return true;
+  }
+
+  // ---------- Zweite Ansicht eines Blechs (v54) ----------
+  /** 'moeglich': zwei freie Kantteile markiert. 'verbunden': ein Teil der Markierung gehört zu einem Paar. Sonst null. */
+  auswahlAnsicht() {
+    const paare = ansichtenVon(this.elemente), seiten = new Set(paare.values());
+    if (this.auswahl.some(el => paare.has(el) || seiten.has(el))) return 'verbunden';
+    const teile = this.auswahl.filter(istBauteil);
+    return teile.length === 2 && this.auswahl.length === 2 ? 'moeglich' : null;
+  }
+  /**
+   * ja: die zwei markierten Kantteile werden ein Blech. Querschnitt ist das Teil mit mehr Schenkeln (bei Gleichstand das
+   * zuerst gezeichnete), das andere die Seitenansicht. nein: Paare der Markierung lösen. Gibt den Querschnitt zurück.
+   */
+  auswahlAnsichtSetzen(ja) {
+    const paare = ansichtenVon(this.elemente);
+    if (!ja) {
+      const betroffen = [...paare].filter(([h, sa]) => this.auswahl.includes(h) || this.auswahl.includes(sa));
+      if (!betroffen.length) return null;
+      this._sichern();
+      for (const [h, sa] of betroffen) { delete h.ansichtKey; delete sa.ansichtVon; }
+      this._auswahlMelden(); this._geaendert();
+      return betroffen[0][0];
+    }
+    if (this.auswahlAnsicht() !== 'moeglich') return null;
+    const [a, b] = [...this.auswahl].sort((x, y) => this.elemente.indexOf(x) - this.elemente.indexOf(y));
+    const [haupt, seite] = schenkelListe(b).length > schenkelListe(a).length ? [b, a] : [a, b];
+    this._sichern();
+    delete haupt.ansichtVon; delete seite.ansichtKey;
+    haupt.ansichtKey = ansichtSchluessel(); seite.ansichtVon = haupt.ansichtKey;
+    this._auswahlMelden(); this._geaendert();
+    return haupt;
+  }
+  /** Querschnitt und Seitenansicht eines Paars tauschen (Markierung enthält ein Paar) */
+  auswahlAnsichtTauschen() {
+    const paar = [...ansichtenVon(this.elemente)].find(([h, sa]) => this.auswahl.includes(h) || this.auswahl.includes(sa));
+    if (!paar) return false;
+    const [h, sa] = paar;
+    this._sichern();
+    sa.ansichtKey = h.ansichtKey; delete sa.ansichtVon; h.ansichtVon = sa.ansichtKey; delete h.ansichtKey;
+    this._auswahlMelden(); this._geaendert();
     return true;
   }
 

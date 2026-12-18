@@ -178,15 +178,36 @@ export function abschnitteText(liste) {
  */
 export function kantliste(elemente) {
   const liste = [];
+  const ansichten = ansichtenVon(elemente);
+  const seiten = new Set(ansichten.values());
   for (const el of elemente) {
-    if (!istBauteil(el)) continue;
+    if (!istBauteil(el) || seiten.has(el)) continue; // die Seitenansicht steht in der Zeile ihres Blechs
     const z = zuschnitt(el, elemente);
     if (!Object.keys(z.werte).length) continue;
+    const summe = z.fehlend ? null : z.summe;
+    const sa = ansichten.get(el);
+    if (sa) {
+      // v54: Blech mit zweiter Ansicht. Länge = Summe der Schenkel der Seitenansicht (mit Kopf- und Fußkantung),
+      // Stück vom Blech selbst, sonst aus der Angabe an der Seitenansicht.
+      const zs = zuschnitt(sa, elemente);
+      const lcm = Object.keys(zs.werte).length && !zs.fehlend ? zs.summe : null;
+      const abS = abschnitteVon(sa);
+      const stueck = el.stueck > 0 ? el.stueck : (abS.length ? abS.reduce((a, x) => a + x.stueck, 0) : (sa.stueck > 0 ? sa.stueck : 1));
+      const laenge = lcm == null ? null : Math.round(lcm * 10) / 1000;
+      const meter = laenge == null ? null : Math.round(laenge * stueck * 1000) / 1000;
+      liste.push({
+        pos: liste.length + 1, el, name: el.name || '',
+        schenkel: schenkelListe(el).map(i => z.werte[i] ?? null),
+        z: summe, fehlend: z.fehlend, stueck, laenge, meter, abschnitte: null,
+        ansicht: { el: sa, laengeCm: lcm, fehlend: zs.fehlend, schenkel: schenkelListe(sa).map(i => zs.werte[i] ?? null) },
+        flaeche: summe != null && meter != null ? Math.round(summe / 100 * meter * 1000) / 1000 : null,
+      });
+      continue;
+    }
     const ab = abschnitteVon(el), mehrere = ab.length > 1;
     const stueck = mehrere ? ab.reduce((a, x) => a + x.stueck, 0) : (el.stueck > 0 ? el.stueck : 1);
     const laenge = mehrere ? null : (el.laenge > 0 ? el.laenge : null);
     const meter = ab.length ? Math.round(ab.reduce((a, x) => a + x.stueck * x.laenge, 0) * 1000) / 1000 : null;
-    const summe = z.fehlend ? null : z.summe;
     liste.push({
       pos: liste.length + 1, el, name: el.name || '',
       schenkel: schenkelListe(el).map(i => z.werte[i] ?? null),
@@ -195,6 +216,20 @@ export function kantliste(elemente) {
     });
   }
   return liste;
+}
+
+/**
+ * v54: Zweite Ansicht. Das Blech (Querschnitt) trägt el.ansichtKey, seine Seitenansicht el.ansichtVon mit demselben Wert.
+ * @returns {Map} Blech -> Seitenansicht (nur Paare, bei denen beide noch Kantteile sind)
+ */
+export function ansichtenVon(elemente) {
+  const haupt = new Map(), paare = new Map();
+  for (const el of elemente) if (el.ansichtKey && istBauteil(el) && !haupt.has(el.ansichtKey)) haupt.set(el.ansichtKey, el);
+  for (const el of elemente) {
+    const h = el.ansichtVon && istBauteil(el) ? haupt.get(el.ansichtVon) : null;
+    if (h && h !== el && !paare.has(h)) paare.set(h, el);
+  }
+  return paare;
 }
 
 // ---------- Umriss (Skizze, Grundriss) mit Gesamtlänge ----------

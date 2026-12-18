@@ -63,6 +63,12 @@ export function schenkelZuZug(start, schenkel, spalt = UMSCHLAG_SPALT) {
   return { punkte: umschlagLuft(punkte, ohneMass).map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]), ohneMass };
 }
 
+/** Nummer des Segments im Zug (schenkelZuZug) für jede Zeile der Tabelle; der Verbinder eines Umschlags zählt als Segment mit. */
+export function schenkelSegmente(schenkel) {
+  let n = 0;
+  return schenkel.map((s, k) => { if (k > 0 && s.umschlag) n++; return n++; });
+}
+
 // ---------- Linien zu einem Kantteil verbinden ----------
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const umdrehen = (z) => {
