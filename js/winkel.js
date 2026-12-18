@@ -171,7 +171,7 @@ export function zugPutzen(z) {
   const weg = (r, s) => {
     P.splice(r, 1);
     if (z.ohneMass) z.ohneMass = z.ohneMass.filter(i => i !== s).map(i => i > s ? i - 1 : i);
-    for (const feld of ['masse', 'masseHand']) {
+    for (const feld of ['masse', 'masseHand', 'mOff']) {
       if (!z[feld]) continue;
       const m = {};
       for (const [k, v] of Object.entries(z[feld])) { const i = +k; if (i !== s) m[i > s ? i - 1 : i] = v; }

@@ -378,6 +378,13 @@ export class Editor {
         this.aktuell = { id: e.pointerId, ...zz, start: pz, typFinger: true };
         return;
       }
+      // v64: Finger auf einer gedruckten Maßzahl: antippen (Maßfenster) oder an eine andere Stelle ziehen
+      const mz = zz ? null : this._massZahlBei(pz);
+      if (mz) {
+        this._fingerTipp = null;
+        this.aktuell = { id: e.pointerId, mTipp: mz, start: pz, typFinger: true };
+        return;
+      }
     }
     if (this._istGeste(e)) {
       // kurzer Fingertipp ohne Bewegung = Antippen (Kopf, blaue Werte, Z); nur ein Finger, Stift nicht auf dem Blatt
@@ -408,6 +415,11 @@ export class Editor {
       // Nur über der Summen-Anzeige am Grundriss bleibt Ziehen mit dem Stift Schrift.
       if (stiftSchreibt && ziel.sTipp) this.aktuell.schreiben = { druck, t0: Date.now(), sx: e.clientX, sy: e.clientY };
       return;
+    }
+    // v64: im Werkzeug Auswahl zieht auch der Stift eine gedruckte Maßzahl (im Freihand schreibt er weiter)
+    if (this.werkzeug === 'auswahl' && !this._anfasserBei(p)) {
+      const mz = this._massZahlBei(p);
+      if (mz) { this.aktuell = { id: e.pointerId, mTipp: mz, start: p }; return; }
     }
     if (this.werkzeug === 'form') {
       this.aktuell = { id: e.pointerId, form: true, a: p, b: p };
@@ -490,6 +502,21 @@ export class Editor {
       }
       if (a.zGezogen) {
         l.el.wOff = { ...(l.el.wOff || {}), [l.ecke]: [Math.round(a.zBasis[0] + p[0] - a.start[0]), Math.round(a.zBasis[1] + p[1] - a.start[1])] };
+        this._planen();
+      }
+    } else if (a.mTipp) {
+      // v64: Maßzahl von Hand verschieben: Lage relativ zur Mitte des Schenkels, wandert mit dem Teil mit
+      const p = this._zuDok(e), l = a.mTipp;
+      if (!a.zGezogen && a.start && Math.hypot(p[0] - a.start[0], p[1] - a.start[1]) > 12 / this.view.s) {
+        const m = schenkelStrecke(l.el, l.i)?.m;
+        if (m) {
+          this._sichern();
+          a.zGezogen = true;
+          a.zBasis = [(l.minX + l.maxX) / 2 - m[0], (l.minY + l.maxY) / 2 - m[1]];
+        }
+      }
+      if (a.zGezogen) {
+        l.el.mOff = { ...(l.el.mOff || {}), [l.i]: [Math.round(a.zBasis[0] + p[0] - a.start[0]), Math.round(a.zBasis[1] + p[1] - a.start[1])] };
         this._planen();
       }
     } else if ((a.zTipp || a.lTipp || a.sTipp) && a.schreiben) {
@@ -646,6 +673,10 @@ export class Editor {
       }
     } else if (a.zGezogen) {
       this._geaendert();
+    } else if (a.mTipp) {
+      // nicht gezogen: Finger öffnet das Maßfenster, Stift im Werkzeug Auswahl markiert das Teil
+      if (a.typFinger) this._massFragen(a.mTipp);
+      else { this.auswahl = [a.mTipp.el]; this._auswahlMelden(); this.zeichnen(); }
     } else if (a.infoTipp || a.handLabel || a.wTipp || a.zTipp || a.lTipp || a.sTipp || a.kopfTipp) {
       this._tippAusfuehren(a);
     }
@@ -1602,7 +1633,11 @@ export class Editor {
         }
       }
       const wahl = [...vor, platz(1, 0), platz(-1, 0), platz(1, gr * 0.9), platz(-1, gr * 0.9), platz(1, gr * 1.8), platz(-1, gr * 1.8), platz(1, gr * 2.7), platz(-1, gr * 2.7), platz(1, gr * 3.6), platz(-1, gr * 3.6)];
-      const k = wahl.find(x => !belegt(x)) || wahl[0];
+      // v64: von Hand verschoben (el.mOff[i], relativ zur Schenkelmitte)
+      const hand = el.mOff?.[+i];
+      const k = Array.isArray(hand)
+        ? { minX: st.m[0] + hand[0] - hw, maxX: st.m[0] + hand[0] + hw, minY: st.m[1] + hand[1] - hh, maxY: st.m[1] + hand[1] + hh, mx: st.m[0] + hand[0], my: st.m[1] + hand[1] }
+        : (wahl.find(x => !belegt(x)) || wahl[0]);
       ctx.save();
       // weggerückte Zahl (kurzer Schenkel zwischen Winkelscheiben): dünner Strich zum Schenkel
       if (!k.amEnde && Math.hypot(k.mx - st.m[0], k.my - st.m[1]) > ab + gr * 1.6 + Math.max(hw, hh)) {
@@ -1783,13 +1818,14 @@ export class Editor {
         plan.push({ g, dx: Math.round(ort[0] + g.rand - g.r.minX), dy: Math.round(ort[1] + g.rand - g.r.minY) });
       }
     }
-    const aendern = plan.filter(q => q.dx || q.dy || q.g.el.zOff);
+    const aendern = plan.filter(q => q.dx || q.dy || q.g.el.zOff || q.g.el.mOff);
     if (!aendern.length) return { bewegt: 0, uebrig };
     this._sichern();
     this.auswahl = []; this._auswahlMelden();
     for (const { g, dx, dy } of aendern) {
       for (const x of [g.el, ...g.hand]) verschieben(x, dx, dy);
       delete g.el.zOff;
+      delete g.el.mOff; // v64: verschobene Maßzahlen zurück an ihre Linie
     }
     this._rahmenCache = new WeakMap();
     this._geaendert();
@@ -1881,6 +1917,7 @@ export class Editor {
     }
     if (!ohneSichern) this._sichern();
     el.punkte = z.punkte; el.ohneMass = z.ohneMass;
+    delete el.mOff; // v64: die Form ist neu, von Hand verschobene Maßzahlen stehen wieder an ihrer Linie
     el.typ = z.punkte.length > 2 ? 'linienzug' : 'linie';
     const neu = schenkelListe(el);
     // v54: Zeilen wurden hinzugefügt oder entfernt (quelleAb = Segment vor der Änderung): Maße folgen ihrer Zeile
