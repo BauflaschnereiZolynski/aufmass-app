@@ -218,6 +218,13 @@ table.kant button.abschnittKnopf { white-space: pre-line; text-align: right; min
 .leisteOben button.fa.aktiv { box-shadow: 0 0 0 3px var(--akzent); }
 .leiste { overflow-y: auto; }
 .leiste .gruppe button { min-height: 44px; }
+/* Rahmen mit Namen um Stärke und Farben */
+.leisteOben .gruppe.staerken, .leisteOben .gruppe.farben { position: relative; display: flex; align-items: center; gap: 4px; height: 46px; margin-left: 12px; padding: 6px 8px 0; border: 1px solid var(--rand); border-radius: 10px; background: #fff; }
+.leisteOben .gruppe.farben { gap: 6px; }
+.leisteOben .gruppe.staerken > :first-child, .leisteOben .gruppe.farben > :first-child { margin-left: 0; }
+.leisteOben .rahmenName { position: absolute; top: -7px; left: 8px; padding: 0 4px; font-size: 10px; line-height: 12px; color: #555; background: var(--hell); border-radius: 4px; }
+.leisteOben .gruppe.staerken .st { height: 34px; min-height: 0; }
+.leisteOben .gruppe.farben button.fa, .leisteOben .gruppe.farben button.fa.aktiv { flex: 0 0 28px; width: 28px; height: 28px; }
 /* passt nicht alles in eine Zeile, stehen die Werkzeuge oben in zwei Reihen */
 @media (max-width: 1180px) { :root { --oben: 112px; } }
 @media (max-width: 520px) { :root { --oben: 166px; } }
