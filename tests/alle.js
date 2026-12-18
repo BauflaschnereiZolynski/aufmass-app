@@ -1654,6 +1654,34 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich([r.striche, r.zOff], [0, true], 'kein Strich, Kästchen ist versetzt');
     wahr(Math.abs(r.dx - 300) < 20 && Math.abs(r.dy - 200) < 20, 'Kästchen folgt dem Stift: ' + JSON.stringify(r));
   });
+  await test('Maßzahl verschieben v64: Stift zieht sie im Werkzeug Auswahl, im Freihand nicht; Finger zieht immer; Ordnen setzt zurück', async () => {
+    await leeren();
+    await ed(() => { const e = window.aufmassApp.editor; e.elemente.push({ typ: 'linienzug', punkte: [[400, 700], [1000, 700], [1000, 1100]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } }); e._geaendert(); });
+    await p.waitForTimeout(200);
+    const zug = (typ, dx, dy) => ed(({ typ, dx, dy }) => {
+      const e = window.aufmassApp.editor, c = e.canvas, b = c.getBoundingClientRect(), v = e.view;
+      const halten = c.setPointerCapture; c.setPointerCapture = () => {};
+      const ev = (x, y, buttons) => ({ pointerId: 82, pointerType: typ, clientX: b.left + v.ox + x * v.s, clientY: b.top + v.oy + y * v.s, buttons, button: buttons ? 0 : -1, pressure: 0.5, isPrimary: true, preventDefault() {} });
+      const l = e._mLabels.find(q => q.i === 0), mx = (l.minX + l.maxX) / 2, my = (l.minY + l.maxY) / 2;
+      e._down(ev(mx, my, 1)); e._move(ev(mx + dx / 2, my + dy / 2, 1)); e._move(ev(mx + dx, my + dy, 1)); e._up(ev(mx + dx, my + dy, 0));
+      c.setPointerCapture = halten; e.zeichnen();
+      const n = e._mLabels.find(q => q.i === 0);
+      return { mOff: e.elemente[0].mOff || null, dx: Math.round((n.minX + n.maxX) / 2 - mx), dy: Math.round((n.minY + n.maxY) / 2 - my), striche: e.elemente.filter(x => x.typ === 'strich').length, masse: e.elemente[0].masse };
+    }, { typ, dx, dy });
+    await p.click('[data-wz=stift]');
+    const frei = await zug('pen', 200, -150);
+    gleich([frei.mOff, frei.dx], [null, 0], 'Stift im Freihand verschiebt die Maßzahl nicht');
+    await ed(() => { const e = window.aufmassApp.editor; e.elemente = e.elemente.filter(x => x.typ !== 'strich'); e._geaendert(); });
+    await p.click('[data-wz=auswahl]');
+    const st = await zug('pen', 200, -150);
+    wahr(st.mOff && Math.abs(st.dx - 200) < 15 && Math.abs(st.dy + 150) < 15, 'Stift im Werkzeug Auswahl zieht die Zahl: ' + JSON.stringify(st));
+    gleich(st.masse, { 0: 20, 1: 14 }, 'Maße bleiben');
+    await p.click('[data-wz=stift]');
+    const fi = await zug('touch', -100, 60);
+    wahr(Math.abs(fi.dx + 100) < 15 && Math.abs(fi.dy - 60) < 15 && fi.striche === 0, 'Finger zieht die Zahl auch im Freihand: ' + JSON.stringify(fi));
+    const r = await ed(() => { const e = window.aufmassApp.editor; const d = e.daten(); const gesp = !!d.elemente[0].mOff; e.ordnen(); return { gesp, weg: !e.elemente[0].mOff }; });
+    gleich([r.gesp, r.weg], [true, true], 'Lage wird gespeichert, Ordnen setzt sie zurück');
+  });
   await test('Länge geschrieben: Handschrift verschwindet auch bei ausgeschalteter Druckschrift; Kantliste-Haken ab Werk an; Fenster Version', async () => {
     await leeren();
     await ed(() => window.aufmassApp.druckschriftSetzen(false));
