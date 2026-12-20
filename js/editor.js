@@ -3,7 +3,7 @@
 // Das spätere Dashboard bindet ihn genauso ein wie die App selbst.
 
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei, UMSCHLAG_SPALT } from './formen.js';
-import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, zugPutzen, knickAendern, biegungen, biegewinkelText, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
+import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, zugPutzen, knickAendern, biegungen, biegewinkelText, PLAN_SPALT, PLAN_GRENZE, umschlagNachMass, strichAmUmschlag } from './winkel.js';
 import { schraffurLinien, SCHRAFFUREN } from './schraffur.js';
 import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, seiteText, abschnitteVon, abschnitteText, laengeText, lageZusatz } from './zuschnitt.js';
 import { CONFIG } from './config.js';
@@ -106,6 +106,8 @@ function gedrehtes(orig, cx, cy, w) {
   if (el.typ === 'kreis' || el.typ === 'ellipse' || el.typ === 'bild') [el.cx, el.cy] = rot(el.cx, el.cy);
   if (el.typ === 'ellipse' || el.typ === 'text' || el.typ === 'bild') el.winkel = ((el.winkel || 0) + w) % (2 * Math.PI);
   if (el.typ === 'text') [el.x, el.y] = rot(el.x, el.y);
+  // v71 (Stefan, 20.12.2026): die Schraffur dreht mit der Fläche
+  if (el.schraffur) el.schraffurDreh = ((el.schraffurDreh || 0) + w) % (2 * Math.PI);
   return el;
 }
 
@@ -692,7 +694,7 @@ export class Editor {
     } else if (a.lasso) {
       this._lassoAuswerten(a.lasso);
     } else if (a.ziehen || a.skalieren || a.drehen) {
-      if (a.gesichert && a.skalieren) this._spaltHalten(a.orig);
+      if (a.gesichert && a.skalieren) { this._spaltHalten(a.orig); this.auswahl.forEach(el => this._umschlagSpalt(el)); } // v71: Spalt folgt dem neuen Maßstab
       if (a.gesichert) this._geaendert();
     } else if (a.form) {
       const el = this._formElement(a.a, a.b);
@@ -2283,6 +2285,7 @@ export class Editor {
     s.spalt = plan ? PLAN_SPALT : UMSCHLAG_SPALT;
     const mOff = el.mOff;
     const ok = this.schenkelTabelleSetzen(el, t.schenkel);
+    if (ok && !plan) this._umschlagSpalt(el); // v71
     if (ok && mOff) el.mOff = mOff;
     return ok;
   }
@@ -2292,6 +2295,18 @@ export class Editor {
    * Sehr kurze Schenkel bleiben sichtbar (MASSSTAB_MIN). Nicht, solange geschriebene Zahlen am Teil stehen.
    */
   _massstab(el) {
+    const a = this._massstabLaengen(el), b = this._umschlagSpalt(el);
+    return a || b;
+  }
+  /** v71 (Stefan, 20.12.2026): offener Umschlag mit 3 mm Spalt im Maßstab des Teils (siehe winkel.js umschlagNachMass) */
+  _umschlagSpalt(el) {
+    if (!el || el.kantteil === false || !el.ohneMass?.length || Object.keys(el.masseHand || {}).length || !this.schenkelTabelle(el)) return false;
+    const z = umschlagNachMass(el.punkte, el.ohneMass, el.masse);
+    if (!z) return false;
+    el.punkte = z.punkte; el.ohneMass = z.ohneMass;
+    return true;
+  }
+  _massstabLaengen(el) {
     if (!el || el.kantteil === false || Object.keys(el.masseHand || {}).length) return false;
     const t = this.schenkelTabelle(el);
     if (!t) return false;
@@ -2328,6 +2343,7 @@ export class Editor {
   // Fertige Elemente (z. B. Standarddetail) in die Mitte der Ansicht setzen und markieren
   einfuegen(elemente) {
     if (!elemente.length) return;
+    elemente.forEach(el => this._umschlagSpalt(el)); // v71
     const r = this.canvas.getBoundingClientRect(), v = this.view;
     let mx = (r.width / 2 - v.ox) / v.s, my = (r.height / 2 - v.oy) / v.s;
     mx = Math.min(Math.max(mx, 300), BLATT_BREITE - 300);
@@ -2858,7 +2874,7 @@ export class Editor {
     }
     ctx.save();
     ctx.strokeStyle = el.farbe; ctx.fillStyle = el.farbe;
-    ctx.lineWidth = el.breite; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.lineWidth = el.typ === 'linienzug' ? strichAmUmschlag(el.breite, el.punkte, el.ohneMass) : el.breite; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; // v71
     ctx.beginPath();
     switch (el.typ) {
       case 'linie': case 'linienzug': case 'vieleck':
@@ -2889,7 +2905,7 @@ export class Editor {
         ctx.stroke();
         if (el.typ === 'vieleck' && el.schraffur) {
           ctx.lineWidth = Math.max(2, Math.min(el.breite, 4) * 0.75); ctx.lineCap = 'butt';
-          for (const l of schraffurLinien(el.punkte, el.schraffur)) { ctx.setLineDash(l.strich ? [26, 16] : []); ctx.beginPath(); ctx.moveTo(l.a[0], l.a[1]); ctx.lineTo(l.b[0], l.b[1]); ctx.stroke(); }
+          for (const l of schraffurLinien(el.punkte, el.schraffur, el.schraffurDreh)) { ctx.setLineDash(l.strich ? [26, 16] : []); ctx.beginPath(); ctx.moveTo(l.a[0], l.a[1]); ctx.lineTo(l.b[0], l.b[1]); ctx.stroke(); }
           ctx.setLineDash([]);
         }
         break;

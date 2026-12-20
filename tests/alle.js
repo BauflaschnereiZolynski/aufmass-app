@@ -1990,6 +1990,71 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich([u.plan, u.liste.includes('Umschlag zugedrückt')], [true, true], 'zugedrückt kommt auf dem Blatt und in der Kantliste an');
   });
 
+  await test('Fassung 71: Schraffur dreht mit der Fläche und hängt beim Verschieben an ihr', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const e = window.aufmassApp.editor;
+      const sf = await import('./js/schraffur.js');
+      e.einfuegen([{ typ: 'vieleck', punkte: [[400, 400], [900, 400], [900, 700], [400, 700]], farbe: '#111111', breite: 4, schraffur: 'metall' }]);
+      const el = e.elemente[0];
+      const richtung = () => { const l = sf.schraffurLinien(el.punkte, el.schraffur, el.schraffurDreh).sort((a, b) => Math.hypot(b.b[0] - b.a[0], b.b[1] - b.a[1]) - Math.hypot(a.b[0] - a.a[0], a.b[1] - a.a[1]))[0]; return ((Math.atan2(l.b[1] - l.a[1], l.b[0] - l.a[0]) * 180 / Math.PI) % 180 + 180) % 180; };
+      // Winkel der Linien zur ersten Kante der Fläche
+      const zurKante = () => { const k = Math.atan2(el.punkte[1][1] - el.punkte[0][1], el.punkte[1][0] - el.punkte[0][0]) * 180 / Math.PI; return Math.round((((richtung() - k) % 180) + 180) % 180); };
+      const vorher = [Math.round(richtung()), zurKante()];
+      e.auswahl = [el];
+      e.auswahlDrehen(30);
+      const nach30 = [Math.round(richtung()), zurKante()];
+      const anzahl = sf.schraffurLinien(el.punkte, el.schraffur, el.schraffurDreh).length;
+      // verschieben: gleiche Linien, nur versetzt
+      const l1 = sf.schraffurLinien(el.punkte, el.schraffur, el.schraffurDreh)[0];
+      const versetzt = el.punkte.map(q => [q[0] + 13, q[1] + 7]);
+      const l2 = sf.schraffurLinien(versetzt, el.schraffur, el.schraffurDreh)[0];
+      e.zeichnen();
+      return { vorher, nach30, anzahl, schub: [Math.round((l2.a[0] - l1.a[0]) * 10) / 10, Math.round((l2.a[1] - l1.a[1]) * 10) / 10] };
+    });
+    gleich(r.vorher, [45, 45], 'ungedreht 45 Grad');
+    gleich(r.nach30, [75, 45], 'nach 30 Grad Drehung 75 Grad auf dem Blatt, zur Kante weiter 45');
+    gleich(r.anzahl > 10, true, 'Linien da');
+    gleich(r.schub, [13, 7], 'Muster wandert mit der Fläche');
+  });
+
+
+  await test('Fassung 71: offener Umschlag hat 3 mm Spalt im Maßstab des Teils, zugedrückt bleibt, Strich wird dünner', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const e = window.aufmassApp.editor;
+      const w = await import('./js/winkel.js'), d = await import('./js/details.js');
+      // Steckleiste: Umschlag 1,2 cm, Steg 4 cm, gezeichnet 120 / 400 Einheiten (100 je cm), Spalt alt 18
+      e.einfuegen([{ typ: 'linienzug', punkte: [[620, 818], [500, 818], [500, 800], [900, 800]], ohneMass: [1], farbe: '#111111', breite: 8, masse: { 0: 1.2, 2: 4 } }]);
+      const el = e.elemente[0];
+      const spalt = () => Math.round(Math.hypot(el.punkte[2][0] - el.punkte[1][0], el.punkte[2][1] - el.punkte[1][1]) * 10) / 10;
+      const gross = spalt();
+      // kleines Teil: 10 Einheiten je cm -> 3 mm wären 3 Einheiten, Untergrenze 10
+      e.einfuegen([{ typ: 'linienzug', punkte: [[1212, 818], [1200, 818], [1200, 800], [1240, 800]], ohneMass: [1], farbe: '#111111', breite: 8, masse: { 0: 1.2, 2: 4 } }]);
+      const kl = e.elemente[1];
+      const klein = Math.round(Math.hypot(kl.punkte[2][0] - kl.punkte[1][0], kl.punkte[2][1] - kl.punkte[1][1]) * 10) / 10;
+      // ohne Maße: bleibt
+      e.einfuegen([{ typ: 'linienzug', punkte: [[620, 1218], [500, 1218], [500, 1200], [900, 1200]], ohneMass: [1], farbe: '#111111', breite: 8 }]);
+      const o = e.elemente[2];
+      const ohne = Math.round(Math.hypot(o.punkte[2][0] - o.punkte[1][0], o.punkte[2][1] - o.punkte[1][1]) * 10) / 10;
+      // zugedrückt und wieder offen
+      e.umschlagPlanSetzen(el, 1, true);
+      const zu = spalt();
+      e.umschlagPlanSetzen(el, 1, false);
+      const auf = spalt();
+      e.zeichnen();
+      const svg = d.detailSvg({ punkte: [[120, 18], [0, 18], [0, 0], [400, 0]], ohneMass: [1], masse: { 0: 1.2, 2: 4 }, groesse: 400 });
+      return { gross, klein, ohne, zu, auf, strich: [w.strichAmUmschlag(8, kl.punkte, kl.ohneMass), w.strichAmUmschlag(8, el.punkte, el.ohneMass), w.strichAmUmschlag(8, [[0, 0], [100, 0]], [])], bogen: /A15\.00,15\.00/.test(svg) };
+    });
+    gleich(r.gross, 30, '3 mm bei 100 Einheiten je cm');
+    gleich(r.klein, 10, 'Untergrenze, bleibt offen erkennbar');
+    gleich(r.ohne, 18, 'ohne Maße wie bisher');
+    gleich(r.zu, 4, 'zugedrückt');
+    gleich(r.auf, 30, 'wieder offen: 3 mm');
+    gleich(r.strich, [4.5, 8, 8], 'Strich am engen Umschlag dünner');
+    gleich(r.bogen, true, 'Vorschau mit demselben Spalt');
+  });
+
   await test('Fassung 70: Einzeichnen öffnet ein leeres Blatt mit dem Plan, speichert nicht von selbst und fragt beim Zurück', async () => {
     await leeren();
     await ed(() => { const e = window.aufmassApp.editor; e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8 }]); });

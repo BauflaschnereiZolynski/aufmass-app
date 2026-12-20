@@ -4,6 +4,8 @@
 // Doppelte Falze sind mit einem kleinen Versatz von 4 mm gezeichnet.
 // Neue Profile: einfach einen Eintrag ergänzen.
 
+import { umschlagNachMass, strichAmUmschlag } from './winkel.js';
+
 export const DETAIL_TYPEN = ['Traufe', 'Wandanschluss', 'Ortgang', 'Seitenbleche', 'Mauerabdeckung', 'Kehle'];
 
 // Buchstabe = Schnitt in der PDF; drehung in Grad, + = im Uhrzeigersinn
@@ -74,14 +76,20 @@ export function zugPfad(punkte, ohneMass = [], P = (p) => p) {
 }
 
 // Kleines SVG für die Auswahl
+// v71: Vorschau mit demselben Spalt am Umschlag und derselben Strichstärke wie auf dem Blatt (Punkte dazu in Blattgröße gerechnet)
 export function detailSvg(d) {
-  const teile = detailTeile(d);
+  const f = vorlageFaktor(d);
+  const teile = detailTeile(d).map(t => {
+    const punkte = t.punkte.map(p => [p[0] * f, p[1] * f]);
+    return { ...t, ...(umschlagNachMass(punkte, t.ohneMass, t.masse) || { punkte }) };
+  });
   const pts = teile.flatMap(t => t.punkte);
-  const w = Math.max(...pts.map(p => p[0])), h = Math.max(...pts.map(p => p[1]));
+  const x0 = Math.min(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1]));
+  const w = Math.max(...pts.map(p => p[0])) - x0, h = Math.max(...pts.map(p => p[1])) - y0;
   const rand = Math.max(w, h) * 0.08;
   const sw = Math.max(w, h) / 45;
-  const zug = (t) => `<path d="${zugPfad(t.punkte, t.ohneMass)}" fill="none" stroke="currentColor" stroke-width="${sw.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
-  return `<svg viewBox="${-rand} ${-rand} ${w + 2 * rand} ${h + 2 * rand}" preserveAspectRatio="xMidYMid meet">${teile.map(zug).join('')}</svg>`;
+  const zug = (t) => `<path d="${zugPfad(t.punkte, t.ohneMass)}" fill="none" stroke="currentColor" stroke-width="${strichAmUmschlag(sw, t.punkte, t.ohneMass).toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  return `<svg viewBox="${(x0 - rand).toFixed(1)} ${(y0 - rand).toFixed(1)} ${(w + 2 * rand).toFixed(1)} ${(h + 2 * rand).toFixed(1)}" preserveAspectRatio="xMidYMid meet">${teile.map(zug).join('')}</svg>`;
 }
 
 /**
