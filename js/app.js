@@ -1258,6 +1258,15 @@ function auswahlLeisteZeigen(r) {
   if (y < 6) y = r.y + r.h + 18;
   x = Math.max(6, Math.min(x, flaeche.width - lw - 6));
   y = Math.max(6, Math.min(y, flaeche.height - lh - 6));
+  // v69 (Stefan, 20.12.2026): Geht das Menü genau unter dem Finger auf, trifft derselbe Tipp gleich einen Knopf (z. B. Konisch).
+  // Dann rückt es über oder unter die Tippstelle.
+  if (r.tipp) {
+    const tx = r.tipp.x - flaeche.left, ty = r.tipp.y - flaeche.top, rand = 28;
+    if (tx > x - rand && tx < x + lw + rand && ty > y - rand && ty < y + lh + rand) {
+      const oben = ty - rand - lh, unten = ty + rand;
+      y = oben >= 6 ? oben : Math.min(unten, flaeche.height - lh - 6);
+    }
+  }
   l.style.left = x + 'px';
   l.style.top = y + 'px';
 }

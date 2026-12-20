@@ -615,6 +615,7 @@ export class Editor {
 
   _up(e, abbruch = false) {
     this.zeiger.delete(e.pointerId);
+    this._tippOrt = { x: e.clientX, y: e.clientY, t: Date.now() }; // v69: das Menü darf nicht unter dem Finger aufgehen
     const ft = this._fingerTipp;
     if (ft && ft.id === e.pointerId) {
       this._fingerTipp = null;
@@ -1024,7 +1025,8 @@ export class Editor {
     const r = this.auswahlRahmen();
     if (!r) { this.hooks.onAuswahl?.(null); return; }
     const v = this.view;
-    this.hooks.onAuswahl?.({ x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length,
+    const tipp = this._tippOrt && Date.now() - this._tippOrt.t < 700 ? this._tippOrt : null;
+    this.hooks.onAuswahl?.({ tipp, x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length,
       kantteil: this.auswahlKantteil(), konisch: this.auswahlKonisch(), summe: this.auswahlSumme(), tabelle: this.auswahl.length === 1 && !!this.schenkelTabelle(this.auswahl[0]), ansicht: this.auswahlAnsicht(), grundriss: this.auswahlGrundriss(), verbindbar: this.auswahlVerbindbar().length >= 2 });
   }
 

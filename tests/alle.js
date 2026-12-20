@@ -1856,6 +1856,30 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await ed(() => { window.aufmassApp.editor.leeren(); });
   });
 
+  await test('Fassung 69: Menü des Teils geht nicht unter dem Finger auf', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8 }]);
+      const a = e.elemente[0];
+      e.auswahlAufheben(); e.zeichnen();
+      const l = document.getElementById('auswahlLeiste');
+      // ohne Tipp: wo läge das Menü?
+      e.teilWaehlen(a);
+      const k = document.getElementById('auswahlKonisch').getBoundingClientRect();
+      const tx = k.left + k.width / 2, ty = k.top + k.height / 2;
+      e.auswahlAufheben();
+      // Tipp genau dort, wo der Knopf Konisch erscheinen würde
+      e._tippOrt = { x: tx, y: ty, t: Date.now() };
+      e.teilWaehlen(a);
+      const b = l.getBoundingClientRect();
+      const drunter = tx >= b.left && tx <= b.right && ty >= b.top && ty <= b.bottom;
+      const getroffen = document.elementFromPoint(tx, ty)?.closest('#auswahlLeiste') != null;
+      return { sichtbar: !l.hidden, drunter, getroffen, konisch: !!a.konisch };
+    });
+    gleich([r.sichtbar, r.drunter, r.getroffen, r.konisch], [true, false, false, false], 'Menü sichtbar, aber nicht an der Tippstelle');
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();
