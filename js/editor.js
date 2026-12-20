@@ -592,6 +592,10 @@ export class Editor {
     // v53: Manche Tablets kennzeichnen den Befehl als Maus oder Finger. Er zählt, wenn der Stift eben auf dem Blatt war und kein Finger aufliegt.
     if (typ !== 'pen' && (jetzt - (this._stiftZeit || 0) > 1500 || this._fingerAnzahl() > 0)) return;
     if (this.stiftRadiert || jetzt - (this._knopfZeit || 0) < 400) return;
+    // v72 (Stefan, 20.12.2026): Wer einen Anfasser hält und zieht (Größe, Drehen, Verschieben), löst am Tablet durch das lange
+    // Drücken denselben Menü-Befehl aus. Das ist kein Knopf am Stift: das Werkzeug bleibt, wie es ist.
+    const griff = this.aktuell;
+    if (griff && (griff.skalieren || griff.drehen || griff.ziehen)) return;
     this._knopfZeit = jetzt;
     // laufenden Stiftstrich verwerfen, der Tipp gehört zum Knopf
     const a = this.aktuell;
