@@ -6,6 +6,30 @@
 import { UMSCHLAG_SPALT, umschlagLuft } from './formen.js';
 
 const GRAD = 180 / Math.PI;
+
+// v68 (Stefan, 20.12.2026): Umschlag, der plan auf dem Schenkel davor aufliegt (zugedrückt, ohne Spalt). Er ist am kleinen
+// Verbinder zu erkennen: Spalt PLAN_SPALT statt UMSCHLAG_SPALT. So wandert die Angabe bei jedem Umbau der Form von selbst mit.
+export const PLAN_SPALT = 4, PLAN_GRENZE = 9;
+
+// v68: Meterstabwinkel. Der Meterstab (Glieder 20 cm) wird am zweiten Gelenk geknickt und die Spitze an den Stab gelegt;
+// die Zahl, an der die Spitze liegt, steht für den Winkel. Werte nach der Umrechnungstabelle "Winkel in Meter - Grad"
+// (GABS, PG.0523.d): ab 50 cm in Schritten von 0,25 cm der Öffnungswinkel in Grad. 80 cm = gestreckt (180).
+const METERSTAB = [31, 32, 33, 33, 34, 35, 36, 36, 37, 38, 38, 39, 40, 41, 42, 43, 43, 44, 45, 46, 46, 47, 48, 49, 50, 50, 51, 52, 52, 53, 54, 55, 56, 57, 58, 58, 59, 60, 61, 62,
+  63, 64, 64, 65, 66, 67, 67, 68, 69, 70, 71, 72, 73, 74, 75, 75, 76, 77, 78, 79, 80, 81, 82, 83, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
+  100, 101, 102, 103, 104, 105, 106, 107, 108, 110, 111, 112, 113, 115, 116, 117, 119, 120, 121, 123, 124, 126, 127, 129, 130, 132, 134, 136, 137, 140, 142, 144, 146, 148, 150, 154, 157, 160, 164, 169, 180];
+/** Meterstab (cm, 50 bis 80) -> Öffnungswinkel zwischen den Schenkeln in Grad, zwischen den Tabellenwerten gemittelt; sonst null */
+export function meterstabZuGrad(cm) {
+  if (!(cm >= 50 && cm <= 80)) return null;
+  const x = (cm - 50) * 4, i = Math.min(Math.floor(x), METERSTAB.length - 2), t = x - i;
+  return Math.round((METERSTAB[i] + (METERSTAB[i + 1] - METERSTAB[i]) * t) * 10) / 10;
+}
+/** Öffnungswinkel in Grad -> Meterstab in cm (auf 0,25 cm), null außerhalb der Tabelle */
+export function gradZuMeterstab(grad) {
+  if (!(grad >= METERSTAB[0] && grad <= 180)) return null;
+  let best = 0;
+  for (let i = 1; i < METERSTAB.length; i++) if (Math.abs(METERSTAB[i] - grad) < Math.abs(METERSTAB[best] - grad)) best = i;
+  return 50 + best / 4;
+}
 const norm = (w) => { let x = ((w + 180) % 360 + 360) % 360 - 180; if (x === -180) x = 180; return x; };
 
 /**

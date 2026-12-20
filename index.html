@@ -100,7 +100,8 @@
     <button id="auswahlAnsichtTausch" title="Querschnitt und Seitenansicht tauschen" hidden>Ansicht tauschen</button>
     <button id="auswahlGrundriss" title="Die Seiten des markierten Grundrisses werden die Längen des markierten Profils" hidden>Längen aus Grundriss</button>
     <button id="auswahlSumme" title="Gesamtlänge dieses Umrisses: Seitenmaße in Metern, Summe daneben (für die Abrechnung)" hidden>Gesamtlänge ein</button>
-    <button id="auswahlWinkel" title="Längen und Winkel der Schenkel ändern, Umschlag kennzeichnen" hidden>Winkel</button>
+    <button id="auswahlWinkel" title="Längen und Winkel der Schenkel ändern, Umschlag kennzeichnen" hidden>Bemaßen</button>
+    <button id="auswahlLaenge" title="Längen und Abschnitte dieses Kantteils, mit Lage (z. B. Traufe Nord)" hidden>Länge</button>
     <button id="auswahlStil" title="Aktuelle Farbe und Stärke übernehmen">Farbe/Stärke</button>
     <button id="auswahlLoeschen" class="warn" title="Markiertes löschen">Löschen</button>
   </div>
@@ -242,6 +243,13 @@
   <button data-form="bogen" title="Halbbogen: über die Breite ziehen"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 0 1 16 0"/></svg><small>Halbbogen</small></button>
   <button data-form="mass" title="Maßlinie ziehen, oder einen Schenkel antippen und das Maß eingeben"><svg viewBox="0 0 24 24"><path d="M3 12h18M3 8v8M21 8v8M5 14l-2-4M23 14l-2-4"/></svg><small>Maß</small></button>
   <button data-form="pfeil" title="Pfeil: vom Anfang zur Spitze ziehen"><svg viewBox="0 0 24 24"><path d="M4 18L19 5"/><path d="M11 5h8v8"/></svg><small>Pfeil</small></button>
+  <div class="formTitel">Schraffuren</div>
+  <button data-form="schraffur-metall" title="Schraffur Metall: Fläche aufziehen"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><path d="M3 9l4-4M3 13l8-8M3 17l12-12M5 19l14-14M9 19l12-12M13 19l8-8M17 19l4-4"/></svg><small>Metall</small></button>
+  <button data-form="schraffur-mauerwerk" title="Schraffur Mauerwerk: Fläche aufziehen"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><path d="M3 12l7-7M5 19l14-14M12 19l9-9"/></svg><small>Mauerwerk</small></button>
+  <button data-form="schraffur-beton" title="Schraffur Beton: Fläche aufziehen"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><path d="M3 12l7-7M12 19l9-9"/><path d="M5 19l14-14" stroke-dasharray="3 2"/></svg><small>Beton</small></button>
+  <button data-form="schraffur-holz" title="Schraffur Holz: Fläche aufziehen"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><path d="M3 11l6-6M3 13l8-8M9 19l12-12M11 19l10-10"/></svg><small>Holz</small></button>
+  <button data-form="schraffur-daemmung" title="Schraffur Dämmung: Fläche aufziehen"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><path d="M3 5l8 14M11 5l8 14M11 5l-8 14M19 5l-8 14M19 5l2 4M21 15l-2 4"/></svg><small>Dämmung</small></button>
+  <button data-form="schraffur-kreuz" title="Kreuzschraffur: Fläche aufziehen"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><path d="M3 12l7-7M5 19l14-14M12 19l9-9M21 12l-7-7M19 19l-14-14M12 19l-9-9"/></svg><small>Kreuz</small></button>
 </div>
 
 <!-- Dialog: Standarddetails -->
@@ -263,7 +271,12 @@
     <span id="massWo"></span>
     <button id="massVor" aria-label="Schenkel danach">›</button>
   </div>
-  <input id="massEingabe" class="filter gross" inputmode="decimal" autocomplete="off" placeholder="z. B. 150">
+  <div class="massFeld"><input id="massEingabe" class="filter gross" inputmode="decimal" autocomplete="off" placeholder="z. B. 150"><button id="massPlus" type="button" aria-label="Plus: Maße zusammenrechnen" title="Maße zusammenrechnen, z. B. 15 + 2,5" hidden>+</button></div>
+  <div id="massWinkelZeile" class="winkelArt" hidden>
+    <label><input type="radio" name="massWinkelArt" id="massArtGrad" checked> Grad</label>
+    <label><input type="radio" name="massWinkelArt" id="massArtMeter"> Meterstab (cm)</label>
+    <label><input type="checkbox" id="massPlan"> Umschlag liegt plan auf (ohne Spalt)</label>
+  </div>
   <label class="haken" id="massAusZeile" hidden><input type="checkbox" id="massAus"> Zählt nicht zur Summe</label>
   <p id="massHinweis" class="hinweis">Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.</p>
   <div class="knoepfe">
@@ -278,7 +291,8 @@
 <!-- Dialog: mehrere Abschnitte eines Profils (Stück und Länge) -->
 <dialog id="dlgAbschnitte" class="dlg">
   <h2>Abschnitte</h2>
-  <p class="hinweis">Je Zeile ein Abschnitt dieses Profils: Stück und Länge in Metern.</p>
+  <p class="hinweis">Je Zeile ein Abschnitt dieses Profils: Stück, Länge und wo er sitzt (Lage, z. B. Traufe Nord).</p>
+  <datalist id="lageListe"><option value="Traufe Nord"><option value="Traufe Süd"><option value="Traufe Ost"><option value="Traufe West"><option value="Ortgang links"><option value="Ortgang rechts"><option value="First"><option value="Attika"><option value="Wandanschluss"><option value="Kehle"></datalist>
   <div id="abschnittListe" class="abschnitte"></div>
   <p id="abschnittSumme" class="hinweis"></p>
   <div class="knoepfe">

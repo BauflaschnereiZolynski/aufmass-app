@@ -2,14 +2,16 @@
 // Eigenständiger Baustein: kennt weder SharePoint noch Bedienleiste.
 // Das spätere Dashboard bindet ihn genauso ein wie die App selbst.
 
-import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei } from './formen.js';
-import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, zugPutzen, knickAendern, biegungen, biegewinkelText } from './winkel.js';
-import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, seiteText, abschnitteVon, abschnitteText, laengeText } from './zuschnitt.js';
+import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei, UMSCHLAG_SPALT } from './formen.js';
+import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, zugPutzen, knickAendern, biegungen, biegewinkelText, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
+import { schraffurLinien, SCHRAFFUREN } from './schraffur.js';
+import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, seiteText, abschnitteVon, abschnitteText, laengeText, lageZusatz } from './zuschnitt.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
 const KANTLISTE_ZEILE = 230; // Zeilenhöhe
 
+const MASSSTAB_MIN = 28; // v68: kürzester gezeichneter Schenkel, wenn die Zeichnung den Maßen folgt (Blatteinheiten)
 const HAND_AUSBLENDEN_MS = 5000; // blaue Kontrollwerte so lange nach vollständigem Z sichtbar
 const FINGER_TIPP_MS = 300, FINGER_TIPP_PX = 10;
 const STIFT_TIPP_MS = 350, STIFT_TIPP_PX = 8;
@@ -158,7 +160,7 @@ function bauteilBiegungen(el, alle = false) {
       if (l1 < 1e-6 || l2 < 1e-6) continue;
       const r1 = [(b[0] - a[0]) / l1, (b[1] - a[1]) / l1], r2 = [(d[0] - c[0]) / l2, (d[1] - c[1]) / l2];
       if (r1[0] * r2[0] + r1[1] * r2[1] > -0.96) continue; // kein Umschlag (läuft nicht gegenläufig zurück)
-      liste.push({ p: [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2], grad: 180, u: r1, v: r1, i: j, umschlag: true, weg: r1 });
+      liste.push({ p: [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2], grad: 180, u: r1, v: r1, i: j, umschlag: true, weg: r1, plan: Math.hypot(c[0] - b[0], c[1] - b[1]) < PLAN_GRENZE });
     }
   }
   return liste;
@@ -221,7 +223,7 @@ function winkelPlaetze(el, T, r, belegt = [], zahlen = [], art = 'schief') {
       const w = wahl.find(([x, st]) => frei(px + wx * x, py + wy * x, px, py, st)) || wahl[0];
       cx = px + wx * w[0]; cy = py + wy * w[0]; strich = w[1];
     }
-    liste.push({ minX: cx - r, maxX: cx + r, minY: cy - r, maxY: cy + r, el, ecke: b.i, grad: b.grad, px, py, r, strich, ...(art === 'standard' ? { standard: true } : {}), ...(b.umschlag ? { umschlag: true } : {}) });
+    liste.push({ minX: cx - r, maxX: cx + r, minY: cy - r, maxY: cy + r, el, ecke: b.i, grad: b.grad, px, py, r, strich, ...(art === 'standard' ? { standard: true } : {}), ...(b.umschlag ? { umschlag: true } : {}), ...(b.plan ? { plan: true } : {}) });
   }
   return liste;
 }
@@ -238,7 +240,11 @@ function winkelScheibenZeichnen(ctx, liste) {
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = l.standard ? '#6b7280' : '#222222'; ctx.font = `bold ${Math.round(r * 0.78)}px sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(biegewinkelText(l.grad), cx, cy + r * 0.04);
+    if (l.plan) {
+      // v68: Umschlag liegt plan auf (ohne Spalt): Wort unter der Zahl
+      ctx.font = `bold ${Math.round(r * 0.6)}px sans-serif`; ctx.fillText(biegewinkelText(l.grad), cx, cy - r * 0.26);
+      ctx.font = `${Math.round(r * 0.5)}px sans-serif`; ctx.fillText('plan', cx, cy + r * 0.36);
+    } else ctx.fillText(biegewinkelText(l.grad), cx, cy + r * 0.04);
     ctx.restore();
   }
 }
@@ -441,6 +447,8 @@ export class Editor {
       const mz = this._massZahlBei(p);
       if (mz) { this.aktuell = { id: e.pointerId, mTipp: mz, start: p }; return; }
     }
+    // v68: Markierung aus einem Tipp (Menü des Teils) endet, sobald weitergezeichnet wird
+    if (this._teilWahl && this.werkzeug !== 'auswahl' && this.auswahl.length) { this._teilWahl = false; this.auswahl = []; this._auswahlMelden(); }
     if (this.werkzeug === 'form') {
       this.aktuell = { id: e.pointerId, form: true, a: p, b: p };
     } else if (this.werkzeug === 'stift' || this.werkzeug === 'korrektur') {
@@ -727,7 +735,8 @@ export class Editor {
   // Gedruckte Maßzahl unter p (Schenkel eines Kantteils oder Seite eines Umrisses)
   _massZahlBei(p) {
     const tol = 8 / this.view.s;
-    return (this._mLabels || []).find(l => p[0] > l.minX - tol && p[0] < l.maxX + tol && p[1] > l.minY - tol && p[1] < l.maxY + tol) || null;
+    // v68: das "?" eines Schenkels ohne Maß zählt nur genau auf dem Zeichen, damit ein Tipp auf die Linie weiter den Schenkel wählt
+    return (this._mLabels || []).find(l => { const t = l.offen ? 0 : tol; return p[0] > l.minX - t && p[0] < l.maxX + t && p[1] > l.minY - t && p[1] < l.maxY + t; }) || null;
   }
   // Seite eines Umrisses mit Gesamtlänge unter p
   _seiteBei(p) {
@@ -751,7 +760,17 @@ export class Editor {
     }
     return best;
   }
+  /** v68: Tipp auf eine Maßzahl oder ins Positionsfenster markiert das Teil: das Menü mit allen Knöpfen erscheint, in jedem Werkzeug */
+  teilWaehlen(el) {
+    if (!el || !this.elemente.includes(el)) return;
+    if (this.auswahl.length === 1 && this.auswahl[0] === el) { this._auswahlMelden(); return; }
+    this.auswahl = [el];
+    this._teilWahl = this.werkzeug !== 'auswahl';
+    this._auswahlMelden();
+    this.zeichnen();
+  }
   _massFragen(t) {
+    this.teilWaehlen(t.el);
     if (t.seite) this.hooks.onMassAnfrage?.({ seite: t.el, index: t.i, wert: t.el.seiten?.[t.i], hand: t.el.seitenHand?.[t.i] });
     else this.hooks.onMassAnfrage?.({ bauteil: t.el, index: t.i, wert: t.el.masse?.[t.i], hand: t.el.masseHand?.[t.i] });
   }
@@ -762,11 +781,12 @@ export class Editor {
       else if (versteckt) this.handWerteZeigen(el);
       else this.hooks.onMassAnfrage?.({ bauteil: el, index: i, wert: el.masse?.[i], hand: el.masseHand?.[i] });
     } else if (a.wTipp) {
-      if (this.winkelAenderbar(a.wTipp.el)) this.hooks.onMassAnfrage?.({ winkelVon: a.wTipp.el, ecke: a.wTipp.ecke, wert: Math.ceil(a.wTipp.grad - 0.05) });
+      if (this.winkelAenderbar(a.wTipp.el)) this.hooks.onMassAnfrage?.({ winkelVon: a.wTipp.el, ecke: a.wTipp.ecke, wert: Math.ceil(a.wTipp.grad - 0.05), plan: !!a.wTipp.plan });
     } else if (a.lTipp) {
       this.hooks.onMassAnfrage?.({ laengeVon: a.lTipp.el, wert: a.lTipp.el.laenge });
     } else if (a.zTipp) {
       // erster Tipp wählt das Teil für die Länge (die nächste geschriebene Zahl wird L), zweiter zeigt die Handmaße
+      this.teilWaehlen(a.zTipp.el); // v68: volles Menü des Kantteils
       if (this.laengeGewaehlt() === a.zTipp.el) this.handWerteZeigen(a.zTipp.el);
       else this.laengeWaehlen(a.zTipp.el);
     } else if (a.sTipp) {
@@ -806,6 +826,13 @@ export class Editor {
         return { typ: 'mass', punkte: [a, winkelFangen(a, b)], text: '', farbe, breite: Math.min(breite, 8), groesse: TEXTGROESSEN[this.staerke] };
       case 'pfeil':
         return { typ: 'pfeil', punkte: [a, winkelFangen(a, b)], farbe, breite };
+      default: {
+        // v68: Schraffur (Unterkategorie der Formen): Rechteck mit Linien der gewählten Art
+        const art = String(this.formTyp).startsWith('schraffur-') ? this.formTyp.slice(10) : '';
+        if (!SCHRAFFUREN[art]) return null;
+        const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+        return { typ: 'vieleck', punkte: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], farbe, breite: Math.min(breite, 4), schraffur: art };
+      }
     }
     return null;
   }
@@ -861,6 +888,8 @@ export class Editor {
     if (n.includes('s')) sy = (p[1] - r.minY) / h;
     if (n.includes('n')) sy = (r.maxY - p[1]) / h;
     if (n.length === 2) { const s = Math.max(sx, sy); sx = s; sy = s; } // Ecke: gleiches Verhältnis
+    // v68 (Stefan, 20.12.2026): Kantteile und bemaßte Umrisse wachsen auch an den Seitenpunkten als Ganzes, Winkel und Maße bleiben
+    else if (this.auswahl.some(el => istBauteil(el) || (istUmriss(el) && (el.summe || (el.seiten && Object.keys(el.seiten).length))))) { const s = n === 'e' || n === 'w' ? sx : sy; sx = s; sy = s; }
     sx = Math.max(sx, 0.05); sy = Math.max(sy, 0.05);
     a.orig.forEach((o, i) => {
       const el = this.auswahl[i];
@@ -1296,18 +1325,18 @@ export class Editor {
 
   /** Abschnitte eines Kantteils setzen: [{stueck, laenge}]; einer wird zu laenge/stueck, keiner entfernt die Länge */
   abschnitteSetzen(el, liste) {
-    const l = (liste || []).filter(a => a && a.laenge > 0).map(a => ({ stueck: a.stueck > 0 ? Math.round(a.stueck) : 1, laenge: Math.round(a.laenge * 1000) / 1000, ...(a.zugabe > 0 ? { zugabe: Math.round(a.zugabe * 100) / 100 } : {}) }));
+    const l = (liste || []).filter(a => a && a.laenge > 0).map(a => ({ stueck: a.stueck > 0 ? Math.round(a.stueck) : 1, laenge: Math.round(a.laenge * 1000) / 1000, ...(a.zugabe > 0 ? { zugabe: Math.round(a.zugabe * 100) / 100 } : {}), ...(a.lage && String(a.lage).trim() ? { lage: String(a.lage).trim().slice(0, 40) } : {}) }));
     this._sichern();
-    delete el.abschnitte; delete el.zugabe;
+    delete el.abschnitte; delete el.zugabe; delete el.lage;
     if (!l.length) { delete el.laenge; }
-    else if (l.length === 1) { el.laenge = l[0].laenge; if (l[0].stueck > 1) el.stueck = l[0].stueck; else delete el.stueck; if (l[0].zugabe) el.zugabe = l[0].zugabe; }
+    else if (l.length === 1) { el.laenge = l[0].laenge; if (l[0].stueck > 1) el.stueck = l[0].stueck; else delete el.stueck; if (l[0].zugabe) el.zugabe = l[0].zugabe; if (l[0].lage) el.lage = l[0].lage; }
     else { el.abschnitte = l; delete el.laenge; delete el.stueck; }
     this._geaendert();
   }
   abschnitte(el) { return abschnitteVon(el); }
   kantliste() { return kantliste(this.elemente); }
   /** Biegewinkel eines Kantteils als Text (z. B. ['55°', '135°']), wie sie am Blatt in den Scheiben stehen */
-  biegewinkelListe(el) { return bauteilBiegungen(el).map(b => biegewinkelText(b.grad)); }
+  biegewinkelListe(el) { return [...bauteilBiegungen(el).map(b => biegewinkelText(b.grad)), ...bauteilBiegungen(el, true).filter(b => b.plan).map(() => 'Umschlag plan')]; }
 
   /**
    * Kleine Abbildung eines Kantteils mit den Maßen an den Schenkeln, eingepasst in das Feld
@@ -1437,7 +1466,7 @@ export class Editor {
         const zh = 40, n = zeigen.length + (zeigen.length < k.abschnitte.length ? 1 : 0) + 1;
         let yy = oben + (KANTLISTE_ZEILE - n * zh) / 2;
         ctx.font = '36px sans-serif';
-        for (const a of zeigen) { ctx.fillText(String(a.stueck), X.stueck, yy); ctx.fillText(meterText(a.laenge) + (a.zugabe > 0 ? ` + ${zahlText(a.zugabe)} cm` : ''), X.laenge, yy); yy += zh; }
+        for (const a of zeigen) { ctx.fillText(String(a.stueck), X.stueck, yy); ctx.fillText(meterText(a.laenge) + (a.zugabe > 0 ? ` + ${zahlText(a.zugabe)} cm` : '') + lageZusatz(a), X.laenge, yy); yy += zh; }
         if (zeigen.length < k.abschnitte.length) { ctx.fillText(`und ${k.abschnitte.length - zeigen.length} weitere`, X.laenge, yy); yy += zh; }
         ctx.fillStyle = '#555b66'; ctx.font = 'bold 34px sans-serif';
         ctx.fillText(`gesamt ${k.stueck} Stück, ${meterText(k.meter)} m`, X.laenge, yy + 4);
@@ -1475,6 +1504,7 @@ export class Editor {
     el.masseHand = { ...(el.masseHand || {}) };
     if (wert == null || wert === '') { delete el.masse[i]; delete el.masseHand[i]; }
     else { el.masse[i] = wert; if (hand) el.masseHand[i] = hand; else delete el.masseHand[i]; }
+    this._massstab(el);
     this._geaendert();
   }
   // ---------- Umriss mit Gesamtlänge (Meter) ----------
@@ -1551,6 +1581,7 @@ export class Editor {
     }
     this.elemente = this.elemente.filter(x => !weg.has(x));
     this.auswahl = this.auswahl.filter(x => !weg.has(x));
+    for (const el of new Set(gueltig.filter(h => h.feld === 'masse').map(h => h.el))) this._massstab(el); // v68: jetzt gedruckt, die Zeichnung folgt den Maßen
     this._geaendert();
     return gueltig.length;
   }
@@ -1628,8 +1659,9 @@ export class Editor {
       const trifft = (q) => q.maxX + m >= x && q.minX - m <= x + tw && q.maxY + m >= y && q.minY - m <= y + th;
       return !andere.some(trifft) && !this._zLabels.some(l => trifft(l.kasten || l)) && !(this._sLabels || []).some(trifft) && !(this._wLabels || []).some(trifft) && !(this._mLabels || []).some(trifft);
     };
+    const klemmen = ([x, y]) => [Math.min(Math.max(x, 20), Math.max(20, BLATT_BREITE - 20 - tw)), Math.min(Math.max(y, oben), Math.max(oben, unten - th))]; // v68: nie über den Blattrand
     const erster = plaetze.find(frei);
-    if (erster || !darunter) return erster || plaetze[0];
+    if (erster || !darunter) return erster || klemmen(plaetze[0]);
     // v51: nichts frei am Teil: in wachsendem Abstand ringsum suchen, damit das Kästchen nie auf etwas liegt
     for (let k = 1; k <= 8; k++) {
       const d = k * 90;
@@ -1637,7 +1669,7 @@ export class Editor {
       const treffer = ring.find(frei);
       if (treffer) return treffer;
     }
-    return plaetze[0];
+    return klemmen(plaetze[0]);
   }
 
   // Eingetippte Maße an den Schenkeln und Z neben dem Bauteil
@@ -1648,7 +1680,7 @@ export class Editor {
     this._mLabels = [];
     this._wLabels = [];
     // Maßzahl in Druckschrift mittig am Schenkel, merkt sich ihre Lage zum Antippen
-    const zahlAmSchenkel = (el, i, text, gr, seite) => {
+    const zahlAmSchenkel = (el, i, text, gr, seite, offen = false) => {
       const st = schenkelStrecke(el, +i);
       const a = st.a, b = st.b;
       if (!a || !b) return;
@@ -1715,7 +1747,7 @@ export class Editor {
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(text, k.mx, k.my);
       ctx.restore();
-      this._mLabels.push({ minX: k.minX, maxX: k.maxX, minY: k.minY, maxY: k.maxY, el, i: +i, seite });
+      this._mLabels.push({ minX: k.minX, maxX: k.maxX, minY: k.minY, maxY: k.maxY, el, i: +i, seite, ...(offen ? { offen: true } : {}) });
     };
     // Umrisse mit eingeschalteter Gesamtlänge: Seitenmaße in Metern und die Summe daneben
     for (const el of this.elemente) {
@@ -1754,6 +1786,19 @@ export class Editor {
       }
       ctx.restore();
     }
+    // v68 (Stefan, 20.12.2026): Jeder Schenkel zeigt von Haus aus sein Maß. Fehlt es, steht am Bildschirm ein "?" zum Antippen
+    // (bei Profilen ab zwei Schenkeln auch ganz ohne Maß; nicht im Druck).
+    const zeigtAlles = (el) => this._amBildschirm && istBauteil(el) && (bemasstSet.has(el) || (el.typ !== 'strich' && schenkelListe(el).length >= 2));
+    const bemasstSet = new Set(mitMass);
+    if (this._amBildschirm) for (const el of this.elemente) {
+      if (!zeigtAlles(el)) continue;
+      const werte = zuschnitt(el, this.elemente).werte;
+      ctx.save();
+      ctx.fillStyle = '#c62828';
+      ctx.font = '50px sans-serif';
+      for (const i of schenkelListe(el)) if (werte[i] == null && !el.masseHand?.[i]) zahlAmSchenkel(el, i, '?', 50, false, true);
+      ctx.restore();
+    }
     for (const el of mitMass) {
       const scheiben = winkelPlaetze(el, (q) => q, WINKEL_R, this._wLabels, this._mLabels);
       this._wLabels.push(...scheiben);
@@ -1779,7 +1824,7 @@ export class Editor {
       if (!istBauteil(el)) continue;
       const z = zuschnitt(el, this.elemente);
       const anzahl = Object.keys(z.werte).length;
-      if (!anzahl) continue;
+      if (!anzahl && !zeigtAlles(el)) continue;
       const istSeite = blechVon.has(el), hatSeite = paare.has(el), kz = zeileVon.get(el);
       const fehltRot = () => {
         if (!(z.fehlend && this._amBildschirm)) return;
@@ -1822,8 +1867,8 @@ export class Editor {
       let zeilen;
       if (istSeite) zeilen = []; // Stück und Länge stehen am Blech
       else if (hatSeite) zeilen = kz ? [kz.laenge == null ? `${kz.stueck} × ?` : `${kz.stueck} × ${meterText(kz.laenge)} m`, kz.z != null && kz.ansicht.laengeCm != null ? `Zuschnitt ${zahlText(kz.z)} × ${zahlText(kz.ansicht.laengeCm)} cm` : 'Zuschnitt ?'] : [];
-      else zeilen = abschn.length === 1 && abschn[0].stueck === 1 ? [`L = ${laengeText(abschn[0])}`]
-        : abschn.map(a => `${a.stueck} × ${laengeText(a)}`);
+      else zeilen = abschn.length === 1 && abschn[0].stueck === 1 ? [`L = ${laengeText(abschn[0])}${lageZusatz(abschn[0])}`]
+        : abschn.map(a => `${a.stueck} × ${laengeText(a)}${lageZusatz(a)}`);
       if (lGewaehlt) zeilen.push(abschn.length ? '+ ?' : 'L = ?');
       const zw = ctx.measureText(text).width;
       const stempelAb = el.konisch ? ctx.measureText('  ').width : 0, stempelBreit = el.konisch ? gr * 4.6 : 0;
@@ -1831,7 +1876,12 @@ export class Editor {
       const lw = Math.max(0, ...zeilen.map(t => ctx.measureText(t).width));
       const tw = Math.max(zw + stempelAb + stempelBreit, lw), th = gr + 6 + zeilen.length * zh;
       // von Hand verschoben (el.zOff, relativ zum Rahmen des Teils) oder freier Platz am Teil, zuerst darunter
-      const [zx, zy] = Array.isArray(el.zOff) ? [r.minX + el.zOff[0], r.minY + el.zOff[1]] : this._zPlatz(el, r, tw + 2 * pad, th + 2 * pad, true).map(v => v + pad);
+      let [zx, zy] = Array.isArray(el.zOff) ? [r.minX + el.zOff[0], r.minY + el.zOff[1]] : this._zPlatz(el, r, tw + 2 * pad, th + 2 * pad, true).map(v => v + pad);
+      if (Array.isArray(el.zOff)) {
+        // v68 (Stefan, 20.12.2026): hängt das verschobene Fenster über den Blattrand, sucht es sich wieder selbst einen freien Platz (nicht in der Bemaßung)
+        const s0 = Math.max(0, Math.floor(r.minY / SEITE)) * SEITE;
+        if (zx - pad < 0 || zx + tw + pad > BLATT_BREITE || zy - pad < s0 + KOPF_HOEHE || zy + th + pad > s0 + BLATT_HOEHE) [zx, zy] = this._zPlatz(el, r, tw + 2 * pad, th + 2 * pad, true).map(v => v + pad);
+      }
       ctx.save();
       ctx.fillStyle = lGewaehlt ? 'rgba(227,239,252,0.96)' : 'rgba(255,255,255,0.92)';
       ctx.strokeStyle = lGewaehlt ? '#1565c0' : (z.fehlend ? '#c62828' : '#b9bfc9');
@@ -2201,6 +2251,45 @@ export class Editor {
     if (!s) { this._geaendert(); return false; }
     const ende = knickAendern(t.schenkel, t.schenkel.indexOf(s), () => { if (grad >= 180) { s.umschlag = true; s.winkel = 0; } else { s.umschlag = false; delete s.spalt; s.winkel = 180 - grad; } });
     return this.schenkelTabelleSetzen(el, t.schenkel, true, ende);
+  }
+  /** v68: Umschlag an der Scheibe (ecke = Anfang des Verbinders) plan aufliegend (ohne Spalt) oder offen setzen */
+  umschlagPlanSetzen(el, ecke, plan) {
+    const t = this.elemente.includes(el) ? this.schenkelTabelle(el) : null;
+    const s = t?.schenkel.find(x => x.umschlag && x.ab === ecke + 1);
+    if (!s || (s.spalt < PLAN_GRENZE) === !!plan) return false;
+    s.spalt = plan ? PLAN_SPALT : UMSCHLAG_SPALT;
+    const mOff = el.mOff;
+    const ok = this.schenkelTabelleSetzen(el, t.schenkel);
+    if (ok && mOff) el.mOff = mOff;
+    return ok;
+  }
+  /**
+   * v68 (Stefan, 20.12.2026): Die Zeichnung folgt den Maßen. Haben mindestens zwei Schenkel ein gedrucktes Maß, bekommen sie
+   * Längen im Verhältnis ihrer Maße; Winkel und Gesamtgröße bleiben, das Teil bleibt an seiner Stelle (Mitte).
+   * Sehr kurze Schenkel bleiben sichtbar (MASSSTAB_MIN). Nicht, solange geschriebene Zahlen am Teil stehen.
+   */
+  _massstab(el) {
+    if (!el || el.kantteil === false || Object.keys(el.masseHand || {}).length) return false;
+    const t = this.schenkelTabelle(el);
+    if (!t) return false;
+    const seg = schenkelSegmente(t.schenkel);
+    const paare = t.schenkel.map((s, k) => ({ s, m: el.masse?.[seg[k]] })).filter(x => x.m > 0 && !x.s.ohne && x.s.laenge > 0);
+    if (paare.length < 2) return false;
+    const frei = paare.filter(x => x.s.laenge > MASSSTAB_MIN + 0.5), basis = frei.length ? frei : paare;
+    const k = basis.reduce((a, x) => a + x.s.laenge, 0) / basis.reduce((a, x) => a + x.m, 0);
+    let neu = false;
+    for (const x of paare) {
+      const l = Math.max(MASSSTAB_MIN, Math.round(x.m * k * 10) / 10);
+      if (Math.abs(l - x.s.laenge) > 1) { x.s.laenge = l; neu = true; }
+    }
+    if (!neu) return false;
+    const z = schenkelZuZug(el.punkte[0], t.schenkel);
+    if (z.punkte.length !== el.punkte.length) return false;
+    const mitte = (P) => { const xs = P.map(q => q[0]), ys = P.map(q => q[1]); return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]; };
+    const a = mitte(el.punkte), b = mitte(z.punkte), dx = a[0] - b[0], dy = a[1] - b[1];
+    el.punkte = z.punkte.map(q => [Math.round((q[0] + dx) * 10) / 10, Math.round((q[1] + dy) * 10) / 10]);
+    el.ohneMass = z.ohneMass;
+    return true;
   }
   /** Nächste Winkelscheibe zu p (für den geschriebenen Winkel) */
   winkelNahe(p, maxAbstand) {
@@ -2740,6 +2829,11 @@ export class Editor {
         }
         if (el.typ === 'vieleck') ctx.closePath();
         ctx.stroke();
+        if (el.typ === 'vieleck' && el.schraffur) {
+          ctx.lineWidth = Math.max(2, Math.min(el.breite, 4) * 0.75); ctx.lineCap = 'butt';
+          for (const l of schraffurLinien(el.punkte, el.schraffur)) { ctx.setLineDash(l.strich ? [26, 16] : []); ctx.beginPath(); ctx.moveTo(l.a[0], l.a[1]); ctx.lineTo(l.b[0], l.b[1]); ctx.stroke(); }
+          ctx.setLineDash([]);
+        }
         break;
       case 'kreis':
         ctx.arc(el.cx, el.cy, el.r, 0, Math.PI * 2);
