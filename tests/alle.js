@@ -2055,6 +2055,30 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(r.bogen, true, 'Vorschau mit demselben Spalt');
   });
 
+  await test('Fassung 72: Langes Drücken beim Ziehen an den Anfassern schaltet nicht auf den Radierer', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor, c = e.canvas;
+      e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8 }]);
+      e.werkzeug = 'auswahl';
+      const menue = () => c.dispatchEvent(new PointerEvent('contextmenu', { pointerType: 'pen', bubbles: true, cancelable: true }));
+      const erg = {};
+      for (const art of ['skalieren', 'drehen', 'ziehen']) {
+        e._knopfZeit = 0; e.aktuell = { id: 5, [art]: true };
+        menue();
+        erg[art] = [e.werkzeug, e.auswahl.length];
+      }
+      e.aktuell = null; e._knopfZeit = 0;
+      menue(); // ohne Griff: Knopf am Stift wie bisher
+      erg.knopf = e.werkzeug;
+      e._knopfZeit = 0; menue();
+      erg.zurueck = e.werkzeug;
+      return erg;
+    });
+    gleich([r.skalieren, r.drehen, r.ziehen], [['auswahl', 1], ['auswahl', 1], ['auswahl', 1]], 'Werkzeug und Auswahl bleiben');
+    gleich([r.knopf, r.zurueck], ['radierer', 'auswahl'], 'Knopf am Stift schaltet weiter um');
+  });
+
   await test('Fassung 70: Einzeichnen öffnet ein leeres Blatt mit dem Plan, speichert nicht von selbst und fragt beim Zurück', async () => {
     await leeren();
     await ed(() => { const e = window.aufmassApp.editor; e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8 }]); });
