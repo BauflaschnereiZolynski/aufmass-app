@@ -1,11 +1,11 @@
 // Aufmaß-App: verbindet Zeichenfläche, Bedienleiste und SharePoint.
 
 import { Editor, STAERKEN, INFO_KNOPF } from './editor.js';
-import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor } from './details.js';
+import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor, zugPfad } from './details.js';
 import { zahlAus, summeAus, schenkelStrecke, meterAus, meterText, seiteText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe, lageZusatz } from './zuschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
-import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, meterstabZuGrad, gradZuMeterstab } from './winkel.js';
+import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, meterstabZuGrad, gradZuMeterstab, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
 import { pdfAusCanvas } from './pdf.js';
 import { pdfVektor } from './pdfvektor.js';
 import { CONFIG } from './config.js';
@@ -22,6 +22,7 @@ const editor = new Editor($('blatt'), {
   onAenderung: () => { ungespeichert = true; entwurfMerken(); },
   onTextAnfrage: textDialog,
   onZustand: knoepfeAktualisieren,
+  onGemessen: (el) => gemessen(el),
   // v52: Wird hier gerade eine Zahl geschrieben? Dann zählt ein Tipp nicht als Antippen von Linie oder Anzeige.
   schreibtBei: (p) => neueStriche.length > 0 && !weitWeg({ minX: p[0], maxX: p[0], minY: p[1], maxY: p[1] }),
   onStiftKnopf: (an) => toast(an ? 'Radierer an. Knopf am Stift und tippen schaltet zurück.' : 'Radierer aus.'),
@@ -242,6 +243,25 @@ function plusTeilen(klein) {
   }
   return null;
 }
+// v70 (Stefan, 20.12.2026): "15 - 2,5" geschrieben: ein einzelner waagrechter gerader Strich auf halber Höhe, links und rechts davon Ziffern.
+// Der Strich berührt keine andere Ziffer in der Breite (sonst wäre es der Querstrich einer 7, 5 oder 4).
+function minusTeilen(klein) {
+  if (klein.length < 3) return null;
+  const ganz = hs.stricheRahmen(klein), H = ganz.maxY - ganz.minY || 1;
+  for (let i = 0; i < klein.length; i++) {
+    const q = klein[i].punkte, a = q[0], b = q[q.length - 1], sehne = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let weg = 0; for (let k = 1; k < q.length; k++) weg += Math.hypot(q[k][0] - q[k - 1][0], q[k][1] - q[k - 1][1]);
+    let w = Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI) % 180; if (w > 90) w = 180 - w;
+    if (sehne < Math.max(12, 0.22 * H) || weg / sehne > 1.25 || w > 20) continue;
+    const r = hs.stricheRahmen([klein[i]]), my = (r.minY + r.maxY) / 2;
+    if (my < ganz.minY + 0.25 * H || my > ganz.minY + 0.75 * H) continue;
+    const rest = klein.filter((_, n) => n !== i);
+    const links = rest.filter(st => hs.stricheRahmen([st]).maxX <= r.minX);
+    const rechts = rest.filter(st => hs.stricheRahmen([st]).minX >= r.maxX);
+    if (links.length && rechts.length && links.length + rechts.length === rest.length) return { links, rechts };
+  }
+  return null;
+}
 // "3 x 2" geschrieben: zwei gekreuzte gerade Striche zwischen Stückzahl und Länge
 function malTeilen(klein) {
   const gerade = (st) => {
@@ -445,6 +465,15 @@ async function handAuswerten(gruppe) {
       gelesen = { erg: { wert, text: String(wert).replace('.', ',') }, g, mitte: [(g.minX + g.maxX) / 2, (g.minY + g.maxY) / 2] };
     }
   }
+  // v70: "15 - 2,5" am Schenkel geschrieben: abziehen (12,5)
+  const minusS = !gelesen && !plusS ? minusTeilen(klein) : null;
+  if (minusS) {
+    const li = zahlLesen(minusS.links, minusS.links), re = zahlLesen(minusS.rechts, minusS.rechts);
+    if (li && re && li.erg.wert > re.erg.wert) {
+      const g = hs.stricheRahmen(klein), wert = Math.round((li.erg.wert - re.erg.wert) * 100) / 100;
+      gelesen = { erg: { wert, text: String(wert).replace('.', ',') }, g, mitte: [(g.minX + g.maxX) / 2, (g.minY + g.maxY) / 2] };
+    }
+  }
   if (!gelesen) gelesen = zahlLesen(klein, null, wahl);
   if (!gelesen) return;
   const { erg, g, mitte } = gelesen;
@@ -533,10 +562,11 @@ function massDialog(ziel) {
   $('massHinweis').textContent = istWinkel ? 'Biegewinkel wie an der Maschine: 0 = gerade, 90 = rechter Winkel. Das Teil dreht sich ab dieser Biegung mit, die Maße bleiben.' : istLaenge
     ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (3,0 = 3 m). Zugabe mit Plus in cm: 3,0 + 5.'
     : istSeite ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (12,5 = 12,50 m).' + (ziel.seite.summe ? ' Die Summe steht neben dem Umriss.' : '')
-    : 'Maß in cm, z. B. 15 oder 2,5. Mit Plus wird zusammengerechnet: 15 + 2,5 ergibt 17,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.';
+    : 'Maß in cm, z. B. 15 oder 2,5. Plus und Minus rechnen: 15 + 2,5 ergibt 17,5, 15 - 2,5 ergibt 12,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.';
   $('massEingabe').inputMode = istSeite || istLaenge ? 'text' : 'decimal';
   // v68: Plus-Knopf (die Zifferntastatur hat kein Plus) und Winkel wahlweise als Meterstabwinkel
   $('massPlus').hidden = !(istSchenkel && !istSeite);
+  $('massMinus').hidden = $('massPlus').hidden;
   $('massWinkelZeile').hidden = !istWinkel;
   if (istWinkel) { $('massPlan').checked = !!ziel.plan; $('massArtMeter').checked = winkelArt === 'meter' && gradZuMeterstab(180 - ziel.wert) != null; $('massArtGrad').checked = !$('massArtMeter').checked; winkelHinweis(); }
   $('massAusZeile').hidden = !istSeite || !ziel.seite.summe;
@@ -587,11 +617,13 @@ for (const id of ['massArtGrad', 'massArtMeter']) $(id).addEventListener('change
   winkelHinweis();
   $('massEingabe').focus(); $('massEingabe').select();
 });
-$('massPlus').onclick = () => {
+const massRechnen = (zeichen) => () => {
   const f = $('massEingabe'), t = f.value.trim();
-  if (t && !t.endsWith('+')) f.value = t + ' + ';
+  if (t && !/[+−-]$/.test(t)) f.value = `${t} ${zeichen} `;
   f.focus(); f.setSelectionRange(f.value.length, f.value.length);
 };
+$('massPlus').onclick = massRechnen('+');
+$('massMinus').onclick = massRechnen('-'); // v70
 $('dlgMass').addEventListener('close', () => editor.schenkelWaehlen(null));
 // Eingabe des Fensters übernehmen; false = ungültig, Fenster bleibt offen
 function massSpeichern() {
@@ -705,7 +737,68 @@ function formWaehlen(typ) {
   editor.formTyp = FORM_SYMBOLE[typ] ? typ : 'rechteck';
   $('formSymbol').innerHTML = FORM_SYMBOLE[editor.formTyp];
   speicher.schreiben('formTyp', editor.formTyp);
+  messLeisteZeigen();
 }
+
+// ---------- v70 (Stefan, 20.12.2026): Messen im Plan ----------
+// Form "Messen": Strecke ziehen, die Länge steht in Metern daran. Der Maßstab kommt aus "1 : n" (nur bei einem PDF-Plan,
+// dessen Papiergröße bekannt ist) oder aus einer Strecke, deren wahre Länge eingegeben wird (Eichen).
+let messOhne = new Set(); // Strecken, die für die Summe nicht mehr zählen ("Summe neu")
+let messStrecke = null;   // Strecke, an der geeicht wird
+function messLeisteZeigen() {
+  const l = $('messLeiste');
+  const an = editor.werkzeug === 'form' && editor.formTyp === 'messen';
+  l.hidden = !an;
+  if (!an) return;
+  const s = editor.messSumme(messOhne);
+  $('messStand').textContent = !editor.messen ? 'Noch kein Maßstab: erste Strecke ziehen'
+    : `Maßstab ${editor.messen.text || 'gesetzt'} · Summe ${s.meter.toFixed(2).replace('.', ',')} m (${s.anzahl} ${s.anzahl === 1 ? 'Strecke' : 'Strecken'})`;
+  $('messNeu').hidden = !editor.messen || !s.anzahl;
+}
+function gemessen(el) {
+  if (!editor.messen) massstabDialog(el);
+  messLeisteZeigen();
+}
+function massstabDialog(strecke = null) {
+  messStrecke = strecke || editor.gemessene().pop() || null;
+  const papier = editor.planPapier();
+  $('messArtN').disabled = !papier;
+  $('messArtEichen').disabled = !messStrecke;
+  const eichen = !!messStrecke && (!papier || !/^1:/.test(editor.messen?.text || '1:'));
+  $('messArtEichen').checked = eichen;
+  $('messArtN').checked = !eichen && !!papier;
+  $('messN').value = /^1:(\d+)$/.exec(editor.messen?.text || '')?.[1] || '100';
+  $('messLaenge').value = '';
+  $('messHinweis').textContent = !papier && !messStrecke ? 'Bitte zuerst mit "Messen" eine Strecke über ein bekanntes Maß im Plan ziehen.'
+    : !papier ? 'Dieses Bild hat keine bekannte Papiergröße. Eichen: Strecke über ein bekanntes Maß ziehen und die wahre Länge eintragen.'
+      : 'Bei eingescannten Plänen stimmt der aufgedruckte Maßstab oft nicht genau. Sicherer ist Eichen an einem bekannten Maß.';
+  $('dlgMessen').showModal();
+  setTimeout(() => (eichen ? $('messLaenge') : $('messN')).focus(), 50);
+}
+$('messAbbrechen').onclick = () => $('dlgMessen').close();
+$('messOk').onclick = () => {
+  if ($('messArtN').checked && !$('messArtN').disabled) {
+    const n = zahlAus($('messN').value);
+    if (!(n > 0)) { toast('Bitte den Maßstab als Zahl eintragen, z. B. 100.'); return; }
+    editor.massstabSetzen(editor.planPapier() / n, `1:${String(n).replace('.', ',')}`);
+  } else if ($('messArtEichen').checked && messStrecke) {
+    const m = laengeInMetern($('messLaenge').value);
+    if (!(m > 0)) { toast('Bitte die wahre Länge der Strecke eintragen, z. B. 3,50.'); return; }
+    const [a, b] = messStrecke.punkte;
+    editor.massstabSetzen(Math.hypot(b[0] - a[0], b[1] - a[1]) / m, 'geeicht');
+  } else { toast('Bitte Maßstab oder Eichen wählen.'); return; }
+  $('dlgMessen').close();
+  messLeisteZeigen();
+};
+/** Eingabe beim Eichen: Zahl in Metern ("3,5" oder "3,50 m"), mit "cm" in Zentimetern */
+function laengeInMetern(text) {
+  const t = String(text || '').trim().toLowerCase();
+  const z = zahlAus(t.replace(/\s*(m|cm|mm)$/, ''));
+  if (!(z > 0)) return null;
+  return t.endsWith('mm') ? z / 1000 : t.endsWith('cm') ? z / 100 : z;
+}
+$('messMassstab').onclick = () => massstabDialog();
+$('messNeu').onclick = () => { messOhne = new Set(editor.gemessene()); messLeisteZeigen(); };
 document.querySelectorAll('#formMenu [data-form]').forEach(b => b.addEventListener('click', () => {
   formWaehlen(b.dataset.form);
   formMenuZeigen(false);
@@ -979,7 +1072,7 @@ function winkelBild() {
   const minX = Math.min(...pts.map(p => p[0])), minY = Math.min(...pts.map(p => p[1]));
   const w = Math.max(...pts.map(p => p[0])) - minX || 1, h = Math.max(...pts.map(p => p[1])) - minY || 1;
   const rand = Math.max(w, h) * 0.1, sw = Math.max(w, h) / 60;
-  const linie = (z, i) => `<polyline points="${z.punkte.map(p => `${(p[0] - minX).toFixed(1)},${(p[1] - minY).toFixed(1)}`).join(' ')}" fill="none" stroke="currentColor" stroke-opacity="${i === winkel.nr ? 1 : 0.35}" stroke-width="${sw.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const linie = (z, i) => `<path d="${zugPfad(z.punkte, z.ohneMass, (p) => [p[0] - minX, p[1] - minY])}" fill="none" stroke="currentColor" stroke-opacity="${i === winkel.nr ? 1 : 0.35}" stroke-width="${sw.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
   // Anfang des bearbeiteten Teils als Punkt, damit die Reihenfolge der Schenkel klar ist
   const a = zuege[winkel.nr].punkte[0];
   // v59: Der Schenkel (Länge) oder die Biegung (Winkel), die gerade bearbeitet wird, leuchtet in der Skizze
@@ -995,6 +1088,19 @@ function winkelBild() {
   }
   $('winkelBild').innerHTML = `<svg viewBox="${-rand} ${-rand} ${w + 2 * rand} ${h + 2 * rand}" preserveAspectRatio="xMidYMid meet">${zuege.map(linie).join('')}<circle cx="${(a[0] - minX).toFixed(1)}" cy="${(a[1] - minY).toFixed(1)}" r="${(sw * 2.2).toFixed(1)}" fill="#c0392b"/>${leucht}</svg>`;
 }
+// v70 (Stefan, 20.12.2026): Zuschnitt des Blechs gleich im Fenster, rechnet bei jeder Änderung mit.
+// Vorlage: Summe der Maße aus der Tabelle. Teil auf dem Blatt: Summe seiner Maße an den Schenkeln, die es noch gibt.
+function winkelZuschnitt(t) {
+  const f = $('winkelZ');
+  if (!t || t.fest) { f.hidden = true; return; }
+  const zaehlt = t.schenkel.filter(x => !x.ohne);
+  const masse = zaehlt.map(x => (winkel.profil ? x.mass : (x.quelleAb != null ? winkel.el?.masse?.[x.quelleAb] : null)));
+  const fehlt = masse.filter(m => !(m > 0)).length;
+  const summe = Math.round(masse.reduce((a, m) => a + (m > 0 ? m : 0), 0) * 100) / 100;
+  f.hidden = false;
+  f.classList.toggle('offen', fehlt > 0);
+  f.textContent = fehlt ? `Zuschnitt Z = ? (${fehlt} ${fehlt === 1 ? 'Schenkel' : 'Schenkel'} ohne Maß${summe ? `, bisher ${zahlDE(summe, 2)} cm` : ''})` : `Zuschnitt Z = ${zahlDE(summe, 2)} cm`;
+}
 function winkelZeigen() {
   const mehr = winkel.teile.length > 1;
   $('winkelWahl').hidden = !mehr;
@@ -1002,10 +1108,11 @@ function winkelZeigen() {
   const t = winkel.teile[winkel.nr], tab = $('winkelTabelle');
   tab.replaceChildren();
   winkelBild();
+  winkelZuschnitt(t);
   if (t.fest) { tab.insertRow().insertCell().textContent = 'Dieses Teil hat eine Rundung und bleibt unverändert.'; return; }
   const kopf = tab.insertRow();
   const vorlage = !!winkel.profil;
-  for (const x of ['Nr.', ...(vorlage ? ['Maß cm', 'Zeichnung mm'] : ['Länge mm']), 'Biegewinkel °', 'Seite', 'Umschlag', '']) { const th = document.createElement('th'); th.textContent = x; kopf.append(th); }
+  for (const x of ['Nr.', ...(vorlage ? ['Maß cm', 'Zeichnung mm'] : ['Länge mm']), 'Biegewinkel °', 'Seite', 'Umschlag', 'Zugedrückt', '']) { const th = document.createElement('th'); th.textContent = x; kopf.append(th); }
   const weg = (z, k) => {
     const c = z.insertCell();
     if (t.schenkel.length < 2) return;
@@ -1037,7 +1144,7 @@ function winkelZeigen() {
       z.insertCell().append(m);
     }
     { const i = eingabe(zahlDE(s.laenge / 10), (v) => { if (!(v > 0) || v > 2000) return false; s.laenge = v * 10; }); i.dataset.k = k; i.dataset.leucht = 'laenge'; z.insertCell().append(i); }
-    const zw = z.insertCell(), zs = z.insertCell(), zu = z.insertCell();
+    const zw = z.insertCell(), zs = z.insertCell(), zu = z.insertCell(), zd = z.insertCell();
     if (k === 0) {
       const i = eingabe(zahlDE(s.richtung || 0), (v) => { if (Math.abs(v) > 360) return false; s.richtung = v; });
       i.title = 'Richtung auf dem Blatt'; i.dataset.art = 'richtung'; i.dataset.k = k; i.dataset.leucht = 'laenge';
@@ -1067,6 +1174,11 @@ function winkelZeigen() {
     u.type = 'checkbox'; u.checked = !!s.umschlag; u.title = '180° Umschlag';
     u.onchange = () => { knick(() => { s.umschlag = u.checked; if (s.umschlag) s.winkel = 0; else { s.winkel = 90; delete s.spalt; } }); winkelZeigen(); };
     zu.append(u);
+    // v70 (Stefan, 20.12.2026): Umschlag zugedrückt (ohne Spalt) auch hier wählbar
+    const zg = document.createElement('input');
+    zg.type = 'checkbox'; zg.disabled = !s.umschlag; zg.checked = !!s.umschlag && s.spalt > 0 && s.spalt < PLAN_GRENZE; zg.title = 'Umschlag zugedrückt, ohne Spalt'; zg.dataset.art = 'zugedrueckt';
+    zg.onchange = () => { if (zg.checked) s.spalt = PLAN_SPALT; else delete s.spalt; winkelZeigen(); };
+    zd.append(zg);
     weg(z, k);
   });
 }
@@ -1258,6 +1370,15 @@ function auswahlLeisteZeigen(r) {
   if (y < 6) y = r.y + r.h + 18;
   x = Math.max(6, Math.min(x, flaeche.width - lw - 6));
   y = Math.max(6, Math.min(y, flaeche.height - lh - 6));
+  // v69 (Stefan, 20.12.2026): Geht das Menü genau unter dem Finger auf, trifft derselbe Tipp gleich einen Knopf (z. B. Konisch).
+  // Dann rückt es über oder unter die Tippstelle.
+  if (r.tipp) {
+    const tx = r.tipp.x - flaeche.left, ty = r.tipp.y - flaeche.top, rand = 28;
+    if (tx > x - rand && tx < x + lw + rand && ty > y - rand && ty < y + lh + rand) {
+      const oben = ty - rand - lh, unten = ty + rand;
+      y = oben >= 6 ? oben : Math.min(unten, flaeche.height - lh - 6);
+    }
+  }
   l.style.left = x + 'px';
   l.style.top = y + 'px';
 }
@@ -1344,14 +1465,17 @@ function toast(text, knopf = null, dauer = 3500) {
   toast._t = setTimeout(() => t.classList.remove('sichtbar'), dauer);
 }
 
-function frage(text, ja = 'OK', nein = 'Abbrechen') {
+/** @param offen v70: Fenster ohne Wahl geschlossen (Zurück-Taste) ergibt null statt hängen zu bleiben */
+function frage(text, ja = 'OK', nein = 'Abbrechen', offen = false) {
   return new Promise((ok) => {
     $('frageText').textContent = text;
     $('frageJa').textContent = ja;
     $('frageNein').textContent = nein;
     const d = $('dlgFrage');
-    $('frageJa').onclick = () => { d.close(); ok(true); };
-    $('frageNein').onclick = () => { d.close(); ok(false); };
+    let gewaehlt = false;
+    $('frageJa').onclick = () => { gewaehlt = true; d.close(); ok(true); };
+    $('frageNein').onclick = () => { gewaehlt = true; d.close(); ok(false); };
+    if (offen) d.addEventListener('close', () => { if (!gewaehlt) ok(null); }, { once: true });
     d.showModal();
   });
 }
@@ -1396,7 +1520,17 @@ let geoeffnet = null;
 function geoeffnetSetzen(basis) {
   geoeffnet = basis || null;
   speicher.schreiben('geoeffnet', geoeffnet);
+  einzeichnungSetzen(false);
 }
+// v70 (Stefan, 20.12.2026): Plan oder Bild zum Einzeichnen geöffnet. Solange die Einzeichnung nicht von Hand gespeichert wurde,
+// speichert die App sie nicht von selbst (sonst liegt beim Zurückgehen ungewollt eine Datei im Ordner).
+let einzeichnung = false;
+function einzeichnungSetzen(an) {
+  einzeichnung = !!an;
+  speicher.schreiben('einzeichnung', einzeichnung);
+}
+speicher.lesen('einzeichnung').then(v => { if (v === true) einzeichnung = true; }).catch(() => {});
+const nurVonHand = () => einzeichnung && !geoeffnet;
 speicher.lesen('geoeffnet').then(v => { if (typeof v === 'string' && v) geoeffnet = v; }).catch(() => {});
 
 function dateiname(endung, zusatz = '') {
@@ -1408,6 +1542,7 @@ function dateiname(endung, zusatz = '') {
 document.querySelectorAll('.wz').forEach(b => b.addEventListener('click', () => {
   if (b.dataset.wz === 'form') formMenuZeigen($('formMenu').hidden || editor.werkzeug !== 'form');
   editor.werkzeug = b.dataset.wz;
+  messLeisteZeigen();
   if (editor.werkzeug !== 'auswahl') editor.auswahlAufheben();
   document.querySelectorAll('.wz').forEach(x => x.classList.toggle('aktiv', x === b));
   speicher.schreiben('werkzeug', editor.werkzeug);
@@ -1443,6 +1578,7 @@ $('btnNeu').onclick = async () => {
 $('skizzenName').addEventListener('input', entwurfMerken);
 
 function knoepfeAktualisieren() {
+  messLeisteZeigen();
   $('btnZurueck').disabled = !editor.verlauf.length;
   $('btnVor').disabled = !editor.zukunft.length;
   $('btnRaster').classList.toggle('aktiv', editor.raster);
@@ -1763,6 +1899,7 @@ let autoGesperrt = false; // erstes Speichern ergab uneinheitliche Namen: nicht 
 async function autoSpeichern() {
   if (!ungespeichert || editor.istLeer() || speichertGerade) { if (ungespeichert) await entwurfSofort().catch(() => {}); return 'nichts'; }
   await entwurfSofort().catch(() => {});
+  if (nurVonHand()) return 'entwurf'; // v70: Einzeichnung nur über den Knopf Speichern
   if (!sp.istEingerichtet() || !sp.angemeldet() || !ordner || autoGesperrt) return 'entwurf';
   let dateien;
   try { dateien = await dateienErzeugen(true); } catch { return 'entwurf'; }
@@ -1783,6 +1920,22 @@ let gehtZurueck = false;
 async function zumDashboard() {
   if (gehtZurueck) return;
   gehtZurueck = true;
+  if (nurVonHand()) {
+    // v70: Einzeichnung wird nie von selbst abgelegt. Wurde gezeichnet, einmal fragen.
+    if (ungespeichert && !editor.istLeer()) {
+      const a = await frage('Die Einzeichnung ist noch nicht gespeichert.', 'Speichern', 'Verwerfen', true);
+      if (a !== false) {
+        gehtZurueck = false;
+        if (sessionStorage.getItem(HERKUNFT) != null) history.pushState({ aufmass: 1 }, ''); // Zurück-Taste wieder scharf
+        if (a) $('btnSpeichern').click();
+        return;
+      }
+    }
+    editor.leeren(); $('skizzenName').value = ''; einzeichnungSetzen(false); ungespeichert = false;
+    await entwurfSofort().catch(() => {});
+    location.replace(dashboardAdresse());
+    return;
+  }
   try {
     const erg = await autoSpeichern();
     if (erg === 'wartet') toast('Die Zeichnung wartet auf dem Tablet und wird nachgeladen, sobald SharePoint erreichbar ist.');
@@ -1830,25 +1983,50 @@ async function pdfSeitenBilder(blob) {
       const ctx = c.getContext('2d');
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
       await seite.render({ canvasContext: ctx, viewport: vp }).promise;
-      bilder.push({ url: c.toDataURL('image/jpeg', 0.85), w: c.width, h: c.height });
+      bilder.push({ url: c.toDataURL('image/jpeg', 0.85), w: c.width, h: c.height, papier: v1.width / 72 * 0.0254 }); // papier: Breite der Seite in Metern (für den Maßstab)
     }
     bilder.mehr = Math.max(0, doc.numPages - VORLAGE_SEITEN);
   } finally { try { doc.destroy(); } catch { /* schon zu */ } }
   return bilder;
 }
-async function vorlageHolen() {
+/** @param probe nur für Tests: { bilder } statt Anmeldung und Laden aus SharePoint */
+async function vorlageHolen(probe = null) {
   let v = null;
   try { v = JSON.parse(sessionStorage.getItem(VORLAGE) || 'null'); } catch { /* unlesbar */ }
   if (!v?.id) return;
-  if (!sp.istEingerichtet() || !sp.angemeldet()) { toast('Bitte oben rechts anmelden, dann wird die Datei zum Einzeichnen geladen.'); return; }
+  if (!probe && (!sp.istEingerichtet() || !sp.angemeldet())) { toast('Bitte oben rechts anmelden, dann wird die Datei zum Einzeichnen geladen.'); return; }
   sessionStorage.removeItem(VORLAGE);
+  // v70: vorherige Zeichnung an ihrem Platz sichern, dann leeres Blatt
+  let hinweis = '';
+  if (!editor.istLeer()) {
+    let erg = 'nichts';
+    if (ungespeichert) erg = await autoSpeichern().catch(() => 'entwurf');
+    if (erg === 'entwurf') {
+      await speicher.schreiben('entwurfVorher', { daten: editor.daten(), name: $('skizzenName').value, ordner, geoeffnet, zeit: Date.now() }).catch(() => {});
+      hinweis = ' Die vorherige Zeichnung war noch nicht in SharePoint, mit "Zurück" kommt sie wieder.';
+    }
+  }
+  editor.leeren();
+  geoeffnetSetzen(null);
+  $('skizzenName').value = `Einzeichnung ${String(v.name || '').replace(/\.[A-Za-z0-9]{2,5}$/, '')}`.slice(0, 120);
+  if (v.ordner?.pfad && !(ordner?.pfad === v.ordner.pfad && bibVon(ordner) === (v.bib || ''))) ordnerAnzeigen(v.ordner);
+  if (v.baustelle) {
+    const k = { ...editor.kopf, ...(v.bib ? { kunde: '', baustelle: v.baustelle, projektNr: '' } : kopfAusOrdnername(v.baustelle)) };
+    if (v.projektNr) k.projektNr = v.projektNr;
+    editor.kopfSetzen(k);
+    kopfAutomatisch();
+  }
+  einzeichnungSetzen(true);
+  ungespeichert = false; autoGesperrt = false;
   try {
     status('Lade Datei ...');
-    const blob = await sp.dateiBlob(v.id, lwVon(ordner));
-    const bilder = /\.pdf$/i.test(v.name) || blob.type === 'application/pdf' ? await pdfSeitenBilder(blob) : [await bildAusBlob(blob)];
+    const blob = probe ? null : await sp.dateiBlob(v.id, lwVon(ordner));
+    const bilder = probe ? probe.bilder : /\.pdf$/i.test(v.name) || blob.type === 'application/pdf' ? await pdfSeitenBilder(blob) : [await bildAusBlob(blob)];
     editor.hintergrundSetzen(bilder);
+    ungespeichert = false; // der Plan allein ist noch keine Einzeichnung
+    await entwurfSofort().catch(() => {});
     status('');
-    toast(`${v.name} liegt als Hintergrund auf ${bilder.length === 1 ? 'dem Blatt' : bilder.length + ' Blättern'}${bilder.mehr ? ` (${bilder.mehr} weitere Seiten nicht geladen)` : ''}. Speichern legt eine neue Datei an, das Original bleibt.`);
+    toast(`${v.name} liegt als Hintergrund auf ${bilder.length === 1 ? 'dem Blatt' : bilder.length + ' Blättern'}${bilder.mehr ? ` (${bilder.mehr} weitere Seiten nicht geladen)` : ''}. Gespeichert wird nur über "Speichern", als neue Datei in ${ordner?.name || 'dem Ordner'}.${hinweis}`, null, 9000);
   } catch (e) {
     status('');
     toast('Die Datei ließ sich nicht zum Einzeichnen laden: ' + fehlerArt(e).text + '.');
@@ -1966,6 +2144,12 @@ async function uebergabeAnnehmen() {
   if (zeichnung && !/[\\/:*?"<>|]/.test(zeichnung)) { // gespeicherte Zeichnung weiterbearbeiten: Ordner setzen, Skizze bleibt bis zum Öffnen
     if (!gleicherOrdner) ordnerAnzeigen(neuerOrdner());
     sessionStorage.setItem(WUNSCH, JSON.stringify({ pfad: ziel, name: zeichnung, bib }));
+    return;
+  }
+  if (vorlage) {
+    // v70: Einzeichnen öffnet immer ein leeres Blatt nur mit dem Plan. Geleert wird erst nach der Anmeldung (vorlageHolen),
+    // weil die vorherige Zeichnung vorher an ihrem eigenen Platz gesichert wird. Bis dahin bleibt alles, wie es ist.
+    sessionStorage.setItem(VORLAGE, JSON.stringify({ ...vorlage, ordner: neuerOrdner(), baustelle, projektNr, bib }));
     return;
   }
   if (!editor.istLeer() && (!gleicherOrdner || vorlage) && !(await frage(vorlage ? `"${vorlage.name}" zum Einzeichnen öffnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.` : `${bib ? 'Neue Skizze' : 'Neues Aufmaß'} für "${baustelle}" beginnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.`, vorlage ? 'Öffnen' : 'Neu beginnen'))) return;
@@ -2331,6 +2515,124 @@ async function entwurfSofort() {
   await speicher.schreiben('entwurf', { daten: editor.daten(), name: $('skizzenName').value, zeit: Date.now(), offen: ungespeichert });
 }
 
+// ---------- v70 (Stefan, 20.12.2026): Schreibfeld für Handschrift in den Fenstern mit Zahleneingabe ----------
+// Ein Feld am Rand des Fensters: mit dem Stift (oder Finger) eine Zahl schreiben, sie landet im markierten Eingabefeld.
+// Markiert ist das zuletzt angetippte Zahlenfeld, sonst das vom Fenster vorgegebene. Die Tastatur bleibt wie sie ist.
+const SCHREIB_PAUSE = 700;
+/** Striche des Schreibfelds lesen. @returns {{text:string, stueck?:string}|null} */
+function schreibLesen(striche, { rechnen = false, mal = false } = {}) {
+  const zahl = (st) => { const e = hs.zahlErkennen(st); return e && Number.isFinite(e.wert) && e.minP >= 0.35 ? (e.text || String(e.wert).replace('.', ',')) : null; };
+  if (mal) {
+    const m = malTeilen(striche);
+    if (m) { const a = zahl(m.links), b = zahl(m.rechts); if (a && b && /^\d+$/.test(a)) return { stueck: a, text: b }; }
+  }
+  if (rechnen) {
+    const pl = plusTeilen(striche);
+    if (pl) { const a = zahl(pl.links), b = zahl(pl.rechts); if (a && b) return { text: `${a} + ${b}` }; }
+    const mi = minusTeilen(striche);
+    if (mi) { const a = zahl(mi.links), b = zahl(mi.rechts); if (a && b) return { text: `${a} - ${b}` }; }
+  }
+  const t = zahl(striche);
+  return t ? { text: t } : null;
+}
+/**
+ * @param dlg Fenster
+ * @param o.wahl Auswahl der Zahlenfelder; o.start() liefert das Feld, das ohne Antippen gilt;
+ *   o.rechnen() Plus und Minus erlaubt; o.mal "3 x 2,5" füllt Stück und Länge der Zeile; o.unten Feld unter dem Inhalt statt rechts
+ */
+function schreibfeldEinbauen(dlg, o = {}) {
+  const wahl = o.wahl || 'input[inputmode="decimal"], input[inputmode="numeric"]';
+  const feld = document.createElement('div');
+  feld.className = 'schreibfeld';
+  const c = document.createElement('canvas');
+  const hinweis = document.createElement('small');
+  hinweis.textContent = 'Zahl hier schreiben';
+  feld.append(c, hinweis);
+  dlg.append(feld);
+  dlg.classList.add(o.unten ? 'schreibUnten' : 'schreibRechts');
+  let striche = [], akt = null, timer = 0, ziel = null;
+  const felder = () => [...dlg.querySelectorAll(wahl)].filter(i => !i.disabled && i.offsetParent !== null);
+  const zielSetzen = (i) => {
+    dlg.querySelectorAll('.schreibZiel').forEach(x => x.classList.remove('schreibZiel'));
+    ziel = i || null;
+    ziel?.classList.add('schreibZiel');
+  };
+  const zielHolen = () => {
+    if (ziel && dlg.contains(ziel) && ziel.offsetParent !== null) return ziel;
+    zielSetzen(o.start?.() || felder()[0] || null);
+    return ziel;
+  };
+  dlg.addEventListener('focusin', (e) => { if (e.target.matches?.(wahl)) zielSetzen(e.target); });
+  const malen = () => {
+    const d = devicePixelRatio || 1, r = c.getBoundingClientRect();
+    if (c.width !== Math.round(r.width * d) || c.height !== Math.round(r.height * d)) { c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); }
+    const ctx = c.getContext('2d');
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.clearRect(0, 0, r.width, r.height);
+    ctx.strokeStyle = '#1a2233'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const st of akt ? [...striche, akt] : striche) {
+      ctx.beginPath();
+      st.punkte.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+      if (st.punkte.length === 1) ctx.lineTo(st.punkte[0][0] + 0.1, st.punkte[0][1]);
+      ctx.stroke();
+    }
+  };
+  const setzen = (i, text) => {
+    i.value = text;
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+    i.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const auswerten = async () => {
+    const st = striche; striche = []; akt = null;
+    if (!st.length) return;
+    if (!hs.bereit()) { try { await hs.laden(); } catch { /* ohne Netz der Ziffern geht es nicht */ } }
+    const i = zielHolen();
+    const erg = hs.bereit() && i ? schreibLesen(st, { rechnen: !!o.rechnen?.(i), mal: !!o.mal }) : null;
+    malen();
+    if (!erg) { hinweis.textContent = i ? 'Nicht gelesen, bitte noch einmal' : 'Bitte zuerst ein Zahlenfeld antippen'; hinweis.classList.add('warn'); return; }
+    hinweis.textContent = 'Zahl hier schreiben'; hinweis.classList.remove('warn');
+    if (erg.stueck && o.mal) {
+      const zeile = i.closest(o.mal);
+      const stF = zeile?.querySelector('input[inputmode="numeric"]'), laF = zeile?.querySelector('input[inputmode="decimal"]');
+      if (stF && laF) { setzen(stF, erg.stueck); setzen(laF, erg.text); zielSetzen(laF); return; }
+    }
+    setzen(i, erg.text);
+    o.danach?.(i, zielSetzen);
+  };
+  const ort = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  c.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    clearTimeout(timer);
+    c.setPointerCapture?.(e.pointerId);
+    akt = { punkte: [ort(e)] };
+    malen();
+  });
+  c.addEventListener('pointermove', (e) => { if (!akt) return; akt.punkte.push(ort(e)); malen(); });
+  const ende = () => {
+    if (!akt) return;
+    striche.push(akt); akt = null;
+    clearTimeout(timer);
+    timer = setTimeout(auswerten, SCHREIB_PAUSE);
+  };
+  c.addEventListener('pointerup', ende);
+  c.addEventListener('pointercancel', ende);
+  dlg.addEventListener('close', () => { clearTimeout(timer); striche = []; akt = null; zielSetzen(null); hinweis.textContent = 'Zahl hier schreiben'; hinweis.classList.remove('warn'); });
+  // beim Öffnen: Feld leeren und das Startfeld markieren (das Fenster baut seine Felder erst kurz vorher)
+  new MutationObserver(() => { if (dlg.open) setTimeout(() => { malen(); zielSetzen(null); zielHolen(); }, 60); }).observe(dlg, { attributes: true, attributeFilter: ['open'] });
+  return { auswerten: (st) => { striche = st; return auswerten(); }, ziel: () => zielHolen() };
+}
+const schreibfelder = {
+  mass: schreibfeldEinbauen($('dlgMass'), { wahl: '#massEingabe', rechnen: () => !$('massPlus').hidden }),
+  abschnitte: schreibfeldEinbauen($('dlgAbschnitte'), {
+    mal: '.zeile', start: () => [...document.querySelectorAll('#abschnittListe input.la')].pop(),
+    // nach der Stückzahl ist die Länge derselben Zeile dran
+    danach: (i, zielSetzen) => { if (i.inputMode === 'numeric') zielSetzen(i.closest('.zeile')?.querySelector('input.la')); },
+  }),
+  form: schreibfeldEinbauen($('dlgWinkel')),
+  kantliste: schreibfeldEinbauen($('dlgKantliste'), { unten: true }),
+  messen: schreibfeldEinbauen($('dlgMessen'), { start: () => ($('messArtEichen').checked ? $('messLaenge') : $('messN')) }),
+};
+
 // ---------- Start ----------
 (async function start() {
   let startOffen = false; // v67: der Entwurf vom letzten Mal hatte nicht gespeicherte Änderungen
@@ -2376,4 +2678,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, v67: { autoSpeichern, bildAusBlob, pdfSeitenBilder, zustand: () => ({ ungespeichert, geoeffnet, autoGesperrt }) }, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };
+window.aufmassApp = { editor, v70: { schreibfelder, schreibLesen, minusTeilen, vorlageHolen, zumDashboard, autoSpeichern, einzeichnungSetzen, zuruecksetzen: () => { gehtZurueck = false; }, zustand: () => ({ einzeichnung, geoeffnet, ungespeichert, ordner }) }, v67: { autoSpeichern, bildAusBlob, pdfSeitenBilder, zustand: () => ({ ungespeichert, geoeffnet, autoGesperrt }) }, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };

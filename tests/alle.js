@@ -612,7 +612,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await leeren();
     await p.click('#btnDetails');
     const knopf = p.locator('#detailListe button.eigen', { hasText: 'Testgruppe' });
-    gleich(await knopf.locator('polyline').count(), 2, 'Linien im Vorschaubild');
+    gleich(await knopf.locator('path').count(), 2, 'Linien im Vorschaubild');
     await knopf.click();
     const r = await ed(async () => {
       const m = await import('./js/zuschnitt.js');
@@ -642,7 +642,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(await zeile(2).locator('input[type="text"]').nth(1).inputValue(), '90', 'Winkel Schenkel 2');
     await zeile(2).locator('input[type="text"]').nth(1).fill('45'); // v60: Biegewinkel 45 = 135 zwischen den Schenkeln
     await zeile(2).locator('input[type="text"]').nth(1).blur();
-    await zeile(3).locator('input[type="checkbox"]').check();
+    await zeile(3).locator('input[type="checkbox"]:not([data-art])').check();
     await p.click('#winkelOk');
     const r = await ed(async () => {
       const m = await import('./js/zuschnitt.js');
@@ -667,7 +667,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.click('#profilForm');
     wahr((await p.locator('#winkelTitel').textContent()).includes('Testwinkel'), 'Fenster für die Vorlage fehlt');
     gleich(await zeile(3).locator('input[data-leucht="winkel"]').inputValue(), '180', 'Umschlag in der Vorlage (v60: Biegewinkel 180)');
-    await zeile(3).locator('input[type="checkbox"]').uncheck();
+    await zeile(3).locator('input[type="checkbox"]:not([data-art])').uncheck();
     await p.click('#winkelOk');
     await p.waitForTimeout(200);
     const v = await ed(async () => {
@@ -1563,12 +1563,12 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.waitForSelector('#dlgWinkel[open]');
     const w = p.locator('#winkelTabelle tr').nth(2).locator('input[data-leucht="winkel"]');
     gleich(await w.inputValue(), '180', 'Tabelle zeigt 180 beim Umschlag');
-    gleich(await p.locator('#winkelTabelle tr').nth(2).locator('input[type="checkbox"]').isChecked(), true, 'Haken gesetzt');
+    gleich(await p.locator('#winkelTabelle tr').nth(2).locator('input[type="checkbox"]:not([data-art])').isChecked(), true, 'Haken gesetzt');
     await w.fill('90'); await w.blur();
-    gleich(await p.locator('#winkelTabelle tr').nth(2).locator('input[type="checkbox"]').isChecked(), false, '90 löst den Umschlag');
+    gleich(await p.locator('#winkelTabelle tr').nth(2).locator('input[type="checkbox"]:not([data-art])').isChecked(), false, '90 löst den Umschlag');
     await p.locator('#winkelTabelle tr').nth(2).locator('input[data-leucht="winkel"]').fill('180');
     await p.locator('#winkelTabelle tr').nth(2).locator('input[data-leucht="winkel"]').blur();
-    gleich(await p.locator('#winkelTabelle tr').nth(2).locator('input[type="checkbox"]').isChecked(), true, '180 in der Tabelle setzt den Haken');
+    gleich(await p.locator('#winkelTabelle tr').nth(2).locator('input[type="checkbox"]:not([data-art])').isChecked(), true, '180 in der Tabelle setzt den Haken');
     await p.click('#winkelOk');
     const z = await ed(async () => {
       const m = await import('./js/zuschnitt.js');
@@ -1827,7 +1827,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     });
     gleich([r.fragen, r.kasten], [3, 1], 'drei Schenkel ohne Maß zeigen "?", das Positionsfenster ist von Anfang an da');
     gleich(r.t.slice(0, 2).map((x) => Math.round(x / r.t[0] * 10) / 10), [1, 3], 'Schenkel 10 und 30 stehen im Verhältnis 1 zu 3');
-    gleich([r.planVor, r.gesetzt, r.plan, r.spalt, r.liste], [false, true, true, 4, ['Umschlag plan']], 'Umschlag plan: kleiner Spalt, Scheibe und Kantliste kennen ihn');
+    gleich([r.planVor, r.gesetzt, r.plan, r.spalt, r.liste], [false, true, true, 4, ['Umschlag zugedrückt']], 'Umschlag zugedrückt: kleiner Spalt, Scheibe und Kantliste kennen ihn');
     wahr(r.menue, 'Tipp ins Positionsfenster markiert das Teil (Menü)');
     wahr(Math.abs(r.t2[1] / r.t2[0] - r.t[1] / r.t[0]) < 0.02 && r.t2[0] > r.t[0] * 1.5, `Seitenpunkt zieht gleichmäßig: ${r.t} -> ${r.t2}`);
     gleich(r.lage, ['Traufe Nord', 'Ortgang links'], 'Lage je Abschnitt');
@@ -1854,6 +1854,174 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     const g = await ed(() => { const e = window.aufmassApp.editor, q = e.elemente[0].punkte; const w = (i) => Math.atan2(q[i + 1][1] - q[i][1], q[i + 1][0] - q[i][0]) * 180 / Math.PI; let d = Math.abs(w(1) - w(0)); if (d > 180) d = 360 - d; return Math.round(d); });
     gleich(g, 135, 'Meterstab 54,5 = 45 Grad zwischen den Schenkeln = Biegewinkel 135');
     await ed(() => { window.aufmassApp.editor.leeren(); });
+  });
+
+  await test('Fassung 69: Menü des Teils geht nicht unter dem Finger auf', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8 }]);
+      const a = e.elemente[0];
+      e.auswahlAufheben(); e.zeichnen();
+      const l = document.getElementById('auswahlLeiste');
+      // ohne Tipp: wo läge das Menü?
+      e.teilWaehlen(a);
+      const k = document.getElementById('auswahlKonisch').getBoundingClientRect();
+      const tx = k.left + k.width / 2, ty = k.top + k.height / 2;
+      e.auswahlAufheben();
+      // Tipp genau dort, wo der Knopf Konisch erscheinen würde
+      e._tippOrt = { x: tx, y: ty, t: Date.now() };
+      e.teilWaehlen(a);
+      const b = l.getBoundingClientRect();
+      const drunter = tx >= b.left && tx <= b.right && ty >= b.top && ty <= b.bottom;
+      const getroffen = document.elementFromPoint(tx, ty)?.closest('#auswahlLeiste') != null;
+      return { sichtbar: !l.hidden, drunter, getroffen, konisch: !!a.konisch };
+    });
+    gleich([r.sichtbar, r.drunter, r.getroffen, r.konisch], [true, false, false, false], 'Menü sichtbar, aber nicht an der Tippstelle');
+  });
+
+  await test('Fassung 70: Messen im Plan (Maßstab 1:n und Eichen), Summe', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      // Plan als Bild: 0,42 m Papier breit (A3 quer), auf dem Blatt 1000 Einheiten breit
+      e.einfuegen([{ typ: 'bild', bild: 'x', cx: 1200, cy: 1200, w: 1000, h: 700, winkel: 0, papier: 0.42 }]);
+      e.formTyp = 'messen';
+      const el = e._formElement([800, 1000], [1000, 1000]);
+      const ohne = el.text;
+      e._hinzu(el);
+      // 1:100: 200 Einheiten = 0,084 m Papier = 8,40 m
+      e.massstabSetzen(e.planPapier() / 100, '1:100');
+      const t1 = el.text;
+      const el2 = e._formElement([800, 1100], [900, 1100]); e._hinzu(el2);
+      const t2 = el2.text;
+      const s = e.messSumme();
+      // Eichen: die erste Strecke ist in Wahrheit 10 m
+      e.massstabSetzen(200 / 10, 'geeicht');
+      const d = e.daten();
+      return { ohne, t1, t2, summe: Math.round(s.meter * 100) / 100, anzahl: s.anzahl, e1: el.text, e2: el2.text, gespeichert: d.messen?.text, z: e.kantliste().length };
+    });
+    gleich([r.ohne, r.t1, r.t2, r.summe, r.anzahl], ['', '8,40 m', '4,20 m', 12.6, 2], 'Maßstab 1:100 rechnet die Strecken');
+    gleich([r.e1, r.e2, r.gespeichert, r.z], ['10,00 m', '5,00 m', 'geeicht', 0], 'Eichen rechnet alle Strecken neu, Maßstab wird gespeichert');
+    // Bedienung: Form Messen wählen, Leiste erscheint, Fenster Maßstab
+    await ed(() => { const e = window.aufmassApp.editor; e.leeren(); e.einfuegen([{ typ: 'bild', bild: 'x', cx: 1200, cy: 1200, w: 1000, h: 700, winkel: 0, papier: 0.42 }]); });
+    await p.click('#btnFormen'); await p.click('#formMenu [data-form="messen"]');
+    wahr(await p.isVisible('#messLeiste'), 'Leiste zum Messen sichtbar');
+    await ed(() => { const e = window.aufmassApp.editor; const el = e._formElement([800, 1000], [1000, 1000]); e._hinzu(el); e.hooks.onGemessen(el); });
+    await p.waitForSelector('#dlgMessen[open]');
+    await p.check('#messArtN'); await p.fill('#messN', '50'); await p.click('#messOk');
+    gleich(await ed(() => window.aufmassApp.editor.elemente.find(x => x.gemessen).text), '4,20 m', 'Maßstab 1:50 aus dem Fenster');
+    wahr((await p.textContent('#messStand')).includes('1:50'), 'Leiste nennt den Maßstab');
+    await p.click('[data-wz="stift"]');
+  });
+
+  await test('Fassung 70: Schreibfeld in den Fenstern, Minus rechnen', async () => {
+    await leeren();
+    // Ziffern als Striche: aus dem Erkennungstest der App (gerade 1, Kreis 0 reichen hier nicht) -> echte Formen über Hilfsfunktion
+    const r = await ed(async () => {
+      const zs = await import('./js/zuschnitt.js');
+      return { minus: [zs.summeAus('15 - 2,5'), zs.summeAus('15-2,5+1'), zs.summeAus('2-5'), zs.summeAus('-5'), zs.summeAus('15 + 2,5')] };
+    });
+    gleich(r.minus, [12.5, 13.5, null, null, 17.5], 'Minus rechnet, Ergebnis bleibt über null');
+    await ed(() => { const e = window.aufmassApp.editor; e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8 }]); e._massFragen({ el: e.elemente[0], i: 0 }); });
+    await p.waitForSelector('#dlgMass[open]');
+    wahr(await p.isVisible('#dlgMass .schreibfeld canvas'), 'Schreibfeld im Maßfenster');
+    gleich([await p.isVisible('#massMinus'), await p.isVisible('#massPlus')], [true, true], 'Knöpfe Plus und Minus');
+    await p.fill('#massEingabe', '15'); await p.click('#massMinus'); await p.type('#massEingabe', '2,5'); await p.click('#massOk');
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].masse[0]), 12.5, '15 - 2,5 im Maßfenster');
+    // Schreibfeld: geschriebene Striche landen im markierten Feld (Lesen wird hier ersetzt, die Ziffernerkennung hat eigene Tests)
+    await ed(() => { const e = window.aufmassApp.editor; window.aufmassApp.test.abschnitteDialog?.(e.elemente[0]); });
+    const offen = await p.isVisible('#dlgAbschnitte[open]');
+    if (!offen) await ed(() => { const e = window.aufmassApp.editor; e.teilWaehlen(e.elemente[0]); document.getElementById('auswahlLaenge').click(); });
+    await p.waitForSelector('#dlgAbschnitte[open]');
+    await p.waitForTimeout(150);
+    gleich(await ed(() => document.querySelector('#dlgAbschnitte .schreibZiel')?.className.includes('la')), true, 'Abschnitte: Länge der letzten Zeile ist vorgemerkt');
+    // eine 7 und eine 1 schreiben: zwei Striche im Feld
+    const b = await p.locator('#dlgAbschnitte .schreibfeld canvas').boundingBox();
+    const strich = async (pkt) => { await p.mouse.move(b.x + pkt[0][0], b.y + pkt[0][1]); await p.mouse.down(); for (const q of pkt.slice(1)) await p.mouse.move(b.x + q[0], b.y + q[1], { steps: 4 }); await p.mouse.up(); };
+    await strich([[60, 30], [110, 30], [80, 100]]);
+    await p.waitForTimeout(1100);
+    const wert = await ed(() => document.querySelector('#abschnittListe input.la').value);
+    wahr(/^\d/.test(wert), `geschriebene Zahl steht im Feld Länge (${wert})`);
+    await p.click('#abschnittAbbrechen');
+    wahr(await ed(() => !!document.querySelector('#dlgWinkel .schreibfeld') && !!document.querySelector('#dlgKantliste .schreibfeld') && !!document.querySelector('#dlgMessen .schreibfeld')), 'Schreibfeld auch in Form bearbeiten, Kantliste, Maßstab');
+  });
+
+  await test('Fassung 70: Umschlag rund und zugedrückt im Fenster Form bearbeiten, Zuschnitt dort, Winkel weiter weg, Schraffur farbig, Umbruch', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const e = window.aufmassApp.editor;
+      const d = await import('./js/details.js'), sf = await import('./js/schraffur.js');
+      // Zug mit Umschlag: Schenkel nach rechts, Verbinder nach unten, Schenkel zurück
+      const pfad = d.zugPfad([[0, 0], [100, 0], [100, 18], [40, 18]], [1]);
+      const eckig = d.zugPfad([[0, 0], [100, 0], [100, 50], [160, 50]], [1]);
+      e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8, masse: { 0: 10, 1: 30 } }]);
+      const a = e.elemente[0];
+      e.zeichnen();
+      const s = e._wLabels.find(l => l.el === a);
+      const ab = Math.hypot((s.minX + s.maxX) / 2 - s.px, (s.minY + s.maxY) / 2 - s.py);
+      // Tipp neben die Scheibe (Ecke des umschließenden Rechtecks) trifft sie nicht mehr
+      const weit = (s.r + 4 / e.view.s + 3) * Math.SQRT1_2; // schräg neben der Scheibe, früher noch im Rechteck mit Zugabe
+      const eckeTipp = e._tippZiel([(s.minX + s.maxX) / 2 + weit, (s.minY + s.maxY) / 2 + weit]);
+      const mitteTipp = e._tippZiel([(s.minX + s.maxX) / 2, (s.minY + s.maxY) / 2]);
+      // langer Text im Positionsfenster bricht um
+      e.abschnitteSetzen(a, [{ stueck: 2, laenge: 3, lage: 'Traufe Nord hinter dem Kamin am Anbau' }, { stueck: 1, laenge: 1.5 }]);
+      e.zeichnen();
+      const k = e._zLabels.find(l => l.el === a).kasten;
+      return { rund: pfad.includes(' A9.00,9.00 '), eckig: !eckig.includes(' A'), ab: Math.round(ab), r: s.r, ecke: !!eckeTipp?.wTipp, mitte: !!mitteTipp?.wTipp,
+        farben: Object.values(sf.SCHRAFFUREN).every(x => /^#[0-9a-f]{6}$/.test(x.farbe)), kastenBreit: Math.round(k.maxX - k.minX), kastenHoch: Math.round(k.maxY - k.minY) };
+    });
+    gleich([r.rund, r.eckig], [true, true], 'Umschlag als Halbkreis, anderer Absatz bleibt eckig');
+    wahr(r.ab >= r.r * 2.2, `Scheibe sitzt weiter von der Ecke weg (${r.ab} bei Radius ${r.r})`);
+    gleich([r.ecke, r.mitte], [false, true], 'Scheibe zählt nur auf ihrer Kreisfläche');
+    wahr(r.farben, 'jede Schraffur hat eine Farbe');
+    wahr(r.kastenBreit < 620 && r.kastenHoch > 150, `Positionsfenster bricht um (${r.kastenBreit} x ${r.kastenHoch})`);
+    // Fenster Form bearbeiten: Zuschnitt und Haken zugedrückt
+    await ed(() => { const e = window.aufmassApp.editor; e.teilWaehlen(e.elemente[0]); });
+    await p.click('#auswahlWinkel');
+    await p.waitForSelector('#dlgWinkel[open]');
+    gleich(await p.textContent('#winkelZ'), 'Zuschnitt Z = 40 cm', 'Zuschnitt steht im Fenster');
+    const zeile = p.locator('#winkelTabelle tr').nth(2);
+    await zeile.locator('input[type="checkbox"]:not([data-art])').check();
+    await p.locator('#winkelTabelle tr').nth(2).locator('input[data-art="zugedrueckt"]').check();
+    wahr((await p.innerHTML('#winkelBild')).includes(' A'), 'Umschlag im Bild rund');
+    await p.click('#winkelOk');
+    const u = await ed(() => { const e = window.aufmassApp.editor; e.zeichnen(); const s = e._wLabels.find(l => l.umschlag); return { plan: !!s?.plan, liste: e.biegewinkelListe(e.elemente[0]) }; });
+    gleich([u.plan, u.liste.includes('Umschlag zugedrückt')], [true, true], 'zugedrückt kommt auf dem Blatt und in der Kantliste an');
+  });
+
+  await test('Fassung 70: Einzeichnen öffnet ein leeres Blatt mit dem Plan, speichert nicht von selbst und fragt beim Zurück', async () => {
+    await leeren();
+    await ed(() => { const e = window.aufmassApp.editor; e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8 }]); });
+    await p.waitForTimeout(700);
+    const vorher = await ed(() => window.aufmassApp.v70.zustand().ordner?.pfad);
+    const ziel = 'Beispiele/Musterkunde BV Test/04 Aufmaß';
+    await p.goto(basis + '?ordner=' + encodeURIComponent(ziel) + '&baustelle=' + encodeURIComponent('Musterkunde BV Test') + '&vorlage=abc123&vorlageName=' + encodeURIComponent('Plan Erdgeschoss.pdf'));
+    await p.waitForFunction(() => window.aufmassApp); await p.waitForTimeout(600);
+    // ohne Anmeldung: keine Frage, die alte Zeichnung bleibt unberührt in ihrem Ordner
+    const a = await ed(() => ({ frage: document.getElementById('dlgFrage').open, teile: window.aufmassApp.editor.elemente.length, ordner: window.aufmassApp.v70.zustand().ordner?.pfad, merk: JSON.parse(sessionStorage.getItem('aufmass-vorlage') || 'null') }));
+    gleich([a.frage, a.teile, a.ordner, a.merk?.ordner?.pfad, a.merk?.name], [false, 1, vorher, ziel, 'Plan Erdgeschoss.pdf'], 'Übergabe lässt die alte Zeichnung stehen und merkt den Plan vor');
+    // nach der Anmeldung (hier mit Probebild): leeres Blatt nur mit dem Plan, Ordner 04 Aufmaß
+    await ed(() => window.aufmassApp.v70.vorlageHolen({ bilder: [{ url: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', w: 1000, h: 700, papier: 0.42 }] }));
+    const b = await ed(async () => { const e = window.aufmassApp.editor, z = window.aufmassApp.v70.zustand(); return { typen: e.elemente.map(x => x.typ), papier: e.elemente[0].papier, ein: z.einzeichnung, offen: z.ungespeichert, ordner: z.ordner?.pfad, name: document.getElementById('skizzenName').value, auto: await window.aufmassApp.v70.autoSpeichern() }; });
+    gleich([b.typen, b.papier, b.ein, b.offen, b.ordner, b.name, b.auto], [['bild'], 0.42, true, false, ziel, 'Einzeichnung Plan Erdgeschoss', 'nichts'], 'leeres Blatt mit Plan, nichts zu speichern');
+    // etwas einzeichnen: es wird trotzdem nicht von selbst gespeichert, beim Zurück kommt die Frage
+    await ed(() => { const e = window.aufmassApp.editor; e.einfuegen([{ typ: 'linie', punkte: [[700, 900], [900, 900]], farbe: '#d32f2f', breite: 8 }]); });
+    gleich(await ed(() => window.aufmassApp.v70.autoSpeichern()), 'entwurf', 'Einzeichnung bleibt auf dem Tablet');
+    await ed(() => { window.aufmassApp.v70.zumDashboard(); });
+    await p.waitForSelector('#dlgFrage[open]');
+    gleich([await p.textContent('#frageJa'), await p.textContent('#frageNein')], ['Speichern', 'Verwerfen'], 'Frage beim Zurück');
+    await ed(() => document.getElementById('dlgFrage').close()); // Zurück-Taste: Fenster zu, nichts passiert
+    await p.waitForTimeout(150);
+    gleich(await ed(() => window.aufmassApp.editor.elemente.length), 2, 'ohne Wahl bleibt die Einzeichnung stehen');
+    await ed(() => { window.aufmassApp.v70.zumDashboard(); });
+    await p.waitForSelector('#dlgFrage[open]');
+    await p.click('#frageJa');
+    await p.waitForSelector('#dlgSpeichern[open]');
+    wahr((await p.textContent('#spOrdner')).includes('04 Aufmaß'), 'Speichern zeigt den Aufmaß-Ordner');
+    await p.click('#spAbbrechen');
+    await ed(() => { window.aufmassApp.v70.einzeichnungSetzen(false); window.aufmassApp.v70.zuruecksetzen(); });
+    await p.click('[data-wz="stift"]');
   });
 
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {

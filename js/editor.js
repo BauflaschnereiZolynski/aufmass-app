@@ -180,7 +180,7 @@ function winkelPlaetze(el, T, r, belegt = [], zahlen = [], art = 'schief') {
     for (let k = 0; k < linien.length - 1; k++) {
       const a = linien[k], b = linien[k + 1], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
       const t = Math.max(0, Math.min(1, ((cx - a[0]) * dx + (cy - a[1]) * dy) / l2));
-      if (Math.hypot(cx - a[0] - t * dx, cy - a[1] - t * dy) < r - 2) return true;
+      if (Math.hypot(cx - a[0] - t * dx, cy - a[1] - t * dy) < r * 1.3) return true; // v70: Abstand zum Blech, damit der Tipp auf einen kurzen Schenkel nicht die Scheibe trifft
     }
     return false;
   };
@@ -208,7 +208,8 @@ function winkelPlaetze(el, T, r, belegt = [], zahlen = [], art = 'schief') {
     if (wl < 1e-6) continue;
     wx /= wl; wy /= wl;
     const halb = b.umschlag ? Math.PI / 2 : Math.acos(Math.max(-1, Math.min(1, b.u[0] * b.v[0] + b.u[1] * b.v[1]))) / 2;
-    const d = b.umschlag ? r * 1.35 : (r * 1.15) / Math.max(Math.sin(halb), 0.2);
+    // v70 (Stefan, 20.12.2026): Scheiben weiter von der Zeichnung weg (vorher 1,35 r und 1,15 r)
+    const d = b.umschlag ? r * 1.9 : (r * 1.65) / Math.max(Math.sin(halb), 0.2);
     const [px, py] = T(b.p);
     const hand = el.wOff?.[b.i];
     let cx, cy, strich;
@@ -219,7 +220,7 @@ function winkelPlaetze(el, T, r, belegt = [], zahlen = [], art = 'schief') {
     } else {
       // innen in der Ecke, außen an der Ecke, dann jeweils weiter weg (ab dem dritten Platz mit Hilfsstrich)
       const wahl = b.umschlag ? [[d, false], [d + 1.2 * r, true], [d + 2.4 * r, true], [d + 3.6 * r, true]]
-        : [[d, false], [-(r * 1.3), false], [d + 1.2 * r, true], [-(r * 2.5), true], [d + 2.4 * r, true], [-(r * 3.7), true], [d + 3.6 * r, true], [-(r * 4.9), true]];
+        : [[d, false], [-(r * 1.9), false], [d + 1.2 * r, true], [-(r * 2.9), true], [d + 2.4 * r, true], [-(r * 3.7), true], [d + 3.6 * r, true], [-(r * 4.9), true]];
       const w = wahl.find(([x, st]) => frei(px + wx * x, py + wy * x, px, py, st)) || wahl[0];
       cx = px + wx * w[0]; cy = py + wy * w[0]; strich = w[1];
     }
@@ -243,7 +244,7 @@ function winkelScheibenZeichnen(ctx, liste) {
     if (l.plan) {
       // v68: Umschlag liegt plan auf (ohne Spalt): Wort unter der Zahl
       ctx.font = `bold ${Math.round(r * 0.6)}px sans-serif`; ctx.fillText(biegewinkelText(l.grad), cx, cy - r * 0.26);
-      ctx.font = `${Math.round(r * 0.5)}px sans-serif`; ctx.fillText('plan', cx, cy + r * 0.36);
+      ctx.font = `${Math.round(r * 0.36)}px sans-serif`; ctx.fillText('zugedrückt', cx, cy + r * 0.36); // v70: heißt zugedrückt statt plan
     } else ctx.fillText(biegewinkelText(l.grad), cx, cy + r * 0.04);
     ctx.restore();
   }
@@ -295,6 +296,7 @@ export class Editor {
     this._geplant = false;
     this.auswahl = [];          // markierte Elemente (Werkzeug "auswahl")
     this.bilder = {};           // Bild-Id -> data-URL (nicht im Rückgängig-Verlauf)
+    this.messen = null;         // v70: Maßstab zum Messen im Plan { proMeter, text }
     this._bildCache = new Map();
     this._handSicht = new WeakMap();
     this._rahmenCache = new WeakMap();
@@ -615,6 +617,7 @@ export class Editor {
 
   _up(e, abbruch = false) {
     this.zeiger.delete(e.pointerId);
+    this._tippOrt = { x: e.clientX, y: e.clientY, t: Date.now() }; // v69: das Menü darf nicht unter dem Finger aufgehen
     const ft = this._fingerTipp;
     if (ft && ft.id === e.pointerId) {
       this._fingerTipp = null;
@@ -695,7 +698,8 @@ export class Editor {
       const el = this._formElement(a.a, a.b);
       if (el) {
         this._hinzu(el);
-        if (el.typ === 'mass') this.hooks.onMassAnfrage?.({ element: el });
+        if (el.gemessen) this.hooks.onGemessen?.(el);
+        else if (el.typ === 'mass') this.hooks.onMassAnfrage?.({ element: el });
       } else if (this.formTyp === 'mass') {
         // Antippen eines Schenkels: Maß direkt eingeben
         const t = this._schenkelBei(a.a);
@@ -722,7 +726,8 @@ export class Editor {
     const imRahmen = (l) => p[0] > l.minX - tol && p[0] < l.maxX + tol && p[1] > l.minY - tol && p[1] < l.maxY + tol;
     const hl = (this._handLabels || []).find(imRahmen);
     if (hl) return { handLabel: hl };
-    const wl = (this._wLabels || []).find(l => l.el && imRahmen(l));
+    // v70: die Scheibe zählt nur auf ihrer Kreisfläche, nicht im Rechteck darum (kurze Kantungen daneben bleiben antippbar)
+    const wl = (this._wLabels || []).find(l => l.el && Math.hypot(p[0] - (l.minX + l.maxX) / 2, p[1] - (l.minY + l.maxY) / 2) <= l.r + 4 / this.view.s);
     if (wl) return { wTipp: wl };
     const ll = (this._lLabels || []).find(imRahmen);
     if (ll) return { lTipp: ll };
@@ -824,6 +829,8 @@ export class Editor {
       }
       case 'mass':
         return { typ: 'mass', punkte: [a, winkelFangen(a, b)], text: '', farbe, breite: Math.min(breite, 8), groesse: TEXTGROESSEN[this.staerke] };
+      case 'messen': // v70: Strecke im Plan abnehmen, die Länge rechnet der Maßstab
+        return { typ: 'mass', gemessen: true, punkte: [a, b], text: this.messText(Math.hypot(b[0] - a[0], b[1] - a[1])), farbe, breite: Math.min(breite, 6), groesse: TEXTGROESSEN[this.staerke] };
       case 'pfeil':
         return { typ: 'pfeil', punkte: [a, winkelFangen(a, b)], farbe, breite };
       default: {
@@ -1024,7 +1031,8 @@ export class Editor {
     const r = this.auswahlRahmen();
     if (!r) { this.hooks.onAuswahl?.(null); return; }
     const v = this.view;
-    this.hooks.onAuswahl?.({ x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length,
+    const tipp = this._tippOrt && Date.now() - this._tippOrt.t < 700 ? this._tippOrt : null;
+    this.hooks.onAuswahl?.({ tipp, x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length,
       kantteil: this.auswahlKantteil(), konisch: this.auswahlKonisch(), summe: this.auswahlSumme(), tabelle: this.auswahl.length === 1 && !!this.schenkelTabelle(this.auswahl[0]), ansicht: this.auswahlAnsicht(), grundriss: this.auswahlGrundriss(), verbindbar: this.auswahlVerbindbar().length >= 2 });
   }
 
@@ -1181,7 +1189,7 @@ export class Editor {
       const id = 'b' + Date.now().toString(36) + k + Math.random().toString(36).slice(2, 6);
       this.bilder[id] = b.url;
       const f = Math.min(maxW / b.w, maxH / b.h);
-      return { typ: 'bild', bild: id, cx: BLATT_BREITE / 2, cy: k * SEITE + KOPF_HOEHE + (BLATT_HOEHE - KOPF_HOEHE) / 2, w: b.w * f, h: b.h * f, winkel: 0 };
+      return { typ: 'bild', bild: id, cx: BLATT_BREITE / 2, cy: k * SEITE + KOPF_HOEHE + (BLATT_HOEHE - KOPF_HOEHE) / 2, w: b.w * f, h: b.h * f, winkel: 0, ...(b.papier > 0 ? { papier: b.papier } : {}) };
     });
     this.elemente.unshift(...neu);
     this._geaendert();
@@ -1336,7 +1344,7 @@ export class Editor {
   abschnitte(el) { return abschnitteVon(el); }
   kantliste() { return kantliste(this.elemente); }
   /** Biegewinkel eines Kantteils als Text (z. B. ['55°', '135°']), wie sie am Blatt in den Scheiben stehen */
-  biegewinkelListe(el) { return [...bauteilBiegungen(el).map(b => biegewinkelText(b.grad)), ...bauteilBiegungen(el, true).filter(b => b.plan).map(() => 'Umschlag plan')]; }
+  biegewinkelListe(el) { return [...bauteilBiegungen(el).map(b => biegewinkelText(b.grad)), ...bauteilBiegungen(el, true).filter(b => b.plan).map(() => 'Umschlag zugedrückt')]; }
 
   /**
    * Kleine Abbildung eines Kantteils mit den Maßen an den Schenkeln, eingepasst in das Feld
@@ -1873,6 +1881,21 @@ export class Editor {
       const zw = ctx.measureText(text).width;
       const stempelAb = el.konisch ? ctx.measureText('  ').width : 0, stempelBreit = el.konisch ? gr * 4.6 : 0;
       ctx.font = normal;
+      // v70 (Stefan, 20.12.2026): lange Zeilen (Lage, viele Angaben) brechen am Wort um, das Fenster wird nicht beliebig breit
+      {
+        const grenze = Math.max(zw + stempelAb + stempelBreit, gr * 12);
+        const neu = [];
+        for (const t of zeilen) {
+          if (ctx.measureText(t).width <= grenze) { neu.push(t); continue; }
+          let zeile = '';
+          for (const wort of t.split(' ')) {
+            const probe = zeile ? zeile + ' ' + wort : wort;
+            if (zeile && ctx.measureText(probe).width > grenze) { neu.push(zeile); zeile = '   ' + wort; } else zeile = probe;
+          }
+          if (zeile) neu.push(zeile);
+        }
+        zeilen = neu;
+      }
       const lw = Math.max(0, ...zeilen.map(t => ctx.measureText(t).width));
       const tw = Math.max(zw + stempelAb + stempelBreit, lw), th = gr + 6 + zeilen.length * zh;
       // von Hand verschoben (el.zOff, relativ zum Rahmen des Teils) oder freier Platz am Teil, zuerst darunter
@@ -2397,6 +2420,7 @@ export class Editor {
     this.auswahl = []; this._auswahlMelden();
     this._sichern();
     this.elemente = [];
+    this.messen = null;
     this._geaendert();
   }
 
@@ -2407,10 +2431,42 @@ export class Editor {
     for (const el of this.elemente) if (el.typ === 'linienzug' && !el.bogen && !el.rund?.length && el.kantteil !== false) zugPutzen(el);
     if (daten?.kopf) this.kopf = { ...this.kopf, ...daten.kopf };
     this.bilder = { ...(daten?.bilder || {}) };
+    this.messen = daten?.messen?.proMeter > 0 ? { proMeter: daten.messen.proMeter, text: String(daten.messen.text || '') } : null;
     this._bildCache.clear();
     this.verlauf = []; this.zukunft = [];
     this.hooks.onZustand?.();
     this.zeichnen();
+  }
+
+  // ---------- v70 (Stefan, 20.12.2026): Messen im Plan ----------
+  /** Länge auf dem Blatt als Text in Metern; ohne Maßstab leer */
+  messText(l) {
+    const pm = this.messen?.proMeter;
+    if (!(pm > 0)) return '';
+    return (l / pm).toFixed(2).replace('.', ',') + ' m';
+  }
+  /** Maßstab setzen: proMeter = Blatt-Einheiten je Meter in der Wirklichkeit. Alle gemessenen Strecken rechnen neu. */
+  massstabSetzen(proMeter, text = '') {
+    if (!(proMeter > 0)) return false;
+    this._sichern();
+    this.messen = { proMeter, text };
+    for (const el of this.elemente) if (el.gemessen) el.text = this.messText(Math.hypot(el.punkte[1][0] - el.punkte[0][0], el.punkte[1][1] - el.punkte[0][1]));
+    this._geaendert();
+    this.zeichnen();
+    return true;
+  }
+  gemessene() { return this.elemente.filter(el => el.gemessen); }
+  /** Summe der gemessenen Strecken in Metern (ohne Maßstab null) */
+  messSumme(ohne = null) {
+    const pm = this.messen?.proMeter;
+    if (!(pm > 0)) return null;
+    const teile = this.gemessene().filter(el => !ohne?.has(el));
+    return { anzahl: teile.length, meter: teile.reduce((s, el) => s + Math.hypot(el.punkte[1][0] - el.punkte[0][0], el.punkte[1][1] - el.punkte[0][1]) / pm, 0) };
+  }
+  /** Plan mit bekannter Papiergröße (aus einem PDF): Blatt-Einheiten je Meter Papier */
+  planPapier() {
+    const b = this.elemente.find(el => el.typ === 'bild' && el.papier > 0);
+    return b ? b.w / b.papier : null;
   }
 
   daten() {
@@ -2418,7 +2474,7 @@ export class Editor {
     // auch Bilder aus dem Rückgängig-Verlauf behalten, solange die App offen ist
     const bilder = {};
     for (const id of genutzt) if (this.bilder[id]) bilder[id] = this.bilder[id];
-    return { version: 2, blatt: [BLATT_BREITE, BLATT_HOEHE], kopf: this.kopf, bilder, elemente: this.elemente };
+    return { version: 2, blatt: [BLATT_BREITE, BLATT_HOEHE], kopf: this.kopf, bilder, elemente: this.elemente, ...(this.messen ? { messen: this.messen } : {}) };
   }
 
   istLeer() { return this.elemente.length === 0; }
@@ -2828,6 +2884,8 @@ export class Editor {
           } else ctx.lineTo(q[0], q[1]);
         }
         if (el.typ === 'vieleck') ctx.closePath();
+        // v70: farbige Hinterlegung der Schraffur nach üblicher Planlegende
+        if (el.typ === 'vieleck' && SCHRAFFUREN[el.schraffur]?.farbe) { ctx.fillStyle = SCHRAFFUREN[el.schraffur].farbe; ctx.fill(); ctx.fillStyle = el.farbe; }
         ctx.stroke();
         if (el.typ === 'vieleck' && el.schraffur) {
           ctx.lineWidth = Math.max(2, Math.min(el.breite, 4) * 0.75); ctx.lineCap = 'butt';

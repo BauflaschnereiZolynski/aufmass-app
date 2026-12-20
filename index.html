@@ -90,6 +90,11 @@
 
 <main class="flaeche"><canvas id="blatt"></canvas>
   <!-- v56: Haltefeld "Radieren halten" entfernt (störte auf dem Blatt) -->
+<div id="messLeiste" class="messLeiste" hidden>
+  <span id="messStand"></span>
+  <button id="messMassstab" type="button">Maßstab</button>
+  <button id="messNeu" type="button" title="Die Summe beginnt wieder bei null, die Strecken bleiben stehen">Summe neu</button>
+</div>
   <div id="auswahlLeiste" class="auswahlLeiste" hidden>
     <button id="auswahlDrehen" title="Um 90° im Uhrzeigersinn drehen">90°</button>
     <button id="auswahlKopieren" title="Kopieren">Kopieren</button>
@@ -223,6 +228,13 @@
 </dialog>
 
 <!-- Dialog: Frage -->
+<dialog id="dlgMessen" class="dlg">
+  <h2>Maßstab zum Messen</h2>
+  <label class="messZeile"><input type="radio" name="messArt" id="messArtN"> Maßstab 1 : <input id="messN" type="text" inputmode="decimal" autocomplete="off" value="100"></label>
+  <label class="messZeile"><input type="radio" name="messArt" id="messArtEichen"> Eichen: die gezogene Strecke ist <input id="messLaenge" type="text" inputmode="decimal" autocomplete="off" placeholder="3,50"> m lang</label>
+  <p id="messHinweis" class="hinweis"></p>
+  <div class="knoepfe"><span class="luecke"></span><button id="messAbbrechen" type="button">Abbrechen</button><button id="messOk" type="button" class="primaer">Übernehmen</button></div>
+</dialog>
 <dialog id="dlgFrage" class="dlg">
   <p id="frageText"></p>
   <div class="knoepfe">
@@ -242,6 +254,7 @@
   <button data-form="kreis" title="Kreis: Mitte antippen, nach außen ziehen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg><small>Kreis</small></button>
   <button data-form="bogen" title="Halbbogen: über die Breite ziehen"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 0 1 16 0"/></svg><small>Halbbogen</small></button>
   <button data-form="mass" title="Maßlinie ziehen, oder einen Schenkel antippen und das Maß eingeben"><svg viewBox="0 0 24 24"><path d="M3 12h18M3 8v8M21 8v8M5 14l-2-4M23 14l-2-4"/></svg><small>Maß</small></button>
+  <button data-form="messen" title="Messen im Plan: Strecke ziehen, die Länge rechnet der Maßstab"><svg viewBox="0 0 24 24"><path d="M3 16l13-13 5 5-13 13z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/></svg><small>Messen</small></button>
   <button data-form="pfeil" title="Pfeil: vom Anfang zur Spitze ziehen"><svg viewBox="0 0 24 24"><path d="M4 18L19 5"/><path d="M11 5h8v8"/></svg><small>Pfeil</small></button>
   <div class="formTitel">Schraffuren</div>
   <button data-form="schraffur-metall" title="Schraffur Metall: Fläche aufziehen"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><path d="M3 9l4-4M3 13l8-8M3 17l12-12M5 19l14-14M9 19l12-12M13 19l8-8M17 19l4-4"/></svg><small>Metall</small></button>
@@ -271,11 +284,11 @@
     <span id="massWo"></span>
     <button id="massVor" aria-label="Schenkel danach">›</button>
   </div>
-  <div class="massFeld"><input id="massEingabe" class="filter gross" inputmode="decimal" autocomplete="off" placeholder="z. B. 150"><button id="massPlus" type="button" aria-label="Plus: Maße zusammenrechnen" title="Maße zusammenrechnen, z. B. 15 + 2,5" hidden>+</button></div>
+  <div class="massFeld"><input id="massEingabe" class="filter gross" inputmode="decimal" autocomplete="off" placeholder="z. B. 150"><button id="massPlus" type="button" aria-label="Plus: Maße zusammenrechnen" title="Maße zusammenrechnen, z. B. 15 + 2,5" hidden>+</button><button id="massMinus" type="button" aria-label="Minus: Maß abziehen" title="Maß abziehen, z. B. 15 - 2,5" hidden>−</button></div>
   <div id="massWinkelZeile" class="winkelArt" hidden>
     <label><input type="radio" name="massWinkelArt" id="massArtGrad" checked> Grad</label>
     <label><input type="radio" name="massWinkelArt" id="massArtMeter"> Meterstab (cm)</label>
-    <label><input type="checkbox" id="massPlan"> Umschlag liegt plan auf (ohne Spalt)</label>
+    <label><input type="checkbox" id="massPlan"> Umschlag zugedrückt (ohne Spalt)</label>
   </div>
   <label class="haken" id="massAusZeile" hidden><input type="checkbox" id="massAus"> Zählt nicht zur Summe</label>
   <p id="massHinweis" class="hinweis">Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.</p>
@@ -339,6 +352,7 @@
   </div>
   <div class="winkelInhalt">
     <div id="winkelBild" class="winkelBild"></div>
+    <p id="winkelZ" class="winkelZ" hidden></p>
     <table id="winkelTabelle" class="winkelTabelle"></table>
     <div class="knoepfe schenkelDazu"><button id="winkelDazuVorn">+ Schenkel am Anfang</button><button id="winkelDazuEnde">+ Schenkel am Ende</button></div>
     <div class="knoepfe schenkelDazu" id="winkelLage"><button id="winkelWaagrecht" title="Dreht das ganze Teil, bis der angetippte Schenkel waagrecht liegt (ohne Auswahl der längste)">Waagrecht</button><button id="winkelSenkrecht" title="Dreht das ganze Teil, bis der angetippte Schenkel senkrecht steht (ohne Auswahl der längste)">Senkrecht</button><button id="winkelDrehen90" title="Dreht das ganze Teil um 90° im Uhrzeigersinn">90° drehen</button></div>
