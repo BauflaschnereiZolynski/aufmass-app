@@ -251,3 +251,47 @@ export function biegungen(punkte, ohne = [], alle = false) {
   }
   return liste;
 }
+
+// v71 (Stefan, 20.12.2026): Der offene Umschlag steht im Verhältnis zum Teil. Bisher war der Spalt fest 18 Blatteinheiten,
+// an kleinen Teilen (Steckleiste) sah der Biegeradius wie 1 cm aus. Jetzt: Spalt 3 mm im Maßstab des Teils (aus den Maßen
+// der Schenkel, Maße in cm). Untergrenze SPALT_MIN, damit ein offener Umschlag nie als zugedrückt gilt (PLAN_GRENZE).
+export const SPALT_MM = 3, SPALT_MIN = 10;
+/** Soll-Spalt in Blatteinheiten oder null, wenn kein Schenkel ein Maß hat */
+export function umschlagSpaltSoll(schenkel, masse) {
+  const seg = schenkelSegmente(schenkel);
+  let l = 0, m = 0;
+  schenkel.forEach((s, k) => { const w = Number(masse?.[seg[k]]); if (w > 0 && !s.ohne && s.laenge > 0) { l += s.laenge; m += w; } });
+  if (!(m > 0)) return null;
+  return Math.max(SPALT_MIN, Math.round(SPALT_MM / 10 * l / m * 10) / 10);
+}
+/** Zug mit angepasstem Spalt der offenen Umschläge (Mitte bleibt), oder null, wenn nichts zu ändern ist */
+export function umschlagNachMass(punkte, ohneMass, masse) {
+  if (!Array.isArray(punkte) || punkte.length < 4 || !ohneMass?.length) return null;
+  const { schenkel } = zugZuSchenkeln(punkte, ohneMass);
+  const soll = umschlagSpaltSoll(schenkel, masse);
+  if (soll == null) return null;
+  let neu = false;
+  for (const s of schenkel) if (s.umschlag && s.spalt >= PLAN_GRENZE && Math.abs(s.spalt - soll) > 0.5) { s.spalt = soll; neu = true; }
+  if (!neu) return null;
+  const z = schenkelZuZug(punkte[0], schenkel);
+  if (z.punkte.length !== punkte.length) return null;
+  const mitte = (P) => { const xs = P.map(q => q[0]), ys = P.map(q => q[1]); return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]; };
+  const a = mitte(punkte), b = mitte(z.punkte), dx = a[0] - b[0], dy = a[1] - b[1];
+  return { punkte: z.punkte.map(q => [Math.round((q[0] + dx) * 10) / 10, Math.round((q[1] + dy) * 10) / 10]), ohneMass: z.ohneMass };
+}
+/** Schmalster offener Spalt eines Zugs (Blatteinheiten) oder null: der Strich wird dort dünner, damit zwei Bleche zu sehen sind */
+export function engsterSpalt(punkte, ohneMass) {
+  let eng = null;
+  for (const i of ohneMass || []) {
+    if (!punkte[i + 2] || i < 1) continue;
+    const l = Math.hypot(punkte[i + 1][0] - punkte[i][0], punkte[i + 1][1] - punkte[i][1]);
+    if (l >= PLAN_GRENZE && l < 40 && (eng == null || l < eng)) eng = l;
+  }
+  return eng;
+}
+/** Strichstärke eines Teils: an einem engen offenen Umschlag höchstens 45 % des Spalts, mindestens 3 */
+export function strichAmUmschlag(breite, punkte, ohneMass) {
+  if (!ohneMass?.length) return breite;
+  const eng = engsterSpalt(punkte, ohneMass);
+  return eng == null ? breite : Math.min(breite, Math.max(3, eng * 0.45));
+}

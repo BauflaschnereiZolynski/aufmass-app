@@ -14,16 +14,18 @@ export const SCHRAFFUREN = {
 
 /**
  * Linien einer Schraffur, auf das Vieleck beschnitten.
+ * v71: dreh (Bogenmaß) = Drehung der Fläche, die Linien drehen mit. Das Muster hängt am ersten Eckpunkt, es wandert beim Verschieben und Drehen nicht durch die Fläche.
  * @returns {Array<{a:number[], b:number[], strich:boolean}>}
  */
-export function schraffurLinien(punkte, art) {
+export function schraffurLinien(punkte, art, dreh = 0) {
   const def = SCHRAFFUREN[art];
   if (!def || !Array.isArray(punkte) || punkte.length < 3) return [];
   const linien = [];
+  const [ox, oy] = punkte[0];
   for (const sch of def.scharen) {
-    const w = sch.winkel * Math.PI / 180, c = Math.cos(w), s = Math.sin(w);
+    const w = sch.winkel * Math.PI / 180 + (Number(dreh) || 0), c = Math.cos(w), s = Math.sin(w);
     // in ein Koordinatensystem drehen, in dem die Schar waagrecht liegt
-    const P = punkte.map(q => [q[0] * c + q[1] * s, -q[0] * s + q[1] * c]);
+    const P = punkte.map(q => [(q[0] - ox) * c + (q[1] - oy) * s, -(q[0] - ox) * s + (q[1] - oy) * c]);
     const ys = P.map(q => q[1]), minY = Math.min(...ys), maxY = Math.max(...ys);
     const versatz = sch.paar ? [0, sch.paar] : [0];
     let n = 0;
@@ -39,7 +41,7 @@ export function schraffurLinien(punkte, art) {
         xs.sort((p, q) => p - q);
         for (let i = 0; i + 1 < xs.length; i += 2) {
           if (xs[i + 1] - xs[i] < 1) continue;
-          const zurueck = (x) => [x * c - y * s, x * s + y * c];
+          const zurueck = (x) => [ox + x * c - y * s, oy + x * s + y * c];
           linien.push({ a: zurueck(xs[i]), b: zurueck(xs[i + 1]), strich: !!sch.strich && n % 2 === 1 });
         }
       }
