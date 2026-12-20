@@ -49,6 +49,30 @@ export function detailTeile(d) {
   return teile.map(t => ({ ...t, punkte: t.punkte.map(p => [p[0] - minX, p[1] - minY]) }));
 }
 
+/**
+ * v70 (Stefan, 20.12.2026): SVG-Pfad eines Zugs. Der Verbinder eines Umschlags (Segment ohne Maß, davor und danach laufen die
+ * Schenkel gegeneinander) wird als Halbkreis gezeichnet, wie auf dem Blatt, nicht eckig.
+ */
+export function zugPfad(punkte, ohneMass = [], P = (p) => p) {
+  const q = punkte.map(P), ohne = new Set(ohneMass || []);
+  const f = (p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+  let d = `M${f(q[0])}`;
+  for (let i = 0; i < q.length - 1; i++) {
+    const a = q[i], b = q[i + 1], v = q[i - 1], n = q[i + 2];
+    if (ohne.has(i) && v && n) {
+      const d0 = [a[0] - v[0], a[1] - v[1]], d1 = [n[0] - b[0], n[1] - b[1]], c = [b[0] - a[0], b[1] - a[1]];
+      const l0 = Math.hypot(...d0), l1 = Math.hypot(...d1), lc = Math.hypot(...c);
+      if (l0 > 0 && l1 > 0 && lc > 0 && (d0[0] * d1[0] + d0[1] * d1[1]) / (l0 * l1) < -0.94) {
+        const r = lc / 2;
+        d += ` A${r.toFixed(2)},${r.toFixed(2)} 0 0 ${d0[0] * c[1] - d0[1] * c[0] > 0 ? 1 : 0} ${f(b)}`;
+        continue;
+      }
+    }
+    d += ` L${f(b)}`;
+  }
+  return d;
+}
+
 // Kleines SVG für die Auswahl
 export function detailSvg(d) {
   const teile = detailTeile(d);
@@ -56,7 +80,7 @@ export function detailSvg(d) {
   const w = Math.max(...pts.map(p => p[0])), h = Math.max(...pts.map(p => p[1]));
   const rand = Math.max(w, h) * 0.08;
   const sw = Math.max(w, h) / 45;
-  const zug = (t) => `<polyline points="${t.punkte.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="currentColor" stroke-width="${sw.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const zug = (t) => `<path d="${zugPfad(t.punkte, t.ohneMass)}" fill="none" stroke="currentColor" stroke-width="${sw.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
   return `<svg viewBox="${-rand} ${-rand} ${w + 2 * rand} ${h + 2 * rand}" preserveAspectRatio="xMidYMid meet">${teile.map(zug).join('')}</svg>`;
 }
 

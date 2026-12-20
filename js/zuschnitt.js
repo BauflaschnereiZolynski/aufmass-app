@@ -102,13 +102,19 @@ export function zahlAus(text, streng = false) {
  * Ohne Plus wie zahlAus(text, true). (Bei der Länge eines Teils bleibt "3,0 + 5" die Zugabe, siehe laengeAus.)
  */
 export function summeAus(text) {
-  const roh = String(text || '').replace(/\s/g, '').replace(/cm$/i, '');
-  if (!roh.includes('+')) return zahlAus(roh, true);
-  const teile = roh.split('+');
-  if (teile.length > 6 || teile.some(t => !t)) return null;
+  const roh = String(text || '').replace(/\s/g, '').replace(/−/g, '-').replace(/cm$/i, '');
+  if (!/[+-]/.test(roh)) return zahlAus(roh, true);
+  // v70: auch Minus ("15 - 2,5" ergibt 12,5); das Ergebnis muss größer als null bleiben
+  const teile = roh.split(/(?=[+-])/);
+  if (teile.length > 6 || /^[+-]/.test(teile[0])) return null;
   let summe = 0;
-  for (const t of teile) { const z = zahlAus(t, true); if (z == null) return null; summe += z; }
-  return Math.round(summe * 100) / 100;
+  for (const [i, t] of teile.entries()) {
+    const z = zahlAus(i ? t.slice(1) : t, true);
+    if (z == null) return null;
+    summe += i && t[0] === '-' ? -z : z;
+  }
+  summe = Math.round(summe * 100) / 100;
+  return summe > 0 ? summe : null;
 }
 
 function abstandPunktStrecke(p, a, b) {
@@ -147,7 +153,7 @@ export function handGueltig(el, i, sids) {
 }
 
 export function zuschnitt(el, elemente) {
-  const massLinien = elemente.filter(x => x.typ === 'mass' && zahlAus(x.text) != null);
+  const massLinien = elemente.filter(x => x.typ === 'mass' && !x.gemessen && zahlAus(x.text) != null);
   const sids = new Set(elemente.filter(x => x.sid).map(x => x.sid));
   const werte = {};
   let fehlend = 0, summe = 0;

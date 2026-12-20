@@ -1400,7 +1400,8 @@ $('bildDrehen').onclick = async () => {
   const d = schau.liste[schau.i];
   if (!d) return;
   schau.dreh = (schau.dreh + 1) % 4;
-  if (schau.pdf?.doc) { const s = schau.pdf.seite; await pdfAufbauen(); const b = schau.pdf?.blaetter?.[s - 1]; if (b) $('pdfFeld').scrollTop = b.feld.offsetTop; return; }
+  // v34 (Stefan, 20.12.2026): auch ein gedrehtes PDF lässt sich so speichern (nicht die eigenen Zeichnungen, die schreibt die Zeichen-App neu)
+  if (schau.pdf?.doc) { $('bildDrehSpeichern').hidden = !schau.dreh || istZeichnung(d); const s = schau.pdf.seite; await pdfAufbauen(); const b = schau.pdf?.blaetter?.[s - 1]; if (b) $('pdfFeld').scrollTop = b.feld.offsetTop; return; }
   Object.assign(schau, { s: 1, x: 0, y: 0 });
   schauSetzen();
   $('bildDrehSpeichern').hidden = !schau.dreh || !/\.(jpe?g|png)$/i.test(d.name);
@@ -1411,6 +1412,16 @@ $('bildDrehSpeichern').onclick = async () => {
   $('bildDrehSpeichern').disabled = true;
   try {
     const roh = await (await fetch(await sp.bildOriginal(d.id), { cache: 'no-store' })).blob();
+    if (istPdf(d)) {
+      // Seitendrehung im PDF setzen: verlustfrei, der Inhalt der Seiten bleibt unverändert
+      const { PDFDocument, degrees } = await import('../lib/pdf-lib.esm.min.js');
+      const doc = await PDFDocument.load(await roh.arrayBuffer());
+      for (const s of doc.getPages()) s.setRotation(degrees((((s.getRotation().angle + 90 * dreh) % 360) + 360) % 360));
+      await sp.ersetzen(d.id, new Blob([await doc.save()], { type: 'application/pdf' }));
+      melden('Gedreht gespeichert. Die Fassung davor steht im Versionsverlauf von SharePoint.', 6000);
+      await schauLaden();
+      return;
+    }
     const bmp = await createImageBitmap(roh, { imageOrientation: 'from-image' });
     const c = document.createElement('canvas'), quer = dreh % 2 === 1;
     c.width = quer ? bmp.height : bmp.width; c.height = quer ? bmp.width : bmp.height;
@@ -1809,7 +1820,9 @@ async function aufmassOeffnen(zeichnung, vorlage = null) {
     melden('Die Aufmaß-App liegt noch nicht neben dem Dashboard. Die Verknüpfung folgt mit der Veröffentlichung.', 7000);
     return;
   }
-  ziel.searchParams.set('ordner', ordnerPfad(aktOrdner()));
+  // v34 (Stefan, 20.12.2026): Einzeichnungen gehen in den Aufmaß-Ordner der Baustelle, nicht in den Ordner, in dem der Plan liegt
+  const aufmassOrdner = vorlage && !frei() ? CONFIG.ordner.find(o => o.aktionen?.includes('aufmass'))?.name : null;
+  ziel.searchParams.set('ordner', ordnerPfad(aufmassOrdner || aktOrdner()));
   ziel.searchParams.set('baustelle', zustand.baustelle);
   const nr = GUT ? aktDaten()?.aktenzeichen || '' : aktNr();
   if (nr) ziel.searchParams.set('projektNr', nr);

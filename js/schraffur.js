@@ -1,14 +1,15 @@
 // v68 (Stefan, 20.12.2026): Schraffuren als Unterkategorie der Formen. Ein Rechteck (oder Vieleck) trägt el.schraffur = Art.
 // Die Linien werden gerechnet und auf die Fläche beschnitten (kein Clip nötig, damit Bildschirm und Vektor-PDF gleich zeichnen).
 
+// v70: farbe = Hinterlegung nach üblicher Planlegende (Mauerwerk rot, Beton grün, Holz braun, Dämmung gelb, Metall blau)
 /** art -> Scharen: winkel in Grad, abstand in Blatteinheiten; paar = zweite Linie dicht daneben; strich = jede zweite Linie gestrichelt */
 export const SCHRAFFUREN = {
-  metall: { name: 'Metall', scharen: [{ winkel: 45, abstand: 22 }] },
-  mauerwerk: { name: 'Mauerwerk', scharen: [{ winkel: 45, abstand: 55 }] },
-  beton: { name: 'Beton', scharen: [{ winkel: 45, abstand: 44, strich: true }] },
-  holz: { name: 'Holz', scharen: [{ winkel: 45, abstand: 60, paar: 12 }] },
-  daemmung: { name: 'Dämmung', scharen: [{ winkel: 60, abstand: 70 }, { winkel: 120, abstand: 70 }] },
-  kreuz: { name: 'Kreuz', scharen: [{ winkel: 45, abstand: 40 }, { winkel: 135, abstand: 40 }] },
+  metall: { farbe: '#cfe0f2', name: 'Metall', scharen: [{ winkel: 45, abstand: 22 }] },
+  mauerwerk: { farbe: '#f2b9a6', name: 'Mauerwerk', scharen: [{ winkel: 45, abstand: 55 }] },
+  beton: { farbe: '#cde6c8', name: 'Beton', scharen: [{ winkel: 45, abstand: 44, strich: true }] },
+  holz: { farbe: '#e9d2a6', name: 'Holz', scharen: [{ winkel: 45, abstand: 60, paar: 12 }] },
+  daemmung: { farbe: '#fff1a0', name: 'Dämmung', scharen: [{ winkel: 60, abstand: 70 }, { winkel: 120, abstand: 70 }] },
+  kreuz: { farbe: '#e4e6ea', name: 'Kreuz', scharen: [{ winkel: 45, abstand: 40 }, { winkel: 135, abstand: 40 }] },
 };
 
 /**
