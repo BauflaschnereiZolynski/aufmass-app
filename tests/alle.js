@@ -651,7 +651,8 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const z = m.zuschnitt(el, e.elemente);
       return { n: q.length, w1: Math.round(w(1)), gegen: Math.round(Math.abs(w(3) - w(1))), ohne: el.ohneMass, summe: z.summe, fehlend: z.fehlend, len: Math.round(Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1])) };
     });
-    gleich([r.n, r.w1, r.gegen, r.ohne, r.len], [5, 90, 180, [2], 300], 'Punkte, Richtung (v61: der längere hintere Teil bleibt liegen), Umschlag gegenläufig, Verbinder ohne Maß, Länge');
+    gleich([r.n, r.w1, r.gegen, r.ohne, r.len], [5, 90, 180, [2], 333], // v68: die Zeichnung folgt den Maßen (10 / 20 / 30), der Schenkel wächst von 300 auf 333
+       'Punkte, Richtung (v61: der längere hintere Teil bleibt liegen), Umschlag gegenläufig, Verbinder ohne Maß, Länge');
     gleich([r.summe, r.fehlend], [60, 0], 'Maße nach dem Ändern');
     // eigene Vorlage: Form bearbeiten
     await p.click('#btnDetails');
@@ -933,7 +934,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.keyboard.press('Escape'); await p.click('[data-wz=stift]');
     const el = await ed(() => window.aufmassApp.editor.elemente[0].punkte);
     const h = 110, mx = (el[1][0] + el[2][0]) / 2, my = el[1][1];
-    const stand = () => ed(() => { const e = window.aufmassApp.editor, t = e.elemente.find(x => x.typ === 'linienzug'); return { masse: t.masse || {}, hand: Object.keys(t.masseHand || {}).length, striche: e.elemente.filter(x => x.typ === 'strich').length, laenge: t.laenge || null, druck: (e._mLabels || []).length }; });
+    const stand = () => ed(() => { const e = window.aufmassApp.editor, t = e.elemente.find(x => x.typ === 'linienzug'); return { masse: t.masse || {}, hand: Object.keys(t.masseHand || {}).length, striche: e.elemente.filter(x => x.typ === 'strich').length, laenge: t.laenge || null, druck: (e._mLabels || []).filter(l => !l.offen).length }; });
     await schreibe('15', mx - h * 0.8, my + 50, h);
     await p.waitForTimeout(900);
     let z = await stand();
@@ -1249,7 +1250,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(w && w.ecke === 1, 'Scheibe an der Ecke fehlt');
     await p.mouse.click(...await S(...w.m));
     await p.waitForSelector('#dlgMass[open]');
-    gleich(await p.textContent('#massTitel'), 'Biegewinkel (Grad)', 'Fenstertitel');
+    gleich(await p.textContent('#massTitel'), 'Biegewinkel', 'Fenstertitel');
     gleich(await p.inputValue('#massEingabe'), '45', 'bisheriger Winkel');
     await p.fill('#massEingabe', '80'); await p.click('#massOk');
     gleich(await winkel(), 80, 'Winkel getippt');
@@ -1483,10 +1484,10 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       ];
       e.laden(d);
       const a = e.elemente[0], b = e.elemente[1];
-      const vor = m.zuschnitt(a, e.elemente);
+      const vor = m.zuschnitt(a, e.elemente), start0 = [...a.punkte[0]]; // v68: danach folgt die Zeichnung den Maßen
       e.schenkelMassSetzen(a, 0, 1.5); e.schenkelMassSetzen(a, 3, 2);
       const nach = m.zuschnitt(a, e.elemente);
-      return { n: a.punkte.length, start: a.punkte[0], masse: a.masse, wOff: a.wOff, fehltVor: vor.fehlend, summe: nach.summe, fehlt: nach.fehlend, b: [b.punkte.length, b.ohneMass, m.zuschnitt(b, e.elemente).summe] };
+      return { n: a.punkte.length, start: start0, masse: a.masse, wOff: a.wOff, fehltVor: vor.fehlend, summe: nach.summe, fehlt: nach.fehlend, b: [b.punkte.length, b.ohneMass, m.zuschnitt(b, e.elemente).summe] };
     });
     gleich([r.n, r.start, r.fehltVor], [5, [110, 85], 2], 'fünf Punkte, Anfang ist die Spitze des neuen Schenkels, nur die zwei echten Schenkel ohne Maß');
     gleich([r.masse, r.wOff], [{ 0: 1.5, 1: 2.5, 2: 23, 3: 2 }, { 2: [40, -70] }], 'Maße und Winkelscheibe rücken mit');
@@ -1780,6 +1781,79 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     // Punkt 5 und 8: Knöpfe sind da, ohne Anmeldung bleibt die Zeichnung Entwurf
     const k = await ed(async () => [!!document.getElementById('btnDashboard'), !!document.getElementById('btnVerlauf'), await window.aufmassApp.v67.autoSpeichern()]);
     gleich(k, [true, true, 'entwurf'], 'Knöpfe und automatisches Speichern ohne Anmeldung');
+  });
+
+  await test('Fassung 68: Bemaßen, Fragezeichen, maßstäblich, Umschlag plan, Meterstab, Plus, Lage, Schraffur, Fenster am Rand', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const e = window.aufmassApp.editor;
+      const w = await import('./js/winkel.js'), zs = await import('./js/zuschnitt.js'), sf = await import('./js/schraffur.js');
+      e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200], [1000, 1182], [900, 1182]], ohneMass: [2], farbe: '#111111', breite: 8 }]);
+      const a = e.elemente[0];
+      e.auswahlAufheben(); e.zeichnen();
+      const fragen = e._mLabels.filter(l => l.offen).length, kasten = e._zLabels.length;
+      // Punkt 4: maßstäblich
+      e.schenkelMassSetzen(a, 0, 10); e.schenkelMassSetzen(a, 1, 30); e.schenkelMassSetzen(a, 3, 2);
+      const t = e.schenkelTabelle(a).schenkel.map(x => Math.round(x.laenge));
+      // Punkt 5: Umschlag plan
+      e.zeichnen();
+      const sch = e._wLabels.find(l => l.umschlag);
+      const planVor = !!sch.plan, gesetzt = e.umschlagPlanSetzen(a, sch.ecke, true);
+      e.zeichnen();
+      const sch2 = e._wLabels.find(l => l.umschlag);
+      const spalt = Math.round(Math.hypot(a.punkte[3][0] - a.punkte[2][0], a.punkte[3][1] - a.punkte[2][1]));
+      const liste = e.biegewinkelListe(a);
+      // Punkt 3 und 9: Tipp auf Maßzahl oder Positionsfenster markiert das Teil
+      e._tippAusfuehren({ zTipp: e._zLabels[0] });
+      const menue = e.auswahl.length === 1 && e.auswahl[0] === a;
+      // Punkt 7: Seitenpunkt zieht das ganze Teil gleichmäßig
+      const rr = e.auswahlRahmen(), orig = [JSON.parse(JSON.stringify(a))];
+      e._skalieren({ skalieren: 'e', rahmen: rr, orig }, [rr.maxX + (rr.maxX - rr.minX), 0]);
+      const t2 = e.schenkelTabelle(a).schenkel.map(x => Math.round(x.laenge));
+      // Punkt 6: Lage
+      e.abschnitteSetzen(a, [{ stueck: 2, laenge: 3, lage: 'Traufe Nord' }, { stueck: 1, laenge: 1.5, lage: 'Ortgang links' }]);
+      const lage = e.abschnitte(a).map(x => x.lage);
+      // Punkt 12: Fenster über dem Blattrand rückt herein
+      a.zOff = [5000, 0]; e.zeichnen();
+      const k = e._zLabels[0].kasten;
+      // Punkt 8: Schraffur
+      e.formTyp = 'schraffur-metall';
+      const s = e._formElement([1500, 800], [1900, 1100]);
+      e.formTyp = 'rechteck';
+      return { fragen, kasten, t, planVor, gesetzt, plan: !!sch2.plan, spalt, liste, menue, t2, lage, drin: k.maxX <= 2970 && k.minX >= 0,
+        schraffur: [s.typ, s.schraffur, sf.schraffurLinien(s.punkte, 'metall').length > 10, sf.schraffurLinien(s.punkte, 'kreuz').length > 10],
+        meter: [w.meterstabZuGrad(67.75), w.meterstabZuGrad(54.5), w.meterstabZuGrad(40), w.gradZuMeterstab(90)],
+        plus: [zs.summeAus('15 + 2,5'), zs.summeAus('15'), zs.summeAus('15+'), zs.summeAus('1,5+1,5+2')] };
+    });
+    gleich([r.fragen, r.kasten], [3, 1], 'drei Schenkel ohne Maß zeigen "?", das Positionsfenster ist von Anfang an da');
+    gleich(r.t.slice(0, 2).map((x) => Math.round(x / r.t[0] * 10) / 10), [1, 3], 'Schenkel 10 und 30 stehen im Verhältnis 1 zu 3');
+    gleich([r.planVor, r.gesetzt, r.plan, r.spalt, r.liste], [false, true, true, 4, ['Umschlag plan']], 'Umschlag plan: kleiner Spalt, Scheibe und Kantliste kennen ihn');
+    wahr(r.menue, 'Tipp ins Positionsfenster markiert das Teil (Menü)');
+    wahr(Math.abs(r.t2[1] / r.t2[0] - r.t[1] / r.t[0]) < 0.02 && r.t2[0] > r.t[0] * 1.5, `Seitenpunkt zieht gleichmäßig: ${r.t} -> ${r.t2}`);
+    gleich(r.lage, ['Traufe Nord', 'Ortgang links'], 'Lage je Abschnitt');
+    wahr(r.drin, 'Positionsfenster bleibt auf dem Blatt');
+    gleich(r.schraffur, ['vieleck', 'metall', true, true], 'Schraffur als Form');
+    gleich(r.meter, [90, 45, null, 67.75], 'Meterstab: 67,75 = 90 Grad, 54,5 = 45 Grad');
+    gleich(r.plus, [17.5, 15, null, 5], 'Plus rechnet zusammen');
+    // Bedienung: Knopf heißt Bemaßen, Maßfenster rechnet mit Plus, Winkel als Meterstab
+    await ed(() => { const e = window.aufmassApp.editor; e.leeren(); e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8 }]); e._auswahlMelden(); });
+    gleich([await p.textContent('#auswahlWinkel'), await p.isVisible('#auswahlLaenge')], ['Bemaßen', true], 'Knöpfe im Menü des Teils');
+    await ed(() => { const e = window.aufmassApp.editor; e._massFragen({ el: e.elemente[0], i: 0 }); });
+    await p.waitForSelector('#dlgMass[open]');
+    await p.fill('#massEingabe', '15');
+    await p.click('#massPlus');
+    await p.type('#massEingabe', '2,5');
+    await p.click('#massOk');
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].masse[0]), 17.5, '15 + 2,5 im Maßfenster');
+    await ed(() => { const e = window.aufmassApp.editor; e.zeichnen(); const s = e._wLabels.find(l => l.el === e.elemente[0]); e._tippAusfuehren({ wTipp: s }); });
+    await p.waitForSelector('#dlgMass[open]');
+    await p.check('#massArtMeter');
+    gleich(await p.inputValue('#massEingabe'), '67,75', 'rechter Winkel als Meterstab');
+    await p.fill('#massEingabe', '54,5');
+    await p.click('#massOk');
+    const g = await ed(() => { const e = window.aufmassApp.editor, q = e.elemente[0].punkte; const w = (i) => Math.atan2(q[i + 1][1] - q[i][1], q[i + 1][0] - q[i][0]) * 180 / Math.PI; let d = Math.abs(w(1) - w(0)); if (d > 180) d = 360 - d; return Math.round(d); });
+    gleich(g, 135, 'Meterstab 54,5 = 45 Grad zwischen den Schenkeln = Biegewinkel 135');
+    await ed(() => { window.aufmassApp.editor.leeren(); });
   });
 
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {

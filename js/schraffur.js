@@ -1,0 +1,48 @@
+// v68 (Stefan, 20.12.2026): Schraffuren als Unterkategorie der Formen. Ein Rechteck (oder Vieleck) trägt el.schraffur = Art.
+// Die Linien werden gerechnet und auf die Fläche beschnitten (kein Clip nötig, damit Bildschirm und Vektor-PDF gleich zeichnen).
+
+/** art -> Scharen: winkel in Grad, abstand in Blatteinheiten; paar = zweite Linie dicht daneben; strich = jede zweite Linie gestrichelt */
+export const SCHRAFFUREN = {
+  metall: { name: 'Metall', scharen: [{ winkel: 45, abstand: 22 }] },
+  mauerwerk: { name: 'Mauerwerk', scharen: [{ winkel: 45, abstand: 55 }] },
+  beton: { name: 'Beton', scharen: [{ winkel: 45, abstand: 44, strich: true }] },
+  holz: { name: 'Holz', scharen: [{ winkel: 45, abstand: 60, paar: 12 }] },
+  daemmung: { name: 'Dämmung', scharen: [{ winkel: 60, abstand: 70 }, { winkel: 120, abstand: 70 }] },
+  kreuz: { name: 'Kreuz', scharen: [{ winkel: 45, abstand: 40 }, { winkel: 135, abstand: 40 }] },
+};
+
+/**
+ * Linien einer Schraffur, auf das Vieleck beschnitten.
+ * @returns {Array<{a:number[], b:number[], strich:boolean}>}
+ */
+export function schraffurLinien(punkte, art) {
+  const def = SCHRAFFUREN[art];
+  if (!def || !Array.isArray(punkte) || punkte.length < 3) return [];
+  const linien = [];
+  for (const sch of def.scharen) {
+    const w = sch.winkel * Math.PI / 180, c = Math.cos(w), s = Math.sin(w);
+    // in ein Koordinatensystem drehen, in dem die Schar waagrecht liegt
+    const P = punkte.map(q => [q[0] * c + q[1] * s, -q[0] * s + q[1] * c]);
+    const ys = P.map(q => q[1]), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const versatz = sch.paar ? [0, sch.paar] : [0];
+    let n = 0;
+    for (let y0 = Math.ceil(minY / sch.abstand) * sch.abstand; y0 <= maxY && n < 4000; y0 += sch.abstand, n++) {
+      for (const v of versatz) {
+        const y = y0 + v + 0.01;
+        const xs = [];
+        for (let i = 0; i < P.length; i++) {
+          const a = P[i], b = P[(i + 1) % P.length];
+          if ((a[1] <= y) === (b[1] <= y)) continue;
+          xs.push(a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]));
+        }
+        xs.sort((p, q) => p - q);
+        for (let i = 0; i + 1 < xs.length; i += 2) {
+          if (xs[i + 1] - xs[i] < 1) continue;
+          const zurueck = (x) => [x * c - y * s, x * s + y * c];
+          linien.push({ a: zurueck(xs[i]), b: zurueck(xs[i + 1]), strich: !!sch.strich && n % 2 === 1 });
+        }
+      }
+    }
+  }
+  return linien;
+}

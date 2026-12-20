@@ -2,10 +2,10 @@
 
 import { Editor, STAERKEN, INFO_KNOPF } from './editor.js';
 import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor } from './details.js';
-import { zahlAus, schenkelStrecke, meterAus, meterText, seiteText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe } from './zuschnitt.js';
+import { zahlAus, summeAus, schenkelStrecke, meterAus, meterText, seiteText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe, lageZusatz } from './zuschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
-import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern } from './winkel.js';
+import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, meterstabZuGrad, gradZuMeterstab } from './winkel.js';
 import { pdfAusCanvas } from './pdf.js';
 import { pdfVektor } from './pdfvektor.js';
 import { CONFIG } from './config.js';
@@ -435,7 +435,17 @@ async function handAuswerten(gruppe) {
     toast(`${seiteText(seite.el, wert, true)} übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seite.el, index: seite.i, wert: seite.el.seiten?.[seite.i], hand: seite.el.seitenHand?.[seite.i] }) });
     return;
   }
-  const gelesen = zahlLesen(klein, null, wahl);
+  // v68 (Stefan, 19.12.2026): "15 + 2,5" am Schenkel geschrieben: zusammenrechnen (17,5)
+  let gelesen = null;
+  const plusS = plusTeilen(klein);
+  if (plusS) {
+    const li = zahlLesen(plusS.links, plusS.links), re = zahlLesen(plusS.rechts, plusS.rechts);
+    if (li && re) {
+      const g = hs.stricheRahmen(klein), wert = Math.round((li.erg.wert + re.erg.wert) * 100) / 100;
+      gelesen = { erg: { wert, text: String(wert).replace('.', ',') }, g, mitte: [(g.minX + g.maxX) / 2, (g.minY + g.maxY) / 2] };
+    }
+  }
+  if (!gelesen) gelesen = zahlLesen(klein, null, wahl);
   if (!gelesen) return;
   const { erg, g, mitte } = gelesen;
   const hoehe = Math.max(g.maxX - g.minX, g.maxY - g.minY);
@@ -465,10 +475,12 @@ function abschnittZeile(a) {
   const z = document.createElement('div'); z.className = 'zeile';
   const st = document.createElement('input'); st.inputMode = 'numeric'; st.autocomplete = 'off'; st.value = a ? String(a.stueck) : '1'; st.className = 'st';
   const la = document.createElement('input'); la.inputMode = 'decimal'; la.autocomplete = 'off'; la.placeholder = '3,0 + 5'; la.value = a ? laengeEingabe(a.laenge, a.zugabe) : ''; la.className = 'la';
+  // v68 (Stefan, 20.12.2026): Lage des Abschnitts, z. B. Traufe Nord, Ortgang links
+  const lg = document.createElement('input'); lg.autocomplete = 'off'; lg.placeholder = 'Lage, z. B. Traufe Nord'; lg.value = a?.lage || ''; lg.className = 'lage'; lg.maxLength = 40; lg.setAttribute('list', 'lageListe');
   const weg = document.createElement('button'); weg.textContent = '✕'; weg.setAttribute('aria-label', 'Abschnitt entfernen');
   weg.onclick = () => { z.remove(); abschnittSumme(); };
   st.oninput = la.oninput = abschnittSumme;
-  z.append(st, ' × ', la, ' ', weg);
+  z.append(st, ' × ', la, ' ', lg, ' ', weg);
   return z;
 }
 function abschnittLesen() {
@@ -478,7 +490,8 @@ function abschnittLesen() {
     if (!lt) continue;
     const l = laengeAus(lt), n = stt ? Number(stt) : 1;
     if (!l || l.laenge > 999 || l.zugabe > 99 || !Number.isInteger(n) || n < 1 || n > 9999) return null;
-    liste.push({ stueck: n, laenge: l.laenge, ...(l.zugabe ? { zugabe: l.zugabe } : {}) });
+    const lage = z.querySelector('.lage')?.value.trim();
+    liste.push({ stueck: n, laenge: l.laenge, ...(l.zugabe ? { zugabe: l.zugabe } : {}), ...(lage ? { lage } : {}) });
   }
   return liste;
 }
@@ -516,16 +529,20 @@ function massDialog(ziel) {
   if (istSeite) ziel.bauteil = ziel.seite; // gleiche Wege für Leuchten und Blättern
   const istWinkel = !!ziel.winkelVon;
   const istLinie = !!ziel.element, istLaenge = !!ziel.laengeVon, istSchenkel = !istLinie && !istLaenge && !istWinkel;
-  $('massTitel').textContent = istWinkel ? 'Biegewinkel (Grad)' : istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils' : istSeite ? 'Länge dieser Seite' : 'Maß für diesen Schenkel (cm)';
+  $('massTitel').textContent = istWinkel ? 'Biegewinkel' : istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils' : istSeite ? 'Länge dieser Seite' : 'Maß für diesen Schenkel (cm)';
   $('massHinweis').textContent = istWinkel ? 'Biegewinkel wie an der Maschine: 0 = gerade, 90 = rechter Winkel. Das Teil dreht sich ab dieser Biegung mit, die Maße bleiben.' : istLaenge
     ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (3,0 = 3 m). Zugabe mit Plus in cm: 3,0 + 5.'
     : istSeite ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (12,5 = 12,50 m).' + (ziel.seite.summe ? ' Die Summe steht neben dem Umriss.' : '')
-    : 'Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.';
+    : 'Maß in cm, z. B. 15 oder 2,5. Mit Plus wird zusammengerechnet: 15 + 2,5 ergibt 17,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.';
   $('massEingabe').inputMode = istSeite || istLaenge ? 'text' : 'decimal';
+  // v68: Plus-Knopf (die Zifferntastatur hat kein Plus) und Winkel wahlweise als Meterstabwinkel
+  $('massPlus').hidden = !(istSchenkel && !istSeite);
+  $('massWinkelZeile').hidden = !istWinkel;
+  if (istWinkel) { $('massPlan').checked = !!ziel.plan; $('massArtMeter').checked = winkelArt === 'meter' && gradZuMeterstab(180 - ziel.wert) != null; $('massArtGrad').checked = !$('massArtMeter').checked; winkelHinweis(); }
   $('massAusZeile').hidden = !istSeite || !ziel.seite.summe;
   $('massMehr').hidden = !istLaenge;
   if (istSeite) $('massAus').checked = (ziel.seite.seitenAus || []).includes(ziel.index);
-  $('massEingabe').value = istLinie ? (ziel.element.text || '') : ziel.wert == null ? '' : istLaenge ? laengeEingabe(ziel.wert, ziel.laengeVon.zugabe) : istSeite ? laengeEingabe(ziel.wert) : String(ziel.wert).replace('.', ',');
+  $('massEingabe').value = istWinkel && $('massArtMeter').checked ? String(gradZuMeterstab(180 - ziel.wert)).replace('.', ',') : istLinie ? (ziel.element.text || '') : ziel.wert == null ? '' : istLaenge ? laengeEingabe(ziel.wert, ziel.laengeVon.zugabe) : istSeite ? laengeEingabe(ziel.wert) : String(ziel.wert).replace('.', ',');
   $('massLoeschen').style.display = !istWinkel && (istLinie || ziel.wert != null) ? '' : 'none';
   $('massWahl').hidden = !istSchenkel;
   dlg.classList.remove('links', 'rechts');
@@ -544,6 +561,37 @@ function massDialog(ziel) {
   setTimeout(() => { $('massEingabe').focus(); $('massEingabe').select(); }, 50);
 }
 const massZu = () => { $('dlgMass').close(); editor.schenkelWaehlen(null); };
+// v68 (Stefan, 20.12.2026): Winkel in Grad oder als Meterstabwinkel. Meterstab = Öffnungswinkel zwischen den Schenkeln, Biegewinkel = 180 minus diesem.
+let winkelArt = 'grad';
+function winkelHinweis() {
+  $('massHinweis').textContent = $('massArtMeter').checked
+    ? 'Meterstab am zweiten Gelenk knicken und die Spitze an den Stab legen. Die Zahl an der Spitze eingeben (50 bis 79,75 cm; 67,75 = rechter Winkel). Gilt für den Winkel zwischen den beiden Schenkeln.'
+    : 'Biegewinkel wie an der Maschine: 0 = gerade, 90 = rechter Winkel, 180 = Umschlag. Das Teil dreht sich ab dieser Biegung mit, die Maße bleiben.';
+}
+// Eingabe im Winkelfenster als Biegewinkel in Grad (null = ungültig)
+function winkelGelesen() {
+  const z = zahlAus($('massEingabe').value.trim().replace(/°|cm/gi, ''), true);
+  if (z == null) return null;
+  if (!$('massArtMeter').checked) return z;
+  const offen = meterstabZuGrad(z);
+  return offen == null ? null : Math.round(180 - offen);
+}
+for (const id of ['massArtGrad', 'massArtMeter']) $(id).addEventListener('change', () => {
+  // Zahl im Feld in die andere Schreibweise umrechnen (vorher war die jeweils andere Art gewählt)
+  const meter = $('massArtMeter').checked, z = zahlAus($('massEingabe').value.trim().replace(/°|cm/gi, ''), true);
+  let grad = null;
+  if (z != null) grad = meter ? z : (meterstabZuGrad(z) == null ? null : Math.round(180 - meterstabZuGrad(z)));
+  if (grad != null) { const neu = meter ? gradZuMeterstab(180 - grad) : grad; $('massEingabe').value = neu == null ? '' : String(neu).replace('.', ','); }
+  winkelArt = meter ? 'meter' : 'grad';
+  speicher.schreiben('winkelArt', winkelArt);
+  winkelHinweis();
+  $('massEingabe').focus(); $('massEingabe').select();
+});
+$('massPlus').onclick = () => {
+  const f = $('massEingabe'), t = f.value.trim();
+  if (t && !t.endsWith('+')) f.value = t + ' + ';
+  f.focus(); f.setSelectionRange(f.value.length, f.value.length);
+};
 $('dlgMass').addEventListener('close', () => editor.schenkelWaehlen(null));
 // Eingabe des Fensters übernehmen; false = ungültig, Fenster bleibt offen
 function massSpeichern() {
@@ -558,9 +606,12 @@ function massSpeichern() {
     return true;
   }
   if (massZiel.winkelVon) {
-    const g = zahlAus(t.replace(/°/g, ''), true);
-    if (!(g >= 1 && g <= 180)) { toast('Bitte einen Winkel von 1 bis 180 Grad eingeben (180 = Umschlag).'); $('massEingabe').select(); return false; }
+    const g = winkelGelesen();
+    if (!(g >= 1 && g <= 180)) { toast($('massArtMeter').checked ? 'Bitte den Meterstab-Wert von 50 bis 79,75 cm eingeben.' : 'Bitte einen Winkel von 1 bis 180 Grad eingeben (180 = Umschlag).'); $('massEingabe').select(); return false; }
     if (g !== massZiel.wert && !editor.biegewinkelSetzen(massZiel.winkelVon, massZiel.ecke, g)) { toast('Der Winkel ließ sich hier nicht setzen.'); return false; }
+    // v68: Umschlag plan aufliegend (ohne Spalt) oder offen
+    if (g >= 180 && $('massPlan').checked !== !!massZiel.plan) editor.umschlagPlanSetzen(massZiel.winkelVon, massZiel.ecke, $('massPlan').checked);
+    else if (g >= 180 && g !== massZiel.wert && $('massPlan').checked) editor.umschlagPlanSetzen(massZiel.winkelVon, massZiel.ecke, true);
     return true;
   }
   if (massZiel.laengeVon) {
@@ -570,8 +621,8 @@ function massSpeichern() {
     editor.laengeWaehlen(null);
     return true;
   }
-  const z = zahlAus(t, true);
-  if (z == null && t) { toast('Keine gültige Zahl. Bitte z. B. 15 oder 2,5 eingeben.'); $('massEingabe').select(); return false; }
+  const z = summeAus(t); // v68: 15 + 2,5 wird zusammengerechnet
+  if (z == null && t) { toast('Keine gültige Zahl. Bitte z. B. 15 oder 2,5 oder 15 + 2,5 eingeben.'); $('massEingabe').select(); return false; }
   const alt = massZiel.bauteil.masse?.[massZiel.index];
   if (z == null && alt == null) return true;       // leer gelassen: nichts ändern
   if (z === alt) return true;                       // unverändert
@@ -770,7 +821,7 @@ function kantlisteZeigen() {
       z.insertCell().textContent = String(k.stueck);
       const kn = document.createElement('button'); kn.className = 'abschnittKnopf';
       // v65: je Zeile ein Posten, die Summe fett darunter
-      for (const a of k.abschnitte) { const d = document.createElement('span'); d.textContent = `${a.stueck} × ${meterText(a.laenge)}${a.zugabe > 0 ? ' + ' + String(a.zugabe).replace('.', ',') + ' cm' : ''}\n`; kn.append(d); }
+      for (const a of k.abschnitte) { const d = document.createElement('span'); d.textContent = `${a.stueck} × ${meterText(a.laenge)}${a.zugabe > 0 ? ' + ' + String(a.zugabe).replace('.', ',') + ' cm' : ''}${lageZusatz(a)}\n`; kn.append(d); }
       const su = document.createElement('span'); su.className = 'summe'; su.textContent = `= ${meterText(k.meter)} m`; kn.append(su);
       kn.onclick = () => abschnitteDialog(k.el);
       z.insertCell().append(kn);
@@ -1190,6 +1241,7 @@ function auswahlLeisteZeigen(r) {
   $('auswahlKonisch').hidden = r.konisch == null;
   $('auswahlKonisch').textContent = r.konisch ? 'Konisch aus' : 'Konisch ein';
   $('auswahlWinkel').hidden = !r.tabelle;
+  $('auswahlLaenge').hidden = !(r.anzahl === 1 && r.kantteil);
   $('auswahlSumme').hidden = r.summe == null;
   $('auswahlSumme').textContent = r.summe ? 'Gesamtlänge aus' : 'Gesamtlänge ein';
   $('auswahlVerbinden').hidden = !r.verbindbar;
@@ -1270,6 +1322,8 @@ $('auswahlGrundriss').onclick = () => {
 };
 $('auswahlAnsichtTausch').onclick = () => { if (editor.auswahlAnsichtTauschen()) toast('Getauscht: Querschnitt und Seitenansicht haben die Rollen gewechselt.'); editor.zeichnen(); };
 $('auswahlWinkel').onclick = () => { if (editor.auswahl.length === 1) winkelDialog({ el: editor.auswahl[0] }); };
+// v68: Längen und Abschnitte (mit Lage) direkt aus dem Menü des Teils
+$('auswahlLaenge').onclick = () => { const el = editor.auswahl[0]; if (editor.auswahl.length === 1 && el) abschnitteDialog(el, !editor.abschnitte(el).length); };
 $('auswahlKopieren').onclick = () => editor.auswahlKopieren();
 $('auswahlStil').onclick = () => editor.auswahlStilSetzen();
 $('auswahlLoeschen').onclick = () => editor.auswahlLoeschen();
@@ -2286,6 +2340,7 @@ async function entwurfSofort() {
     const o = await speicher.lesen('ordner');
     if (o) ordnerAnzeigen(o);
     formWaehlen(await speicher.lesen('formTyp'));
+    winkelArt = (await speicher.lesen('winkelArt')) === 'meter' ? 'meter' : 'grad';
     await profile.laden();
   } catch { /* erster Start */ }
   try { await uebergabeAnnehmen(); } catch { /* Übergabe ist Zusatz, der Start geht weiter */ }

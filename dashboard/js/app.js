@@ -1428,6 +1428,36 @@ $('bildDrehSpeichern').onclick = async () => {
   } finally { $('bildDrehSpeichern').disabled = false; }
 };
 $('bildEinzeichnen').onclick = () => { const d = schau.liste[schau.i]; if (d) aufmassOeffnen(null, d); };
+// v33 (Stefan, 19.12.2026): Bild oder PDF aus dem Betrachter weitergeben (WhatsApp, Mail ...), über das Teilen des Geräts.
+// Die Datei wird erst geladen. Dauert das länger als die Frist des Browsers für einen Tipp, steht sie danach bereit: noch einmal tippen.
+let teilDatei = null;
+const TEIL_ARTEN = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf' };
+$('bildTeilen').onclick = async () => {
+  const d = schau.liste[schau.i];
+  if (!d) return;
+  if (!navigator.share || !navigator.canShare) { melden('Teilen kennt dieser Browser nicht. Über „Original“ lässt sich die Datei öffnen und von dort weitergeben.', 7000); return; }
+  const knopf = $('bildTeilen');
+  const senden = async (f) => {
+    if (!navigator.canShare({ files: [f] })) { melden('Diese Dateiart lässt sich hier nicht teilen. Über „Original“ öffnen und von dort weitergeben.', 7000); return; }
+    try { await navigator.share({ files: [f], title: f.name }); }
+    catch (e) { if (e?.name === 'NotAllowedError') melden('Die Datei ist bereit. Bitte noch einmal auf „Teilen“ tippen.', 6000); else if (e?.name !== 'AbortError') melden('Teilen ging nicht.', 5000); }
+  };
+  if (teilDatei?.id === d.id) { await senden(teilDatei.datei); return; }
+  knopf.disabled = true; knopf.textContent = 'Lädt …';
+  try {
+    const t0 = Date.now();
+    let blob;
+    if (DEMO && d.bild) blob = await (await fetch(d.bild)).blob();
+    else blob = await (await fetch(await sp.bildOriginal(d.id), { cache: 'no-store' })).blob();
+    const art = TEIL_ARTEN[(d.name.split('.').pop() || '').toLowerCase()] || blob.type || 'application/octet-stream';
+    const datei = new File([blob], d.name, { type: art });
+    teilDatei = { id: d.id, datei };
+    if (Date.now() - t0 > 3500) melden('Die Datei ist bereit. Bitte noch einmal auf „Teilen“ tippen.', 6000);
+    else await senden(datei);
+  } catch (e) {
+    melden(sp.gesperrt?.(e) ? 'Keine Berechtigung für diese Datei.' : 'Die Datei ließ sich nicht laden.', 6000);
+  } finally { knopf.disabled = false; knopf.textContent = 'Teilen'; }
+};
 $('bildWeiter').onclick = () => { const d = schau.liste[schau.i]; if (d) aufmassOeffnen(d.name.replace(/\.pdf$/i, '')); };
 $('bildVor').onclick = () => blaettern(-1);
 $('bildNach').onclick = () => blaettern(1);

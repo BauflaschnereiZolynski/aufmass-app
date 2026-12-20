@@ -97,6 +97,20 @@ export function zahlAus(text, streng = false) {
   return parseFloat(t.replace(',', '.'));
 }
 
+/**
+ * v68 (Stefan, 19.12.2026): Schenkelmaß mit Plus zusammenrechnen: "15 + 2,5" ergibt 17,5. Jeder Teil muss für sich eine Zahl sein.
+ * Ohne Plus wie zahlAus(text, true). (Bei der Länge eines Teils bleibt "3,0 + 5" die Zugabe, siehe laengeAus.)
+ */
+export function summeAus(text) {
+  const roh = String(text || '').replace(/\s/g, '').replace(/cm$/i, '');
+  if (!roh.includes('+')) return zahlAus(roh, true);
+  const teile = roh.split('+');
+  if (teile.length > 6 || teile.some(t => !t)) return null;
+  let summe = 0;
+  for (const t of teile) { const z = zahlAus(t, true); if (z == null) return null; summe += z; }
+  return Math.round(summe * 100) / 100;
+}
+
 function abstandPunktStrecke(p, a, b) {
   const dx = b[0] - a[0], dy = b[1] - a[1];
   const l2 = dx * dx + dy * dy || 1;
@@ -160,14 +174,16 @@ export function zahlText(z) {
  */
 export function abschnitteVon(el) {
   if (Array.isArray(el.abschnitte)) {
-    const l = el.abschnitte.filter(a => a && a.laenge > 0).map(a => ({ stueck: a.stueck > 0 ? Math.round(a.stueck) : 1, laenge: a.laenge, ...(a.zugabe > 0 ? { zugabe: a.zugabe } : {}) }));
+    const l = el.abschnitte.filter(a => a && a.laenge > 0).map(a => ({ stueck: a.stueck > 0 ? Math.round(a.stueck) : 1, laenge: a.laenge, ...(a.zugabe > 0 ? { zugabe: a.zugabe } : {}), ...(a.lage ? { lage: String(a.lage) } : {}) }));
     if (l.length) return l;
   }
-  return el.laenge > 0 ? [{ stueck: el.stueck > 0 ? el.stueck : 1, laenge: el.laenge, ...(el.zugabe > 0 ? { zugabe: el.zugabe } : {}) }] : [];
+  return el.laenge > 0 ? [{ stueck: el.stueck > 0 ? el.stueck : 1, laenge: el.laenge, ...(el.zugabe > 0 ? { zugabe: el.zugabe } : {}), ...(el.lage ? { lage: String(el.lage) } : {}) }] : [];
 }
 /** v59: Zugabe (cm) je Länge, z. B. 3,0 + 5: Das Teil wird 5 cm länger gelassen. Sie steht getrennt da und zählt zu Metern und Fläche. */
 export function laengeGesamt(a) { return a.laenge + (a.zugabe > 0 ? a.zugabe / 100 : 0); }
 export function laengeText(a) { return `${meterText(a.laenge)} m` + (a.zugabe > 0 ? ` + ${zahlText(a.zugabe)} cm` : ''); }
+/** v68: Lage eines Abschnitts (z. B. Traufe Nord, Ortgang links), hinter der Länge */
+export const lageZusatz = (a) => a.lage ? `  ${a.lage}` : '';
 /** Länge für ein Eingabefeld: Meter immer mit Komma (3,0), damit sie beim Übernehmen Meter bleibt */
 export function laengeEingabe(laenge, zugabe) {
   let t = String(Math.round(laenge * 1000) / 1000).replace('.', ',');
