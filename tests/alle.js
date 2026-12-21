@@ -2113,6 +2113,19 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.click('[data-wz="stift"]');
   });
 
+  await test('Fassung 74: Stummel nach dem Umschlag, Mini-Stück an der Ecke und Haken am Strichende verschwinden', async () => {
+    const r = await ed(async () => {
+      const f = await import('./js/formen.js');
+      const s = Math.sin(35 * Math.PI / 180), c = Math.cos(35 * Math.PI / 180);
+      const u = f.umschlaegeErkennen([[800, 0], [0, 0], [0, 500], [20, 500], [20, 470], [20 + 200 * s, 470 - 200 * c]]);
+      const dicht = (ecken) => { const out = []; for (let i = 0; i < ecken.length - 1; i++) { const [a, b] = [ecken[i], ecken[i + 1]]; const n = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4)); for (let k = 0; k < n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } out.push(ecken[ecken.length - 1]); return out; };
+      const haken = f.formErkennen(dicht([[0, 0], [600, 0], [600, 400], [585, 410]]), [], 1, true);
+      const falz = f.formErkennen(dicht([[0, 0], [600, 0], [600, 400], [560, 440]]), [], 1, true);
+      const r = u.punkte.at(-1), v = u.punkte.at(-2);
+      return { n: u.punkte.length, rueckSenkrecht: Math.abs(r[0] - v[0]) < 1, haken: haken.punkte.length, falz: falz.punkte.length };
+    });
+    gleich(r, { n: 5, rueckSenkrecht: true, haken: 3, falz: 4 });
+  });
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();

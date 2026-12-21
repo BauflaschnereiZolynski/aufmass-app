@@ -324,14 +324,21 @@ function zugStreng(p, massstab) {
     }
   };
   verschmelzen();
-  // Zitter-Stücke zwischen zwei Schenkeln entfernen (nicht am Anfang, am Ende oder am Umschlag)
-  const kurz = Math.max(0.02 * L, 6 / massstab);
+  // Zitter-Stücke zwischen zwei Schenkeln entfernen (nicht am Umschlag)
+  // v74 (Stefan, 21.12.2026): Grenze angehoben (vorher 2 % bzw. 6 Bildpunkte), Mini-Stücke an Ecken wurden zu eigenen Schenkeln
+  const kurz = Math.max(0.03 * L, 12 / massstab);
   for (let i = 1; i < segs.length - 1;) {
     const s = segs[i];
     if (!s.verb && !s.fest && s.len < kurz && !segs[i - 1].verb && !segs[i + 1].verb) { segs.splice(i, 1); verschmelzen(); i = 1; } else i++;
   }
   segs = segs.filter(s => s.verb || s.len > 0.5);
-  const punkte = [[P[0][0], P[0][1]]], ohneMass = [];
+  // v74: kurzer Haken am Anfang oder Ende des Strichs (Ansetzen, Absetzen) entfällt
+  let start = [P[0][0], P[0][1]];
+  const kurzEnde = Math.max(0.02 * L, 10 / massstab);
+  const haken = (s, n) => s && n && !s.verb && !s.fest && !n.verb && s.len < kurzEnde;
+  if (segs.length > 2 && haken(segs[0], segs[1])) { const e = einheit(segs[0].r); start = [start[0] + e[0] * segs[0].len, start[1] + e[1] * segs[0].len]; segs.shift(); }
+  if (segs.length > 2 && haken(segs[segs.length - 1], segs[segs.length - 2])) segs.pop();
+  const punkte = [start], ohneMass = [];
   segs.forEach((s, i) => {
     const q = punkte[punkte.length - 1];
     if (s.verb) {
@@ -503,6 +510,10 @@ export function umschlaegeErkennen(pts) {
     for (let m = j + 1; m <= Math.min(k, P.length - 2); m++) if (gegen(m) >= grenze) { treffer = m; break; }
     if (treffer < 0) continue;
     k = treffer;
+    // v74 (Stefan, 21.12.2026): Läuft die Hand nach einem kurzen Stück zurück schräg weg (bis 45 Grad), ist das kein eigener
+    // Knick: Stummel und schräges Stück bilden zusammen den Rückschenkel, er wird gerade und parallel gelegt.
+    const grenze45 = Math.cos(45 * Math.PI / 180);
+    while (k < P.length - 2 && gegen(k + 1) >= grenze45 && len(k) < 0.5 * len(k + 1)) k++;
     // Seite des Rückschenkels
     let n = [-dj[1], dj[0]];
     const ende = P[k + 1], knick = P[j + 1];
