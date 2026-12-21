@@ -1,6 +1,6 @@
 // Service Worker: hält das Gutachten-Dashboard ohne Netz startbar.
 // Bei jeder neuen Version VERSION hochzählen.
-const VERSION = 'gutachter-v24';
+const VERSION = 'gutachter-v25';
 const DATEIEN = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/gutachter.css',
   'js/app.js', 'js/graph.js', 'js/config.js', 'js/warteschlange.js', 'js/demo.js',
   'lib/msal-browser.min.js', 'lib/pdf.min.mjs', 'lib/pdf.worker.min.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo_sv.jpg',
