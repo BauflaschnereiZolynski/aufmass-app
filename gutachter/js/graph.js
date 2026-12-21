@@ -18,10 +18,19 @@ export async function anmeldungStarten() {
       authority: `https://login.microsoftonline.com/${CONFIG.tenant}`,
       redirectUri: new URL('./', location.href).href,
     },
-    cache: { cacheLocation: 'localStorage' },
+    // Merker der laufenden Anmeldung auch in localStorage: Microsoft schickt am Tablet manchmal in ein anderes Fenster zurück
+    // (Chrome statt installierter App oder umgekehrt). Mit sessionStorage endete das in "state_mismatch" (Stefan, 21.12.2026).
+    cache: { cacheLocation: 'localStorage', temporaryCacheLocation: 'localStorage' },
   });
   await msalApp.initialize();
-  const antwort = await msalApp.handleRedirectPromise();
+  let antwort = null;
+  try { antwort = await msalApp.handleRedirectPromise(); } catch (e) {
+    // Rückkehr von Microsoft passt nicht zu einer hier begonnenen Anmeldung (alter Link, anderes Fenster): Antwort aus der
+    // Adresse nehmen und normal weitermachen. Wer schon angemeldet ist, bleibt es, sonst erscheint der Anmeldeknopf.
+    console.warn('Anmeldung: Rückkehr verworfen', e?.errorCode || e);
+  }
+  // Reste der Antwort aus der Adresse nehmen, sonst scheitert jedes Neuladen wieder daran
+  if (/[#&](code|error|state)=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   if (antwort?.account) konto = antwort.account;
   if (!konto) konto = msalApp.getAllAccounts()[0] || null;
   if (konto) msalApp.setActiveAccount(konto);
@@ -29,7 +38,15 @@ export async function anmeldungStarten() {
 }
 
 export const angemeldet = () => konto;
-export const anmelden = () => msalApp.loginRedirect({ scopes: CONFIG.scopes, prompt: 'select_account' });
+// Hängt von einem abgebrochenen Versuch noch der Merker "Anmeldung läuft", wird er entfernt und einmal neu begonnen.
+export const anmelden = async () => {
+  const los = () => msalApp.loginRedirect({ scopes: CONFIG.scopes, prompt: 'select_account' });
+  try { await los(); } catch (e) {
+    if (e?.errorCode !== 'interaction_in_progress') throw e;
+    for (const k of Object.keys(localStorage)) if (k.startsWith('msal.') && k.includes('interaction.status')) localStorage.removeItem(k);
+    await los();
+  }
+};
 export const abmelden = () => msalApp.logoutRedirect({ account: konto });
 
 async function token() {

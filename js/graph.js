@@ -20,10 +20,19 @@ export async function anmeldungStarten() {
       authority: `https://login.microsoftonline.com/${CONFIG.tenant}`,
       redirectUri: new URL('./', location.href).href,
     },
-    cache: { cacheLocation: 'localStorage' },
+    // Merker der laufenden Anmeldung auch in localStorage: Microsoft schickt am Tablet manchmal in ein anderes Fenster zurück
+    // (Chrome statt installierter App oder umgekehrt). Mit sessionStorage endete das in "state_mismatch" (Stefan, 21.12.2026).
+    cache: { cacheLocation: 'localStorage', temporaryCacheLocation: 'localStorage' },
   });
   await msalApp.initialize();
-  const antwort = await msalApp.handleRedirectPromise();
+  let antwort = null;
+  try { antwort = await msalApp.handleRedirectPromise(); } catch (e) {
+    // Rückkehr von Microsoft passt nicht zu einer hier begonnenen Anmeldung (alter Link, anderes Fenster): Antwort aus der
+    // Adresse nehmen und normal weitermachen. Wer schon angemeldet ist, bleibt es, sonst erscheint der Anmeldeknopf.
+    console.warn('Anmeldung: Rückkehr verworfen', e?.errorCode || e);
+  }
+  // Reste der Antwort aus der Adresse nehmen, sonst scheitert jedes Neuladen wieder daran
+  if (/[#&](code|error|state)=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   if (antwort?.account) konto = antwort.account;
   if (!konto) konto = msalApp.getAllAccounts()[0] || null;
   if (konto) msalApp.setActiveAccount(konto);
