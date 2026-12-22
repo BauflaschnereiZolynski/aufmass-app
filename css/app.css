@@ -183,7 +183,9 @@ table.kant td.skizze canvas { display: block; }
 table.kant button.abschnittKnopf { white-space: pre; text-align: right; min-height: 44px; }
 /* v65: Kantliste übersichtlicher: breiteres Fenster, nichts bricht mitten im Posten um */
 #dlgKantliste { width: min(1240px, 97vw); }
-#dlgKantliste .tabelleRahmen { max-height: none; flex: 1 1 auto; }
+#dlgKantliste .tabelleRahmen { max-height: none; overflow: visible; }
+#dlgKantliste .kantRollen { flex: 1 1 auto; min-height: 0; overflow: auto; } /* v75: Tabelle und Zuschnitt rollen zusammen */
+#dlgKantliste .knoepfe { flex: none; }
 table.kant button.abschnittKnopf span { display: block; }
 table.kant button.abschnittKnopf span.summe { font-weight: 700; border-top: 1px solid #9aa7b6; margin-top: 4px; padding-top: 4px; }
 table.kant td.schenkel, table.kant td.schenkel .winkelZeile { white-space: nowrap; }
@@ -282,3 +284,24 @@ table.kant td input:not(.kurz) { min-width: 210px; }
 /* v70: Zuschnitt im Fenster Form bearbeiten */
 .winkelZ { flex: 1 1 100%; order: -1; font-size: 19px; font-weight: 700; margin: 0; color: #1a2233; }
 .winkelZ.offen { color: #c62828; }
+
+/* v75: Zuschnitt unter der Kantliste */
+#kantZuschnitt { border-top: 2px solid #1f3a5f; margin-top: 8px; padding-top: 4px; }
+#kantZuschnitt h3 { margin: 10px 0 6px; font-size: 17px; color: var(--blau); }
+.zsZeile { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.zsZeile label { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
+.zsZeile input[type=checkbox], .teilZeile input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+.zsZeile input:not([type=checkbox]) { width: 84px; padding: 8px; font-size: 16px; border: 1.5px solid #9aa7b6; border-radius: 6px; box-sizing: border-box; }
+.zsZeile #bandNeu { width: 160px; }
+#bandListe { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+#bandListe .band { border: 1.5px solid #9aa7b6; border-radius: 8px; padding: 0 10px; }
+#bandListe .band button { min-height: 32px; padding: 2px 8px; }
+#zuschnittErgebnis p { margin: 3px 0; font-size: 15px; }
+#zuschnittErgebnis h3 { font-size: 15px; }
+#zuschnittErgebnis .zs-gut { background: #dff3e4; color: #14532d; font-weight: 700; border-radius: 6px; padding: 6px 8px; }
+#zuschnittErgebnis .zs-klein { opacity: 0.75; font-size: 14px; }
+table.kant button.teilKnopf { display: block; margin-top: 4px; min-height: 36px; padding: 2px 8px; font-size: 13px; white-space: nowrap; }
+table.kant button.teilKnopf[hidden] { display: none; }
+table.kant button.teilKnopf.an { background: #dbe8f7; border-color: var(--akzent); color: var(--blau); }
+.teilZeile { display: flex; align-items: center; gap: 10px; margin: 8px 0; min-height: 44px; }
+.teilZeile input:not([type=checkbox]) { flex: 1; padding: 10px; font-size: 16px; }

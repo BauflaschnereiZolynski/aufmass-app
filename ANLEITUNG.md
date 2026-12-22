@@ -111,3 +111,9 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - **Unterordner einer Baustelle:** Ist der gewählte Ordner ein nummerierter Unterordner wie "04 Aufmaß", nimmt die App für Blattkopf und Dateiname den Namen der Baustelle darüber.
 - Z-Beschriftung (10.12.2026): "Pos. … Z = …" steht rechts oben am Teil. Liegt dort schon Zeichnung oder eine andere Beschriftung, sucht die App selbst einen freien Platz: rechts unten, darunter, darüber oder links.
 - Fußzeile (10.12.2026): Ohne gewählten Ordner bleibt kein leerer Abschnitt mehr stehen.
+
+## Fassung 75 (22.12.2026)
+- **Handschrift:** Die App liest auch ein langes Komma, eine 5 in einem Zug und eine weit geschwungene 2. Eine sicher gelesene Zahl darf die Linie leicht berühren. Kann die App eine Zahl nicht lesen, sagt sie es. Bei mehreren Ziffern öffnet sie gleich das Eingabefeld, bei einer einzelnen mit dem Knopf "Eintippen".
+- **Längen aus Skizze** (früher "Längen aus Grundriss"): Kantteil und bemaßte Skizze zusammen markieren und den Knopf antippen. Die Skizze darf aus mehreren einzelnen Linien bestehen. Jede bemaßte Seite wird eine Länge des Kantteils, Änderungen ziehen mit. "Skizze lösen" trennt beides, die Längen bleiben stehen.
+- **Bleche teilen:** Längen über 4 m teilt die Kantliste in gleich lange Stücke bis 4 m. Höchstlänge, Überlappung je Stoß und der Haken stehen im Fenster Kantliste unter der Tabelle. Der Knopf unter der Länge einer Position nimmt eine Wunschteilung an ("4 + 1,7", "2 x 2,85") oder schaltet die Teilung für diese Position aus.
+- **Verschnitt:** Bandbreiten anhaken oder dazuschreiben (50 = 50 cm, 1,25 = 1,25 m). Die App zeigt je Band Abschnitte, laufende Meter und Ausnutzung, markiert die Empfehlung grün und nennt den Zuschnittplan. Gerechnet wird ohne Randbeschnitt und ohne Schnittverlust, Teile werden nicht gedreht. Der Zuschnitt steht auch im PDF unter der Kantliste. Baustein: `js/verschnitt.js`.

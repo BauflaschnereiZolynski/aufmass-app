@@ -103,7 +103,7 @@
     <button id="auswahlVerbinden" title="Markierte Linien, die sich an den Enden berühren, zu einem Kantteil verschmelzen" hidden>Verbinden</button>
     <button id="auswahlAnsicht" title="Zwei Kantteile sind ein Blech: Querschnitt und Seitenansicht mit Kopf- und Fußkantung" hidden>Zweite Ansicht</button>
     <button id="auswahlAnsichtTausch" title="Querschnitt und Seitenansicht tauschen" hidden>Ansicht tauschen</button>
-    <button id="auswahlGrundriss" title="Die Seiten des markierten Grundrisses werden die Längen des markierten Profils" hidden>Längen aus Grundriss</button>
+    <button id="auswahlGrundriss" title="Die bemaßten Seiten der markierten Skizze werden die Längen des markierten Kantteils" hidden>Längen aus Skizze</button>
     <button id="auswahlSumme" title="Gesamtlänge dieses Umrisses: Seitenmaße in Metern, Summe daneben (für die Abrechnung)" hidden>Gesamtlänge ein</button>
     <button id="auswahlWinkel" title="Längen und Winkel der Schenkel ändern, Umschlag kennzeichnen" hidden>Bemaßen</button>
     <button id="auswahlLaenge" title="Längen und Abschnitte dieses Kantteils, mit Lage (z. B. Traufe Nord)" hidden>Länge</button>
@@ -183,11 +183,32 @@
 <dialog id="dlgKantliste" class="dlg gross">
   <h2 tabindex="-1" autofocus>Kantliste</h2>
   <p id="kantHinweis" class="hinweis"></p>
+  <div class="kantRollen">
   <div class="tabelleRahmen"><table id="kantTabelle" class="kant"></table></div>
   <p id="kantSumme" class="hinweis"></p>
+  <section id="kantZuschnitt" hidden>
+    <h3>Zuschnitt</h3>
+    <div class="zsZeile"><span>Bandbreiten:</span><span id="bandListe"></span><input id="bandNeu" inputmode="decimal" autocomplete="off" placeholder="weitere, z. B. 50" aria-label="Weitere Bandbreite: 50 für 50 cm, 1,25 für 1,25 m"></div>
+    <div class="zsZeile"><label><input type="checkbox" id="teilenAn"> Bleche teilen über</label><input id="teilenMax" inputmode="decimal" autocomplete="off" aria-label="Längstes Blech in Metern"><span>m,</span><label for="teilenUeber">Überlappung je Stoß</label><input id="teilenUeber" inputmode="decimal" autocomplete="off"><span>cm</span></div>
+    <div id="zuschnittErgebnis"></div>
+  </section>
+  </div>
   <div class="knoepfe">
     <span class="luecke"></span>
     <button id="kantZu">Schließen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Teilung einer Position -->
+<dialog id="dlgTeilung" class="dlg">
+  <h2 id="teilTitel" tabindex="-1" autofocus>Teilen</h2>
+  <p class="hinweis">Stücke in Metern eingeben, z. B. 4 + 1,7 oder 2 x 2,85. Fehlt etwas, kommt der Rest als letztes Stück dazu. Leer: die App teilt von selbst.</p>
+  <div id="teilListe"></div>
+  <label class="teilZeile"><input type="checkbox" id="teilAus"> <span>Diese Position nicht teilen</span></label>
+  <div class="knoepfe">
+    <button id="teilAbbrechen">Abbrechen</button>
+    <span class="luecke"></span>
+    <button id="teilOk" class="primaer">Übernehmen</button>
   </div>
 </dialog>
 
