@@ -45,3 +45,10 @@ Läuft die Aufmaß-App gerade auf demselben Port 8765, vorher deren Fenster schl
 - Angelegt und nachgefüllt wird sie vom PC-Skript im Unterordner `abgleich` (siehe dort ANLEITUNG.md). Der Unterordner `abgleich` gehört nie ins öffentliche Repo aufmass-app.
 - Das Dashboard liest die Datei: Projekt-Nr. für die Ansichten 01 und 07, Knopf Navigation, Knopf In der Nähe (sortiert nach Luftlinie zum Gerät). Das Büro kann die Daten über "Daten bearbeiten" ändern.
 - Übergang: Bis der Abgleich läuft, kommt die Liste zusätzlich aus Second Brain/memomeister_projekte.json.
+
+## Fassung 37 (22.12.2026): Teilen
+- **Aus der Liste:** Datei lange drücken oder "Auswählen" antippen, dann "Teilen". Geht mit bis zu 10 PDFs und Bildern auf einmal, nicht mit Ordnern.
+- **Im Betrachter:** "Teilen" gibt die geöffnete Datei weiter. Ein PDF wird dafür nicht noch einmal geladen.
+- Steht "Jetzt teilen" am Knopf, sind die Dateien geladen: noch einmal tippen.
+- Kann das Gerät eine Datei nicht teilen (Dateiart oder Größe), liegt sie danach bei den Downloads.
+- Das Gutachten-Dashboard nutzt dieselbe `js/app.js` und kann es ab Fassung 26 genauso.

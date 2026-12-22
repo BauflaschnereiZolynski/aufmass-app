@@ -1013,6 +1013,13 @@ function aktionenZeichnen(o) {
   if (auswahl && o.art === 'ordner') {
     const n = auswahl.ids.size;
     feld.append(el('span', { class: 'zahl' }, `${n} ausgewählt`));
+    // v37: Pläne, Aufmaße und Bilder direkt aus der Liste weitergeben; Ordner lassen sich nicht teilen
+    const teile = gewaehlte(), nurDateien = n > 0 && teile.every(d => !d.ordner);
+    const t = knopf(teilText(teile), async () => {
+      if (await teilen(teile, t, () => !!auswahl && teilIds(gewaehlte()) === teilIds(teile)) && auswahl) { auswahl = null; ordnerZeichnen(); }
+    });
+    t.disabled = !nurDateien;
+    if (n && !nurDateien) t.title = 'Ordner lassen sich nicht teilen';
     knopf('Löschen', auswahlLoeschen, false, 'rot').disabled = !n;
     knopf('Verschieben', verschiebenDialog).disabled = !n;
     knopf('Alle', () => { for (const d of gezeigt.liste) auswahl.ids.add(d.id); ordnerZeichnen(); });
@@ -1341,6 +1348,7 @@ async function schauLaden() {
   const d = schau.liste[schau.i];
   if (!d) return;
   pdfSchliessen();
+  $('bildTeilen').textContent = teilText([d]); $('bildTeilen').disabled = false;
   Object.assign(schau, { s: 1, x: 0, y: 0, dreh: 0 });
   schauSetzen();
   const pdf = istPdf(d);
@@ -1409,6 +1417,7 @@ $('bildDrehen').onclick = async () => {
 $('bildDrehSpeichern').onclick = async () => {
   const d = schau.liste[schau.i], dreh = schau.dreh;
   if (!d || !dreh) return;
+  teilBereit = null; // danach gilt die gedrehte Fassung
   $('bildDrehSpeichern').disabled = true;
   try {
     const roh = await (await fetch(await sp.bildOriginal(d.id), { cache: 'no-store' })).blob();
@@ -1439,35 +1448,68 @@ $('bildDrehSpeichern').onclick = async () => {
   } finally { $('bildDrehSpeichern').disabled = false; }
 };
 $('bildEinzeichnen').onclick = () => { const d = schau.liste[schau.i]; if (d) aufmassOeffnen(null, d); };
-// v33 (Stefan, 19.12.2026): Bild oder PDF aus dem Betrachter weitergeben (WhatsApp, Mail ...), über das Teilen des Geräts.
-// Die Datei wird erst geladen. Dauert das länger als die Frist des Browsers für einen Tipp, steht sie danach bereit: noch einmal tippen.
-let teilDatei = null;
-const TEIL_ARTEN = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf' };
+// v33 (Stefan, 19.12.2026): Bild oder PDF weitergeben (WhatsApp, Mail ...), über das Teilen des Geräts.
+// v37 (Stefan, 22.12.2026): auch mehrere Dateien aus der Liste; kann das Gerät nicht teilen, landen die Dateien bei den Downloads.
+// Die Dateien werden erst geladen. Dauert das länger als die Frist des Browsers für einen Tipp, stehen sie danach bereit: noch einmal tippen.
+let teilBereit = null; // { ids, dateien }
+const TEIL_MAX = 10;   // mehr nimmt Chrome auf dem Handy nicht an
+const TEIL_ARTEN = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf', txt: 'text/plain' };
+const teilIds = (liste) => liste.map(d => d.id).join('|');
+const teilText = (liste) => (liste.length && teilBereit?.ids === teilIds(liste) ? 'Jetzt teilen' : 'Teilen');
+
+async function teilDatei(d) {
+  let inhalt;
+  if ($('dlgBild').open && schau.liste[schau.i] === d && schau.pdf?.doc) inhalt = await schau.pdf.doc.getData(); // PDF ist schon geladen
+  else {
+    const antwort = await fetch(DEMO && d.bild ? d.bild : await sp.bildOriginal(d.id), { cache: 'no-store' });
+    if (!antwort.ok) throw new Error(`Laden: ${antwort.status}`);
+    inhalt = await antwort.blob();
+  }
+  return new File([inhalt], d.name, { type: TEIL_ARTEN[(d.name.split('.').pop() || '').toLowerCase()] || inhalt.type || 'application/octet-stream' });
+}
+async function teilSpeichern(dateien) {
+  for (const f of dateien) {
+    const adresse = URL.createObjectURL(f), a = el('a', { href: adresse, download: f.name });
+    ($('dlgBild').open ? $('dlgBild') : document.body).append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(adresse), 60000);
+    if (dateien.length > 1) await new Promise(ok => setTimeout(ok, 400)); // sonst verschluckt der Browser Dateien
+  }
+  melden(`Direkt teilen geht hier nicht. ${dateien.length > 1 ? 'Die Dateien liegen' : 'Die Datei liegt'} bei den Downloads und ${dateien.length > 1 ? 'lassen' : 'lässt'} sich von dort anhängen.`, 9000);
+}
+/** Dateien teilen. nochAktuell: false, wenn die Auswahl sich beim Laden geändert hat. Ergebnis true, wenn sie weitergegeben oder gespeichert sind. */
+async function teilen(liste, knopf, nochAktuell = () => true) {
+  if (!liste.length) return false;
+  const kann = !!(navigator.share && navigator.canShare), ids = teilIds(liste);
+  if (kann && liste.length > TEIL_MAX) { melden(`Höchstens ${TEIL_MAX} Dateien auf einmal teilen.`, 6000); return false; }
+  if (teilBereit?.ids !== ids) {
+    knopf.disabled = true; knopf.textContent = 'Lädt …';
+    try {
+      const dateien = [];
+      for (const d of liste) dateien.push(await teilDatei(d));
+      if (!nochAktuell()) return false;
+      teilBereit = { ids, dateien };
+    } catch (e) {
+      melden(sp.gesperrt?.(e) ? 'Keine Berechtigung für diese Datei.' : liste.length > 1 ? 'Die Dateien ließen sich nicht laden.' : 'Die Datei ließ sich nicht laden.', 6000);
+      return false;
+    } finally { knopf.disabled = false; knopf.textContent = nochAktuell() ? teilText(liste) : 'Teilen'; }
+  }
+  const { dateien } = teilBereit;
+  const fertig = () => { teilBereit = null; knopf.textContent = 'Teilen'; return true; };
+  if (!kann || !navigator.canShare({ files: dateien })) { await teilSpeichern(dateien); return fertig(); }
+  const frist = navigator.userActivation ? navigator.userActivation.isActive : true;
+  const nochmal = () => { melden(`${dateien.length > 1 ? 'Die Dateien sind' : 'Die Datei ist'} bereit. Bitte noch einmal auf „Jetzt teilen“ tippen.`, 7000); return false; };
+  if (!frist) return nochmal();
+  try { await navigator.share({ files: dateien, ...(dateien.length === 1 ? { title: dateien[0].name } : {}) }); return fertig(); }
+  catch (e) {
+    if (e?.name === 'AbortError') return false; // selbst abgebrochen
+    if (e?.name === 'NotAllowedError' && !navigator.userActivation) return nochmal();
+    await teilSpeichern(dateien); // z. B. zu groß für das Teilen des Handys
+    return fertig();
+  }
+}
 $('bildTeilen').onclick = async () => {
   const d = schau.liste[schau.i];
-  if (!d) return;
-  if (!navigator.share || !navigator.canShare) { melden('Teilen kennt dieser Browser nicht. Über „Original“ lässt sich die Datei öffnen und von dort weitergeben.', 7000); return; }
-  const knopf = $('bildTeilen');
-  const senden = async (f) => {
-    if (!navigator.canShare({ files: [f] })) { melden('Diese Dateiart lässt sich hier nicht teilen. Über „Original“ öffnen und von dort weitergeben.', 7000); return; }
-    try { await navigator.share({ files: [f], title: f.name }); }
-    catch (e) { if (e?.name === 'NotAllowedError') melden('Die Datei ist bereit. Bitte noch einmal auf „Teilen“ tippen.', 6000); else if (e?.name !== 'AbortError') melden('Teilen ging nicht.', 5000); }
-  };
-  if (teilDatei?.id === d.id) { await senden(teilDatei.datei); return; }
-  knopf.disabled = true; knopf.textContent = 'Lädt …';
-  try {
-    const t0 = Date.now();
-    let blob;
-    if (DEMO && d.bild) blob = await (await fetch(d.bild)).blob();
-    else blob = await (await fetch(await sp.bildOriginal(d.id), { cache: 'no-store' })).blob();
-    const art = TEIL_ARTEN[(d.name.split('.').pop() || '').toLowerCase()] || blob.type || 'application/octet-stream';
-    const datei = new File([blob], d.name, { type: art });
-    teilDatei = { id: d.id, datei };
-    if (Date.now() - t0 > 3500) melden('Die Datei ist bereit. Bitte noch einmal auf „Teilen“ tippen.', 6000);
-    else await senden(datei);
-  } catch (e) {
-    melden(sp.gesperrt?.(e) ? 'Keine Berechtigung für diese Datei.' : 'Die Datei ließ sich nicht laden.', 6000);
-  } finally { knopf.disabled = false; knopf.textContent = 'Teilen'; }
+  if (d) await teilen([d], $('bildTeilen'), () => $('dlgBild').open && schau.liste[schau.i] === d);
 };
 $('bildWeiter').onclick = () => { const d = schau.liste[schau.i]; if (d) aufmassOeffnen(d.name.replace(/\.pdf$/i, '')); };
 $('bildVor').onclick = () => blaettern(-1);
