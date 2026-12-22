@@ -4,7 +4,7 @@
 const VERSION = 'aufmass-v75';
 const DATEIEN = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/editor.js', 'js/formen.js', 'js/details.js', 'js/zuschnitt.js', 'js/verschnitt.js', 'js/handschrift.js', 'js/profile.js', 'js/winkel.js', 'js/schraffur.js', 'js/ziffern.json', 'js/pdf.js', 'js/pdfvektor.js', 'js/graph.js', 'js/speicher.js', 'js/config.js',
+  'js/app.js', 'js/editor.js', 'js/formen.js', 'js/details.js', 'js/zuschnitt.js', 'js/verschnitt.js', 'js/tafelbild.js', 'js/handschrift.js', 'js/profile.js', 'js/winkel.js', 'js/schraffur.js', 'js/ziffern.json', 'js/pdf.js', 'js/pdfvektor.js', 'js/graph.js', 'js/speicher.js', 'js/config.js',
   'lib/msal-browser.min.js', 'icons/icon.svg', 'icons/logo.png', 'icons/logo_sv.jpg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

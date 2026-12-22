@@ -454,14 +454,14 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     }));
     gleich(farbig, [true, true], 'Skizze in jeder Zeile');
     await p.click('#kantZu');
-    gleich(await ed(() => window.aufmassApp.editor.exportAnzahl({ kantliste: true })), 2, 'Seiten mit Kantliste');
+    gleich(await ed(() => window.aufmassApp.editor.exportAnzahl({ kantliste: true })), 3, 'Seiten mit Kantliste');
     // 7 Teile: die Kantliste braucht eine zweite Seite (6 Zeilen je Seite)
     const seiten = await ed(() => {
       const e = window.aufmassApp.editor, n = e.elemente.length;
       for (let i = 0; i < 5; i++) { e.elemente.push({ typ: 'linienzug', punkte: [[300 + i * 200, 1500], [300 + i * 200, 1700], [400 + i * 200, 1700]], farbe: '#111111', breite: 8, masse: { 0: 5, 1: 3 } }); }
       const s = e.kantlisteSeiten(); e.elemente.length = n; return s;
     });
-    gleich(seiten, 2, 'Seiten der Kantliste bei 7 Teilen');
+    gleich(seiten, 3, 'Seiten der Kantliste bei 7 Teilen, danach der Blechzuschnitt');
   });
 
   await test('PDF als Vektor: echte Schrift, Bild eingebettet, Kantliste als zweite Seite', async () => {
@@ -480,7 +480,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       return { n, kopf: t.startsWith('%PDF-1.4'), seiten: (t.match(/\/Type \/Page /g) || []).length, schrift: t.includes('/BaseFont /Helvetica'), bilder: (t.match(/\/DCTDecode/g) || []).length, xrefOk: t.slice(xref, xref + 4) === 'xref', kb: Math.round(blob.size / 1024) };
     });
     wahr(r.kopf && r.xrefOk, 'PDF-Aufbau stimmt nicht');
-    gleich(r.seiten, 2, 'Seiten im PDF');
+    gleich(r.seiten, 3, 'Seiten im PDF');
     wahr(r.schrift, 'keine echte Schrift im PDF');
     gleich(r.bilder, 2, 'eingebettete Bilder (Logo und Foto)');
     wahr(r.kb < 400, `PDF ist ${r.kb} KB groß`);
@@ -2210,10 +2210,28 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     const r = await ed(async () => {
       const v = await import('./js/verschnitt.js');
       const e = v.einstellung(null), t = (l, x = e, w) => v.stueckeText(v.teilen(l, x, w));
-      const opt = (teile, b) => v.optimieren(teile, b);
+      const opt = (teile, b) => v.sofort(v.optimieren(teile, b));
+      const liste = (l, x = e) => v.sofort(v.rechnen(l.map(([pos, z, stueck, laenge, teilung]) => ({ pos, z, el: { teilung }, stueck, laenge })), k => [k], x));
       const o = opt([{ pos: 1, z: 20, laenge: 3, stueck: 10 }], [100, 65]);
-      const knapp = opt([{ pos: 1, z: 13.2, laenge: 3, stueck: 5 }], [65]);
-      const g = opt([{ pos: 1, z: 60, laenge: 3, stueck: 4 }, { pos: 2, z: 50, laenge: 2, stueck: 4 }], [100, 65]);
+      const knapp = liste([[1, 13.2, 5, 3]], v.einstellung({ baender: [65] }));
+      const g = opt([{ pos: 1, z: 65, laenge: 3, stueck: 4 }, { pos: 2, z: 50, laenge: 2, stueck: 4 }], [100, 65]);
+      // verschiedene Längen auf einer Tafel: 2,5 + 1,5 hintereinander neben 4 m
+      const misch = opt([{ pos: 1, z: 50, laenge: 4, stueck: 1 }, { pos: 2, z: 50, laenge: 2.5, stueck: 1 }, { pos: 3, z: 50, laenge: 1.5, stueck: 1 }], [100]).empfehlung;
+      // 12 m neben 3-m-Teilen: in 4 × 3 m passt alles, in 3 × 4 m bleibt viel übrig
+      const l12 = [[1, 50, 1, 12], [2, 50, 4, 3]], b1 = v.einstellung({ baender: [100] });
+      const kurz = [liste(l12, b1), liste([[1, 50, 1, 12, { wunsch: { 12000: [4, 4, 4] } }], l12[1]], b1), liste([[1, 50, 2, 12]], b1)].map(x => [v.stueckeText(x.stk.zeilen[0].stuecke), x.kuerzer]);
+      // gemischte größere Liste: jedes Teil genau einmal auf einer Tafel, nichts ragt über
+      const gross = liste(Array.from({ length: 14 }, (_, i) => [i + 1, 8 + (i * 7) % 45, 1 + i % 3, 1 + (i * 1.37) % 9]));
+      const soll = {}, ist = {}; let passt = true;
+      for (const x of gross.stk.teile) soll[x.pos + '|' + Math.round(x.laenge * 1000)] = x.stueck;
+      for (const x of gross.erg.empfehlung.tafeln) {
+        if (x.bahnen.reduce((s, b) => s + b.z, 0) > x.breite + 1e-6) passt = false;
+        for (const b of x.bahnen) {
+          if (b.teile.reduce((s, y) => s + y.n * y.laenge, 0) > x.laenge + 1e-6 || b.teile.some(y => y.z > b.z)) passt = false;
+          for (const y of b.teile) { const k = y.pos + '|' + Math.round(y.laenge * 1000); ist[k] = (ist[k] || 0) + y.n * x.anzahl; }
+        }
+      }
+      const gleichViel = Object.keys(soll).length === Object.keys(ist).length && Object.keys(soll).every(k => soll[k] === ist[k]);
       return {
         teilen: [t(4), t(5.7), t(5.55), t(12), t(12, v.einstellung({ max: 3 })), t(5.7, v.einstellung({ teilen: false })), t(5.7, e, { aus: true })],
         ueber: t(7.8, v.einstellung({ ueber: 10 })),
@@ -2221,6 +2239,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
         gesetzt: t(5.7, e, v.wunschSetzen(null, 5.7, [4, 1.7])),
         baender: o.baender.map(b => [b.breite, b.anzahl, Math.round(b.ausnutzung * 100)]), beste: o.beste,
         knapp: knapp.hinweise, gemischt: [g.beste, g.gemischt?.anzahl],
+        misch: [misch.anzahl, misch.flaeche, misch.tafeln[0].bahnen.map(b => b.teile.map(y => y.pos))], kurz, gross: [passt, gleichViel],
         schmal: opt([{ pos: 3, z: 80, laenge: 3, stueck: 1 }], [65]).baender.map(b => [b.passt, b.zuBreit]),
       };
     });
@@ -2229,8 +2248,11 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(r.wunsch, [{ stuecke: [4, 1.7] }, { stuecke: [4, 1.7] }, { stuecke: [2.85, 2.85] }, true, true], 'Wunschteilung');
     gleich(r.gesetzt, '4,00 + 1,70', 'Wunsch am Teil');
     gleich([r.baender, r.beste], [[[100, 2, 100], [65, 4, 77]], 100], 'Bandbreiten');
+    gleich(r.misch, [1, 4, [[1], [2, 3]]], 'verschiedene Längen auf einer Tafel');
+    gleich(r.kurz, [['4 × 3,00', [12]], ['3 × 4,00', []], ['3 × 4,00', []]], 'kürzer geteilt nur, wenn es Blech spart, Wunsch bleibt');
+    gleich(r.gross, [true, true], 'große Liste vollständig und ohne Überstand');
     wahr(r.knapp.some(h => /Mit Z 13 statt 13,2 passen 5 statt 4/.test(h)), 'Hinweis auf knapp zu breite Streifen: ' + JSON.stringify(r.knapp));
-    gleich(r.gemischt, ['gemischt', 6], 'gemischte Empfehlung');
+    gleich(r.gemischt, ['gemischt', 5], 'gemischte Empfehlung');
     gleich(r.schmal, [[false, [3]]], 'zu schmales Band');
   });
 
@@ -2245,14 +2267,18 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       }
     });
     await p.click('#btnKantliste', { timeout: 4000 });
-    const erg = () => p.locator('#zuschnittErgebnis').innerText();
-    wahr(/Pos\. 1: 1 × 5,70 m, je 2 × 2,85 m/.test(await erg()), 'Teilung im Ergebnis');
+    const fertig = () => p.waitForFunction(() => !window.aufmassApp.editor.verschnittStand().offen && !/rechnet/.test(document.getElementById('zuschnittErgebnis').textContent));
+    const erg = async () => { await fertig(); return p.locator('#zuschnittErgebnis').innerText(); };
+    await fertig();
+    wahr(/5,70 m in 2 × 2,85 \(Pos\. 1\)/.test(await erg()), 'Teilung im Ergebnis');
+    wahr(await p.locator('#zuschnittErgebnis canvas').count() > 0, 'Tafeln sind gezeichnet');
+    wahr(await ed(() => { const c = document.querySelector('#zuschnittErgebnis canvas'), d = c.getContext('2d').getImageData(c.width >> 1, c.height * 0.15 | 0, 1, 1).data; return d[3] === 255 && !(d[0] > 250 && d[1] > 250 && d[2] > 250); }), 'Tafel ist farbig');
     await p.locator('.teilKnopf:visible').first().click();
     await p.locator('#teilListe input').fill('4 + 1,7'); await p.click('#teilOk');
-    wahr(/je 4,00 \+ 1,70 m/.test(await erg()), 'Wunschteilung im Ergebnis');
+    wahr(/5,70 m in 4,00 \+ 1,70/.test(await erg()), 'Wunschteilung im Ergebnis');
     await p.locator('.teilKnopf:visible').first().click();
     await p.check('#teilAus'); await p.click('#teilOk');
-    wahr(!/Teilung/.test(await erg()), 'nicht geteilt');
+    wahr(!/Teilung:/.test(await erg()), 'nicht geteilt');
     await p.locator('.teilKnopf:visible').first().click();
     await p.uncheck('#teilAus'); await p.click('#teilOk');
     await p.fill('#bandNeu', '1,25'); await p.locator('#bandNeu').press('Tab');
@@ -2263,13 +2289,13 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       erg.geladen = [e.zuschnittEinstellung().baender, e.zuschnittEinstellung().max];
       const ohne = { ...daten, kopf: { ...daten.kopf } }; delete ohne.kopf.zuschnitt;
       e.laden(ohne); erg.vorgabe = e.zuschnittEinstellung().baender;
-      // sechs volle Zeilen: der Zuschnitt kommt auf die nächste Seite
+      // sechs Zeilen füllen ein Blatt, der Zuschnitt folgt danach
       const muster = JSON.parse(JSON.stringify(e.elemente[0]));
       for (let i = 0; i < 4; i++) e.einfuegen([JSON.parse(JSON.stringify(muster))]);
       erg.voll = [e.kantliste().length, e.kantlisteSeiten(), e.exportAnzahl()];
       return erg;
     });
-    gleich([r.datei?.baender, r.datei?.max, r.seiten], [[125, 100, 65], 4, 1], 'in der Zeichnung gespeichert, eine Seite');
+    gleich([r.datei?.baender, r.datei?.max, r.seiten], [[125, 100, 65], 4, 2], 'in der Zeichnung gespeichert, Tabelle und Blechzuschnitt');
     gleich(r.geladen, [[65], 3], 'Einstellung der Zeichnung gilt');
     gleich(r.vorgabe, [125, 100, 65], 'ohne Angabe gilt die Vorgabe des Tablets');
     gleich(r.voll.slice(0, 2), [6, 2], 'Zuschnitt auf eigener Seite');

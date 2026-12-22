@@ -3,6 +3,7 @@
 import { Editor, STAERKEN, INFO_KNOPF } from './editor.js';
 import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor, zugPfad } from './details.js';
 import { zahlAus, summeAus, schenkelStrecke, meterAus, meterText, seiteText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe, lageZusatz, kannBauteil } from './zuschnitt.js';
+import { tafelTitel, tafelGroesse, tafelZeichnen } from './tafelbild.js';
 import { BAENDER_STANDARD, einstellung, teilen, wunschLesen, wunschSetzen, wunschVon, stueckeText, laengeMm, breiteText, bandText } from './verschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
@@ -982,13 +983,15 @@ function zuschnittSetzen(aenderung) {
 }
 // Knopf unter der Länge: zeigt die Teilung und öffnet sie zum Ändern
 function teilKnopf(k) {
-  const zeilen = editor.verschnitt().stk.zeilen.filter(z => z.pos === k.pos);
   const b = document.createElement('button'); b.className = 'teilKnopf';
-  if (!zeilen.length) { b.hidden = true; return b; }
-  const geteilt = zeilen.filter(z => z.stuecke.length > 1);
-  b.textContent = k.el.teilung?.aus ? 'nicht teilen' : geteilt.length ? 'geteilt: ' + [...new Set(geteilt.map(z => stueckeText(z.stuecke)))].join('; ') : 'Teilen';
-  b.classList.toggle('an', geteilt.length > 0);
-  b.onclick = () => teilungDialog(k, zeilen);
+  b.beschriften = (stk) => {
+    const zeilen = stk.zeilen.filter(z => z.pos === k.pos), geteilt = zeilen.filter(z => z.stuecke.length > 1);
+    b.hidden = !zeilen.length;
+    b.textContent = k.el.teilung?.aus ? 'nicht teilen' : geteilt.length ? 'geteilt: ' + [...new Set(geteilt.map(z => stueckeText(z.stuecke)))].join('; ') : 'Teilen';
+    b.classList.toggle('an', geteilt.length > 0);
+    b.onclick = () => teilungDialog(k, zeilen);
+  };
+  b.beschriften(editor.verschnittStand().stk);
   return b;
 }
 let teilZiel = null;
@@ -1004,7 +1007,8 @@ function teilungDialog(k, zeilen) {
     const i = document.createElement('input'); i.autocomplete = 'off'; i.inputMode = 'text';
     const w = wunschVon(k.el.teilung, laenge);
     i.value = w ? stueckeText(w).replace(/×/g, 'x') : '';
-    i.placeholder = 'von selbst: ' + stueckeText(teilen(laenge, e));
+    const selbst = zeilen.find(z => z.laenge === laenge);
+    i.placeholder = 'von selbst: ' + stueckeText(selbst?.selbst && !w ? selbst.stuecke : teilen(laenge, e));
     d.append(t, i); liste.push(d);
     teilZiel.felder.push({ laenge, feld: i });
   }
@@ -1030,7 +1034,8 @@ $('teilOk').onclick = () => {
 };
 // Block unter der Kantliste: Bandbreiten wählen, Teilung einstellen, Ergebnis
 function zuschnittZeigen() {
-  const { e, zeilen } = editor.verschnitt();
+  const { e } = editor.verschnittStand();
+  zuschnittErgebnis();
   $('kantZuschnitt').hidden = !editor.kantliste().length;
   const haken = [...BAENDER_STANDARD, ...e.weitere].map(b => {
     const l = document.createElement('label'); l.className = 'band';
@@ -1049,9 +1054,35 @@ function zuschnittZeigen() {
   $('teilenAn').checked = e.teilen;
   $('teilenMax').value = laengeMm(e.max); $('teilenMax').disabled = !e.teilen;
   $('teilenUeber').value = breiteText(e.ueber); $('teilenUeber').disabled = !e.teilen;
-  $('zuschnittErgebnis').replaceChildren(...(zeilen.length ? zeilen : [{ art: 'klein', text: 'Sobald Zuschnitt und Länge eines Teils feststehen, steht hier der Zuschnittplan.' }]).map(z => {
-    const p = document.createElement(z.art === 'titel' ? 'h3' : 'p'); p.className = 'zs-' + z.art; p.textContent = z.text; return p;
-  }));
+}
+// Ergebnis zeigen; solange die App noch rechnet, bleibt das Fenster bedienbar
+async function zuschnittErgebnis() {
+  const feld = $('zuschnittErgebnis');
+  const zeile = (z) => { const p = document.createElement('p'); p.className = 'zs-' + z.art; p.textContent = z.text; return p; };
+  if (editor.verschnittStand().offen) {
+    feld.replaceChildren(zeile({ art: 'klein', text: 'Die App rechnet den Blechzuschnitt …' }));
+    await editor.verschnittRechnen();
+  }
+  const v = editor.verschnittStand();
+  if (v.offen) return; // inzwischen geändert, die neuere Rechnung zeigt sich selbst
+  for (const b of document.querySelectorAll('#kantTabelle .teilKnopf')) b.beschriften(v.stk);
+  if (!v.kopf.length) { feld.replaceChildren(zeile({ art: 'klein', text: 'Sobald Zuschnitt und Länge eines Teils feststehen, steht hier der Blechzuschnitt.' })); return; }
+  const tafeln = v.erg.empfehlung?.tafeln || [], bilder = document.createElement('div');
+  bilder.className = 'tafeln';
+  const breite = Math.max(300, (feld.clientWidth || 1100) - 4), lang = Math.max(3, ...tafeln.map(t => t.laenge));
+  const s = lang <= 6 && breite >= 800 ? (breite - 24) / 2 / lang : breite / lang, dpr = Math.min(3, window.devicePixelRatio || 1);
+  tafeln.forEach((t, i) => {
+    const f = document.createElement('figure'), titel = document.createElement('figcaption'), nr = document.createElement('b'), c = document.createElement('canvas');
+    nr.textContent = i + 1; titel.append(nr, ' ' + tafelTitel(t));
+    const g = tafelGroesse(t, s), w = Math.ceil(g.w) + 4, h = Math.ceil(g.h) + 4;
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = w + 'px'; c.style.height = h + 'px';
+    c.setAttribute('role', 'img'); c.setAttribute('aria-label', tafelTitel(t) + ': ' + t.bahnen.flatMap(b => b.teile.map(p => `${p.n} × Pos. ${p.pos}`)).join(', '));
+    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr);
+    tafelZeichnen(ctx, t, 2, 2, s, 14);
+    f.append(titel, c); bilder.append(f);
+  });
+  const legende = zeile({ art: 'klein', text: 'Zuschnitt in cm × Länge in m, schraffiert = Rest' });
+  feld.replaceChildren(...v.kopf.map(zeile), ...(tafeln.length ? [legende, bilder] : []), ...v.fuss.map(zeile));
 }
 $('bandNeu').onchange = () => {
   const t = $('bandNeu').value.trim();
@@ -1908,6 +1939,7 @@ $('ordnerOk').onclick = () => {
 async function dateienErzeugen(auto = false) {
   kopfAutomatisch();
   await editor.bilderBereit(); // sonst fehlen frisch eingefügte Fotos im Export
+  if ($('spKantliste').checked && editor.kantliste().length) await editor.verschnittRechnen(); // ohne das Fenster aufzuhalten
   const mitRaster = $('spRaster').checked;
   const fuss = [bezeichnung(), ordner?.pfad, new Date().toLocaleString('de-DE'), absender()].filter(Boolean).join('  |  ');
   const opt = { raster: mitRaster, fusszeile: fuss, kantliste: $('spKantliste').checked && editor.kantliste().length > 0 };

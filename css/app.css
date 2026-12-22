@@ -297,7 +297,11 @@ table.kant td input:not(.kurz) { min-width: 210px; }
 #bandListe .band { border: 1.5px solid #9aa7b6; border-radius: 8px; padding: 0 10px; }
 #bandListe .band button { min-height: 32px; padding: 2px 8px; }
 #zuschnittErgebnis p { margin: 3px 0; font-size: 15px; }
-#zuschnittErgebnis h3 { font-size: 15px; }
+#zuschnittErgebnis .tafeln { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 20px; margin: 8px 0 12px; }
+#zuschnittErgebnis figure { margin: 0; }
+#zuschnittErgebnis figcaption { font-size: 14px; margin-bottom: 3px; }
+#zuschnittErgebnis figcaption b { color: var(--blau); font-size: 17px; margin-right: 4px; }
+#zuschnittErgebnis canvas { display: block; }
 #zuschnittErgebnis .zs-gut { background: #dff3e4; color: #14532d; font-weight: 700; border-radius: 6px; padding: 6px 8px; }
 #zuschnittErgebnis .zs-klein { opacity: 0.75; font-size: 14px; }
 table.kant button.teilKnopf { display: block; margin-top: 4px; min-height: 36px; padding: 2px 8px; font-size: 13px; white-space: nowrap; }

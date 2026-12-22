@@ -6,13 +6,14 @@ import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei, UMS
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, zugPutzen, knickAendern, biegungen, biegewinkelText, PLAN_SPALT, PLAN_GRENZE, umschlagNachMass, strichAmUmschlag } from './winkel.js';
 import { schraffurLinien, SCHRAFFUREN } from './schraffur.js';
 import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, seiteText, abschnitteVon, abschnitteText, laengeText, laengeGesamt, lageZusatz } from './zuschnitt.js';
-import { einstellung, stuecke, optimieren, bericht } from './verschnitt.js';
+import { einstellung, stuecke, rechnen, sofort, bericht } from './verschnitt.js';
+import { tafelGroesse, tafelTitel, tafelZeichnen } from './tafelbild.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
 const KANTLISTE_ZEILE = 230; // Zeilenhöhe
-const ZUSCHNITT_ZEILE = 52;  // v75: Textzeile im Block "Zuschnitt" unter der Kantliste
-const ZUSCHNITT_SCHRIFT = { titel: 'bold 42px sans-serif', gut: 'bold 38px sans-serif', text: '38px sans-serif', plan: '38px sans-serif', klein: '34px sans-serif' };
+const ZUSCHNITT_ZEILE = 52;  // v75: Textzeile auf dem Blatt "Blechzuschnitt"
+const ZUSCHNITT_SCHRIFT = { gut: 'bold 40px sans-serif', text: '36px sans-serif', klein: '34px sans-serif' };
 
 const MASSSTAB_MIN = 28; // v68: kürzester gezeichneter Schenkel, wenn die Zeichnung den Maßen folgt (Blatteinheiten)
 const HAND_AUSBLENDEN_MS = 5000; // blaue Kontrollwerte so lange nach vollständigem Z sichtbar
@@ -1436,70 +1437,119 @@ export class Editor {
   // ---------- v75 (Stefan, 22.12.2026): Bleche teilen, Bandbreiten, Verschnitt ----------
   /** Einstellung der Zeichnung, sonst die des Tablets */
   zuschnittEinstellung() { return einstellung(this.kopf.zuschnitt || this.zuschnittVorgabe); }
-  /** { e, stk, erg, zeilen }: Stücke, Verteilung auf die Bänder und die Textzeilen für Fenster und PDF */
-  verschnitt() {
-    const e = this.zuschnittEinstellung();
-    const stk = stuecke(this.kantliste(), (k) => k.abschnitte
+  _verschnittAnsatz() {
+    const e = this.zuschnittEinstellung(), liste = this.kantliste();
+    const abschnitte = (k) => (k.abschnitte
       ? k.abschnitte.map(a => ({ stueck: a.stueck, laenge: laengeGesamt(a) }))
-      : [{ stueck: k.stueck, laenge: k.laenge == null ? 0 : laengeGesamt(k) }], e);
-    const sig = JSON.stringify([e, stk]);
-    if (this._verschnitt?.sig !== sig) {
-      const erg = optimieren(stk.teile, e.baender);
-      this._verschnitt = { sig, e, stk, erg, zeilen: bericht(stk, erg, e) };
-    }
-    return this._verschnitt;
+      : [{ stueck: k.stueck, laenge: k.laenge == null ? 0 : laengeGesamt(k) }]);
+    const stk = stuecke(liste, abschnitte, e);
+    return { e, stk, sig: JSON.stringify([e, stk]), rechnung: () => rechnen(liste, abschnitte, e) };
   }
-  /** Zeilen des Zuschnitt-Blocks auf die Seiten verteilt: [{ seite, y, zeilen: [{ art, text }] }]; seite zählt ab 0 in der Kantliste */
-  _zuschnittSeiten() {
-    const n = this.kantliste().length;
-    const roh = n ? this.verschnitt().zeilen : [];
-    if (!roh.length) return [];
-    const ctx = (this._messCtx ||= document.createElement('canvas').getContext('2d'));
-    const zeilen = [];
-    for (const z of roh) { // am Wort umbrechen
-      ctx.font = ZUSCHNITT_SCHRIFT[z.art];
-      let t = '';
-      for (const w of z.text.split(' ')) {
-        const neu = t ? t + ' ' + w : w;
-        if (t && ctx.measureText(neu).width > BLATT_BREITE - 260) { zeilen.push({ art: z.art, text: t }); t = '     ' + w; } else t = neu;
+  _verschnittMerken({ e, sig }, r) { return (this._verschnitt = { sig, e, ...r, ...bericht(r, e) }); }
+  /** Fertiges Ergebnis { e, stk, erg, kopf, fuss }, rechnet wenn nötig sofort zu Ende */
+  verschnitt() {
+    const a = this._verschnittAnsatz();
+    return this._verschnitt?.sig === a.sig ? this._verschnitt : this._verschnittMerken(a, sofort(a.rechnung()));
+  }
+  /** Ohne Wartezeit: das fertige Ergebnis oder { e, stk, offen: true } mit der einfachen Teilung */
+  verschnittStand() {
+    const a = this._verschnittAnsatz();
+    return this._verschnitt?.sig === a.sig ? this._verschnitt : { e: a.e, stk: a.stk, offen: true };
+  }
+  /** In kleinen Schritten rechnen, damit das Fenster bedienbar bleibt; true, wenn fertig und noch aktuell */
+  async verschnittRechnen() {
+    const lauf = (this._verschnittLauf = {});
+    const a = this._verschnittAnsatz();
+    if (this._verschnitt?.sig === a.sig) return true;
+    const g = a.rechnung();
+    for (;;) {
+      const bis = performance.now() + 25;
+      while (performance.now() < bis) {
+        const r = g.next();
+        if (r.done) { this._verschnittMerken(a, r.value); return true; }
       }
-      zeilen.push({ art: z.art, text: t });
+      await new Promise(ok => setTimeout(ok));
+      if (this._verschnittLauf !== lauf) return false; // inzwischen geändert, eine neuere Rechnung läuft
     }
-    const letzte = Math.ceil(n / KANTLISTE_ZEILEN) - 1, unten = BLATT_HOEHE - 90;
-    const teile = [{ seite: letzte, y: KOPF_HOEHE + 60 + 120 + 56 + (n - letzte * KANTLISTE_ZEILEN) * KANTLISTE_ZEILE + 130, zeilen: [] }];
-    const passt = (t) => Math.floor((unten - t.y - 80) / ZUSCHNITT_ZEILE);
-    if (passt(teile[0]) < Math.min(6, zeilen.length)) { teile[0].seite++; teile[0].y = KOPF_HOEHE + 60; }
-    zeilen.forEach((z, i) => {
-      let t = teile[teile.length - 1];
-      // eine Überschrift bleibt nicht allein am Seitenende stehen
-      if (t.zeilen.length >= passt(t) || (z.art === 'titel' && i < zeilen.length - 1 && t.zeilen.length + 1 >= passt(t))) { t = { seite: t.seite + 1, y: KOPF_HOEHE + 60, zeilen: [] }; teile.push(t); }
-      t.zeilen.push(z);
-    });
-    return teile;
   }
-  _zuschnittBlockZeichnen(ctx, block) {
-    let y = block.y;
+  /** Zuschnitt auf Blätter verteilt: [[{ art, text, y } | { tafel, nr, x, y, s }]] */
+  _zuschnittBlaetter() {
+    if (!this.kantliste().length) return [];
+    const v = this.verschnitt();
+    if (!v.kopf.length) return [];
+    if (v.blaetter) return v.blaetter;
+    const ctx = (this._messCtx ||= document.createElement('canvas').getContext('2d'));
+    const links = 90, breite = BLATT_BREITE - 180, oben = KOPF_HOEHE + 60, unten = BLATT_HOEHE - 90;
+    const blaetter = [[]];
+    let y = oben + 90;
+    const platz = (h) => { if (y + h > unten) { blaetter.push([]); y = oben + 90; } };
+    const zeilen = (liste) => {
+      for (const z of liste) { // am Wort umbrechen
+        ctx.font = ZUSCHNITT_SCHRIFT[z.art];
+        let t = '';
+        const raus = () => { platz(ZUSCHNITT_ZEILE); blaetter.at(-1).push({ art: z.art, text: t, y }); y += ZUSCHNITT_ZEILE; };
+        for (const w of z.text.split(' ')) {
+          const neu = t ? t + ' ' + w : w;
+          if (t && ctx.measureText(neu).width > breite) { raus(); t = w; } else t = neu;
+        }
+        raus();
+      }
+    };
+    zeilen(v.kopf);
+    y += 24;
+    // alle Tafeln im gleichen Maßstab, zwei 4 m lange passen nebeneinander; bei langen Tafeln eine je Reihe
+    const tafeln = v.erg.empfehlung?.tafeln || [];
+    const lang = Math.max(3, ...tafeln.map(t => t.laenge)), s = lang <= 6 ? (breite - 60) / 2 / lang : breite / lang;
+    let reihe = [], rx = 0;
+    const reiheRaus = () => {
+      if (!reihe.length) return;
+      const h = 64 + Math.max(...reihe.map(r => tafelGroesse(r.tafel, s).h)) + 36;
+      platz(h);
+      for (const r of reihe) blaetter.at(-1).push({ ...r, y });
+      y += h; reihe = []; rx = 0;
+    };
+    tafeln.forEach((tafel, i) => {
+      ctx.font = '34px sans-serif';
+      const w = Math.max(tafelGroesse(tafel, s).w, 74 + ctx.measureText(tafelTitel(tafel)).width);
+      if (reihe.length && rx + w > breite + 1) reiheRaus();
+      reihe.push({ tafel, nr: i + 1, x: links + rx, s });
+      rx += w + 60;
+    });
+    reiheRaus();
+    platz(v.fuss.length * ZUSCHNITT_ZEILE); // der Schluss bleibt zusammen
+    zeilen(v.fuss);
+    return (v.blaetter = blaetter);
+  }
+  _zuschnittBlattZeichnen(ctx, blatt) {
     ctx.save();
     ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-    ctx.fillStyle = '#1f3a5f'; ctx.font = 'bold 56px sans-serif';
-    ctx.fillText('Zuschnitt', 90, y);
-    y += 80;
-    for (const z of block.zeilen) {
-      ctx.font = ZUSCHNITT_SCHRIFT[z.art];
-      ctx.fillStyle = z.art === 'titel' ? '#1f3a5f' : z.art === 'gut' ? '#1b7a3a' : z.art === 'klein' ? '#555b66' : '#111111';
-      ctx.fillText(z.text, z.art === 'titel' ? 90 : 120, y);
-      y += ZUSCHNITT_ZEILE;
+    ctx.fillStyle = '#1f3a5f'; ctx.font = 'bold 64px sans-serif';
+    ctx.fillText('Blechzuschnitt', 90, KOPF_HOEHE + 60);
+    ctx.fillStyle = '#6b7380'; ctx.font = '34px sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText('Zuschnitt in cm × Länge in m, schraffiert = Rest', BLATT_BREITE - 90, KOPF_HOEHE + 86);
+    for (const z of blatt) {
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      if (z.tafel) {
+        ctx.fillStyle = '#1f3a5f'; ctx.font = 'bold 44px sans-serif'; ctx.fillText(String(z.nr), z.x, z.y);
+        ctx.fillStyle = '#111111'; ctx.font = '34px sans-serif'; ctx.fillText(tafelTitel(z.tafel), z.x + 74, z.y + 9);
+        tafelZeichnen(ctx, z.tafel, z.x, z.y + 58, z.s, 34);
+      } else {
+        ctx.font = ZUSCHNITT_SCHRIFT[z.art];
+        ctx.fillStyle = z.art === 'gut' ? '#1b7a3a' : z.art === 'klein' ? '#555b66' : '#111111';
+        ctx.fillText(z.text, 90, z.y);
+      }
     }
     ctx.restore();
   }
 
-  kantlisteSeiten() { return Math.max(Math.ceil(this.kantliste().length / KANTLISTE_ZEILEN), ...this._zuschnittSeiten().map(b => b.seite + 1)); }
+  // Erst die Tabelle, danach der Blechzuschnitt auf eigenen Blättern
+  kantlisteSeiten() { return Math.ceil(this.kantliste().length / KANTLISTE_ZEILEN) + this._zuschnittBlaetter().length; }
 
   // Eine Seite der Kantliste (Tabelle) zeichnen; nr ab 0
   _kantlisteZeichnen(ctx, nr) {
     const liste = this.kantliste();
-    for (const b of this._zuschnittSeiten()) if (b.seite === nr) this._zuschnittBlockZeichnen(ctx, b);
-    if (nr * KANTLISTE_ZEILEN >= liste.length) return; // Seite nur mit dem Zuschnitt
+    const tabellen = Math.ceil(liste.length / KANTLISTE_ZEILEN);
+    if (nr >= tabellen) { const b = this._zuschnittBlaetter()[nr - tabellen]; if (b) this._zuschnittBlattZeichnen(ctx, b); return; }
     const zeilen = liste.slice(nr * KANTLISTE_ZEILEN, (nr + 1) * KANTLISTE_ZEILEN);
     const X = { pos: 90, skizze: 190, name: 560, schenkel: 1010, z: 1960, stueck: 2190, laenge: 2470, flaeche: 2880 };
     let y = KOPF_HOEHE + 60;
