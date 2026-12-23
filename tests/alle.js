@@ -42,8 +42,12 @@ const HAND = {
 };
 
 const ergebnisse = [];
+let testNr = 0;
+const testAnzahl = fs.readFileSync(__filename, 'utf8').split('\n').filter(z => z.startsWith('  await test(')).length;
 async function test(name, fn) {
   if (process.env.NUR && !name.includes(process.env.NUR)) return; // einzelne Tests: NUR="Grundriss" node tests/alle.js
+  const [teil, von] = (process.env.TEIL || '1/1').split('/').map(Number); // in Teilen nebeneinander: TEIL=1/3, 2/3, 3/3
+  if (Math.floor(testNr++ * von / testAnzahl) !== teil - 1) return;
   try { await fn(); ergebnisse.push([true, name]); console.log('  ok     ', name); }
   catch (e) { ergebnisse.push([false, name]); console.log('  FEHLER ', name, '\n          ', String(e.message || e).split('\n')[0]); }
 }
@@ -121,7 +125,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     const h = 110, faelle = [['15', 0], ['33,5', 1], ['2', 2]];
     for (const [t, i] of faelle) {
       const a = el[i], c = el[i + 1], m = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
-      const [x0, y0] = i === 0 ? [m[0] - 120 - h * 0.8 * t.length, m[1] - h / 2] : i === 1 ? [m[0] - h * t.length * 0.4, m[1] + 50] : [m[0] + 60, m[1] - h / 2];
+      const [x0, y0] = i === 0 ? [m[0] - 60 - h * 0.8 * t.length, m[1] - h / 2] : i === 1 ? [m[0] - h * t.length * 0.4, m[1] + 50] : [m[0] + 60, m[1] - h / 2];
       await schreibe(t, x0, y0, h);
       await p.waitForTimeout(1500);
     }
@@ -134,7 +138,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await ed(() => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 900], [1200, 900]], farbe: '#111111', breite: 8 }]));
     await p.keyboard.press('Escape'); await p.click('[data-wz=stift]');
     const el = await ed(() => window.aufmassApp.editor.elemente[0].punkte);
-    const h = 110, x0 = el[0][0] - 260, y0 = (el[0][1] + el[1][1]) / 2 + 90;
+    const h = 110, x0 = el[0][0] - 200, y0 = (el[0][1] + el[1][1]) / 2 + 90;
     let lx = 0;
     for (const ch of '15') {
       for (const st of Z[ch]) await strich(st.map(([u, w]) => [x0 + w * h, y0 - (lx + u * h)]));
@@ -191,7 +195,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await ed(() => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[0, 0], [0, 900], [1200, 900]], farbe: '#111111', breite: 8 }]));
     await p.keyboard.press('Escape'); await p.click('[data-wz=stift]');
     const el = await ed(() => window.aufmassApp.editor.elemente[0].punkte);
-    const h = 110, x0 = el[0][0] - 330, y0 = (el[0][1] + el[1][1]) / 2 - h / 2;
+    const h = 110, x0 = el[0][0] - 260, y0 = (el[0][1] + el[1][1]) / 2 - h / 2;
     for (const st of Z['2']) await strich(st.map(([u, w]) => [x0 + u * h, y0 + w * h]));
     await strich([[x0 + h * 0.82, y0 + h * 0.72], [x0 + h * 0.78, y0 + h * 1.1]]); // Komma mit 38 % der Zifferhöhe
     for (const st of Z['5']) await strich(st.map(([u, w]) => [x0 + h + u * h, y0 + w * h]));
@@ -212,11 +216,11 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(await ed(() => { const e = window.aufmassApp.editor.elemente[0]; return [e.laenge, e.masse || {}]; }), [15, {}], 'Länge mit Wellenlinie');
     // Wellenlinie erst nach einer Pause: die schon übernommene Zahl wandert vom Schenkel zur Länge
     await ed(() => window.aufmassApp.editor.bauteilAngabeSetzen(window.aufmassApp.editor.elemente[0], { laenge: null }));
-    const y1 = y0 + 300;
-    await schreibe('3', x0, y1, h);
+    const y1 = el[2][1] - 170, x1 = el[2][0] - 400; // v76: direkt über dem unteren Schenkel
+    await schreibe('3', x1, y1, h);
     await p.waitForTimeout(1500);
     wahr(await ed(() => Object.values(window.aufmassApp.editor.elemente[0].masse || {}).includes(3)), '3 zuerst als Schenkelmaß');
-    await strich(welle(x0 + h * 0.9, y1 + h * 0.8, h * 0.8, h * 0.14), 1);
+    await strich(welle(x1 + h * 0.9, y1 + h * 0.8, h * 0.8, h * 0.14), 1);
     await p.waitForTimeout(1500);
     gleich(await ed(() => { const e = window.aufmassApp.editor.elemente[0]; return [e.laenge, e.masse || {}]; }), [3, {}], 'Länge nach Pause');
     // L steht neben Z und lässt sich antippen
@@ -975,11 +979,12 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     z = await stand();
     gleich([z.laenge, z.striche, z.masse[1]], [15, 0, 15], 'Länge übernommen, Handschrift weg');
     // Zeichen erst, nachdem die Zahl schon gedruckt ist
-    await schreibe('3', x0, y0 + 300, h);
+    const x3 = el[2][0] - 400, y3 = el[2][1] - 170; // v76: direkt über dem unteren Schenkel
+    await schreibe('3', x3, y3, h);
     await p.waitForTimeout(2000);
     z = await stand();
     wahr(z.striche === 0 && Object.values(z.masse).includes(3), '3 steht gedruckt am Schenkel');
-    await strich(welle(x0 + h * 0.9, y0 + 300 + h * 0.8, h * 0.8, h * 0.14), 1);
+    await strich(welle(x3 + h * 0.9, y3 + h * 0.8, h * 0.8, h * 0.14), 1);
     await p.waitForTimeout(2000);
     z = await stand();
     gleich([z.laenge, z.striche, Object.values(z.masse).includes(3)], [3, 0, false], 'Nachgesetztes Meter-Zeichen');
@@ -989,7 +994,8 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(await ed((l) => !!window.aufmassApp.editor._massZahlBei(l), l), 'gedruckte Zahl nicht antippbar');
     // Schalter aus: Handschrift bleibt
     await p.click('#btnDruck');
-    await schreibe('2', el[0][0] - 220, 400, h);
+    const el2 = await ed(() => window.aufmassApp.editor.elemente[0].punkte); // die Zeichnung ist den Maßen gefolgt
+    await schreibe('2', el2[0][0] - 160, (el2[0][1] + el2[1][1]) / 2 - h / 2, h);
     await p.waitForTimeout(1800);
     z = await stand();
     gleich([z.masse[0], z.hand, z.striche], [2, 1, 1], 'Schalter aus: Handschrift bleibt');
@@ -1359,7 +1365,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.waitForTimeout(150);
     z = await stand();
     gleich([z.wahl, z.n, z.frage], [-1, 2, 0], 'freier Tipp beendet die Auswahl');
-    // ohne Antippen: Zahl mit Meter-Zeichen geht an das Teil, neben dem sie steht, auch wenn am anderen ein Schenkel leuchtet
+    // Zahl mit Meter-Zeichen: v76 zählt der wartende Schenkel (sein Teil bekommt die Länge), ohne ihn das Teil, neben dem sie steht
     await ed(() => { const e = window.aufmassApp.editor; e.schenkelWaehlen(e.elemente[1], 0); });
     const welle = (x, y, b, a) => Array.from({ length: 25 }, (_, i) => [x + b * i / 24, y - a * Math.sin(i / 24 * 4 * Math.PI)]);
     await ed(() => { const e = window.aufmassApp.editor; e.bauteilAngabeSetzen(e.elemente[0], { laenge: null }); });
@@ -1367,8 +1373,13 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await strich(welle(1150 + 110 * 0.9, 700 + 110 * 0.8, 110 * 0.8, 110 * 0.14), 1);
     await p.waitForTimeout(2600);
     z = await stand();
+    gleich([z.l, z.n], [[null, 3], 2], 'Länge mit Meter-Zeichen am Teil des wartenden Schenkels');
+    await ed(() => { const e = window.aufmassApp.editor; e.schenkelWaehlen(null); e.bauteilAngabeSetzen(e.elemente[1], { laenge: null }); });
+    await schreibe('3', 1150, 700, 110);
+    await strich(welle(1150 + 110 * 0.9, 700 + 110 * 0.8, 110 * 0.8, 110 * 0.14), 1);
+    await p.waitForTimeout(2600);
+    z = await stand();
     gleich([z.l, z.n], [[3, null], 2], 'Länge mit Meter-Zeichen am näheren Teil');
-    await ed(() => window.aufmassApp.editor.schenkelWaehlen(null));
   });
   await test('Grundriss: Zahl mit Meter-Zeichen neben einer Seite wird Seitenmaß, auch mit flacher schräger Welle und kleiner 0 vor dem Komma', async () => {
     await leeren();
@@ -1381,8 +1392,8 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     // flache Welle, die schräg nach unten läuft (wie von Hand geschrieben)
     const welle = (x, y, b, a, schraeg) => Array.from({ length: 31 }, (_, i) => [x + b * i / 30, y + schraeg * i / 30 - a * Math.sin(i / 30 * 5 * Math.PI)]);
     const h = 100;
-    await schreibe('2', 2050, 660, h);
-    await strich(welle(2050 + h * 0.9, 660 + h * 0.75, h * 1.1, h * 0.07, h * 0.12), 1);
+    await schreibe('2', 1990, 660, h);
+    await strich(welle(1990 + h * 0.9, 660 + h * 0.75, h * 1.1, h * 0.07, h * 0.12), 1);
     await p.waitForTimeout(2600);
     const stand = () => ed(() => { const e = window.aufmassApp.editor; return { seiten: e.elemente[1].seiten || {}, l: e.elemente[0].laenge ?? null, striche: e.elemente.filter(x => x.typ === 'strich').length }; });
     let z = await stand();
@@ -2301,6 +2312,101 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(r.voll.slice(0, 2), [6, 2], 'Zuschnitt auf eigener Seite');
     await p.keyboard.press('Escape');
     await ed(() => { const e = window.aufmassApp.editor; e.zuschnittVorgabe = null; e.leeren(); });
+  });
+
+  await test('Fassung 76: Bemaßen über Auswahl setzt die echten Maße, Skizze in Metern, ein Zurück-Schritt', async () => {
+    await leeren();
+    await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[300, 600], [900, 600], [900, 1000]], farbe: '#111111', breite: 8 });
+      e.elemente.push({ typ: 'linienzug', punkte: [[1600, 600], [2200, 600], [2200, 1000]], farbe: '#111111', breite: 8, kantteil: false });
+      e._geaendert(); e.teilWaehlen(e.elemente[0]);
+    });
+    await p.click('#auswahlWinkel');
+    const mass = (n) => p.locator('#winkelTabelle input[data-art="mass"]').nth(n);
+    gleich(await p.locator('#winkelTabelle th').nth(1).textContent(), 'Maß cm', 'Spalte');
+    await mass(0).fill('15 + 2,5'); await mass(0).press('Enter');
+    wahr(await mass(1).evaluate(i => i === document.activeElement), 'Enter springt zum nächsten Maß');
+    await mass(1).fill('8');
+    await mass(0).focus();
+    gleich(await p.textContent('#winkelZ'), 'Zuschnitt Z = 25,5 cm', 'Z rechnet mit');
+    await p.click('#winkelOk');
+    const r = () => ed(() => { const e = window.aufmassApp.editor; e.zeichnen(); return { m: e.elemente[0].masse || {}, s: e.elemente[1].seiten || {}, zahlen: (e._mLabels || []).filter(l => l.el === e.elemente[0] && !l.offen).length, liste: e.kantliste().length }; });
+    gleich(await r(), { m: { 0: 17.5, 1: 8 }, s: {}, zahlen: 2, liste: 1 }, 'Maße stehen am Teil und in der Kantliste');
+    // ein Maß leeren, danach mit einem Schritt zurück
+    await ed(() => { const e = window.aufmassApp.editor; e.teilWaehlen(e.elemente[0]); });
+    await p.click('#auswahlWinkel'); gleich(await mass(0).inputValue(), '17,5', 'Maß steht im Fenster');
+    await mass(0).fill(''); await p.click('#winkelOk');
+    gleich((await r()).m, { 1: 8 }, 'geleert');
+    await p.click('#btnZurueck'); gleich((await r()).m, { 0: 17.5, 1: 8 }, 'Zurück');
+    await ed(() => { const e = window.aufmassApp.editor; e.teilWaehlen(e.elemente[1]); });
+    await p.click('#auswahlWinkel');
+    gleich(await p.locator('#winkelTabelle th').nth(1).textContent(), 'Länge m', 'Spalte der Skizze');
+    await mass(0).fill('5,5'); await p.click('#winkelOk');
+    gleich((await r()).s, { 0: 5.5 }, 'Seite der Skizze');
+  });
+
+  await test('Fassung 76: wartender Schenkel bekommt jede Zahl, sie springt an den Schenkel; sonst zählt nur, was direkt daneben steht', async () => {
+    await leeren();
+    await p.click('[data-wz=stift]');
+    await ed(() => { window.aufmassApp.druckschriftSetzen(false); window.aufmassApp.druckWartenSetzen(400); const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[400, 700], [1100, 700], [1100, 1300]], farbe: '#111111', breite: 8 });
+      e.elemente.push({ typ: 'linie', punkte: [[1700, 1500], [2600, 1500]], farbe: '#111111', breite: 8, kantteil: false });
+      e._geaendert(); });
+    const stand = () => ed(() => { const e = window.aufmassApp.editor; e.zeichnen(); return { m: e.elemente.find(x => x.typ === 'linienzug').masse || {}, n: e.elemente.filter(x => x.typ === 'strich').length, wartet: !!e.gewaehlterSchenkel(), s: e.elemente.find(x => x.kantteil === false).seiten || {} }; });
+    const warten = (i) => ed((i) => { const e = window.aufmassApp.editor; e.schenkelWaehlen(e.elemente.find(x => x.typ === 'linienzug'), i); }, i);
+    // 5 cm groß quer über eine andere Linie geschrieben, Druckschrift aus
+    await warten(0);
+    await schreibe('15', 1800, 1250, 500);
+    await p.waitForTimeout(1900);
+    gleich(await stand(), { m: { 0: 15 }, n: 0, wartet: false, s: {} }, 'große Zahl weit weg');
+    // nicht lesbar: der Schenkel wartet weiter
+    await warten(1);
+    await strich([[1700, 500], [1760, 420], [1820, 500], [1880, 420], [1940, 500], [2000, 420], [2060, 500], [1700, 520], [2060, 540]]);
+    await p.waitForTimeout(1500);
+    let z = await stand();
+    gleich([z.m, z.wartet], [{ 0: 15 }, true], 'nicht gelesen');
+    await ed(() => { const e = window.aufmassApp.editor; e.elemente = e.elemente.filter(x => x.typ !== 'strich'); e.schenkelWaehlen(null); });
+    // ohne wartenden Schenkel: 2,5 cm daneben und über das Ende hinaus zählt nicht
+    await schreibe('3', 1350, 950, 110); await p.waitForTimeout(1500);
+    await schreibe('3', 1130, 1420, 110); await p.waitForTimeout(1500);
+    gleich((await stand()).m, { 0: 15 }, 'zu weit weg');
+    await schreibe('3', 2100, 1700, 110); await p.waitForTimeout(1500);
+    gleich((await stand()).s, {}, 'Skizze: zu weit weg');
+    // direkt daneben zählt; die Handschrift bleibt bei ausgeschalteter Druckschrift stehen
+    const vorher = (await stand()).n;
+    await schreibe('3', 1160, 950, 110); await p.waitForTimeout(1900);
+    z = await stand();
+    gleich([z.m, z.n > vorher], [{ 0: 15, 1: 3 }, true], 'direkt daneben');
+  });
+
+  await test('Fassung 76: Zahlenfeld antippen markiert die ganze Zahl; „L =“ auch bei mehreren Längen', async () => {
+    await leeren();
+    await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[300, 600], [900, 600], [900, 1000]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } });
+      e.abschnitteSetzen(e.elemente[0], [{ stueck: 1, laenge: 12 }, { stueck: 2, laenge: 5.8 }]);
+      e._geaendert(); e.teilWaehlen(e.elemente[0]);
+    });
+    const texte = await ed(() => { const e = window.aufmassApp.editor, c = document.createElement('canvas').getContext('2d'), t = [], alt = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (x, ...r) { t.push(String(x)); return alt.call(this, x, ...r); };
+      e.zeichnen(); CanvasRenderingContext2D.prototype.fillText = alt; return t.filter(x => /\d × /.test(x)); });
+    gleich([texte[0], /^\u00a0+2 × 5,80 m$/.test(texte[1])], ['L = 1 × 12,00 m', true], 'Längen unter Z: ' + JSON.stringify(texte));
+    await p.click('#auswahlWinkel');
+    const mass = (n) => p.locator('#winkelTabelle input[data-art="mass"]').nth(n), w = (n) => p.locator('#winkelTabelle input[data-leucht="winkel"]').nth(n);
+    await mass(1).click(); await p.keyboard.type('8');
+    await mass(0).click(); await p.keyboard.type('17,5');
+    gleich([await mass(0).inputValue(), await mass(1).inputValue()], ['17,5', '8'], 'erste Ziffer ersetzt die Zahl');
+    // Winkel ändern baut die Tabelle neu: der Tipp ins nächste Feld kommt trotzdem an
+    await w(0).click(); await p.keyboard.type('80');
+    const o = await mass(1).boundingBox(); await p.mouse.click(o.x + o.width - 12, o.y + 20); await p.waitForTimeout(60);
+    await p.keyboard.type('9');
+    gleich([await w(0).inputValue(), await mass(1).inputValue()], ['80', '9'], 'nach dem Winkel');
+    // zweiter Tipp setzt den Cursor: anhängen statt ersetzen
+    await mass(0).click(); const b = await mass(0).boundingBox(); await p.waitForTimeout(600);
+    await p.mouse.click(b.x + b.width - 6, b.y + b.height / 2); await p.keyboard.type('5');
+    gleich(await mass(0).inputValue(), '17,55', 'zweiter Tipp: Cursor');
+    await p.click('#winkelAbbrechen');
   });
 
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {

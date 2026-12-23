@@ -53,6 +53,18 @@ function abstandPunktStrecke(p, a, b) {
   return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
 }
 
+// Kürzester Abstand zwischen einem Rechteck und der Strecke a-b (0, wenn sie sich berühren)
+function abstandRahmenStrecke(r, a, b) {
+  const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5));
+  let d = Infinity;
+  for (let k = 0; k <= n; k++) {
+    const x = a[0] + (b[0] - a[0]) * k / n, y = a[1] + (b[1] - a[1]) * k / n;
+    d = Math.min(d, Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minY - y, 0, y - r.maxY)));
+  }
+  return d;
+}
+const NEBEN_HOEHEN = 1.2; // v76 (Stefan, 23.12.2026): höchstens 1,2 Ziffernhöhen Abstand zum Schenkel
+
 function pfadLaengeL(p) {
   let l = 0;
   for (let i = 1; i < p.length; i++) l += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
@@ -760,13 +772,13 @@ export class Editor {
     return t ? { el: t.el, i: t.i, seite: true } : null;
   }
   /** Nächste Seite eines Umrisses mit eingeschalteter Gesamtlänge */
-  seiteNahe(p, maxAbstand) {
+  seiteNahe(p, maxAbstand, neben = null) {
     let best = null;
     for (const el of this.elemente) {
       if (!istUmriss(el)) continue; // v67: auch ohne Gesamtlänge (Blechzuschnitt): Seiten lassen sich bemaßen
       for (const i of schenkelListe(el)) {
         const d = this._schenkelAbstand(el, i, p);
-        if (d >= maxAbstand) continue;
+        if (neben ? !this._stehtNeben(el, i, neben) : d >= maxAbstand) continue;
         const st = schenkelStrecke(el, i);
         const dm = st?.m ? Math.hypot(p[0] - st.m[0], p[1] - st.m[1]) : d;
         const wertung = (d + 0.5 * dm) * (el.seiten?.[i] != null ? 1.15 : 1);
@@ -1235,6 +1247,24 @@ export class Editor {
     for (let k = 1; k < pts.length; k++) d = Math.min(d, abstandPunktStrecke(p, pts[k - 1], pts[k]));
     return d;
   }
+  /**
+   * v76 (Stefan, 23.12.2026): Steht eine geschriebene Zahl (rahmen, Ziffernhöhe hoehe) direkt neben Schenkel i? Höchstens
+   * 1,2 Ziffernhöhen Abstand vom Rand der Zahl zum Schenkel, und die Mitte der Zahl liegt nicht über sein Ende hinaus.
+   */
+  _stehtNeben(el, i, { rahmen: r, hoehe }) {
+    const s = schenkelStrecke(el, i);
+    if (!s?.a || !s?.b) return false;
+    const pts = s.bogen ? zugDicht([s.a, s.m, s.b], [1]) : [s.a, s.b];
+    let abstand = Infinity;
+    for (let k = 1; k < pts.length; k++) abstand = Math.min(abstand, abstandRahmenStrecke(r, pts[k - 1], pts[k]));
+    if (abstand > NEBEN_HOEHEN * hoehe) return false;
+    if (s.bogen) return true;
+    const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
+    const t = ((r.minX + r.maxX) / 2 - s.a[0]) * ux + ((r.minY + r.maxY) / 2 - s.a[1]) * uy;
+    // sehr kurze Schenkel sind schmaler als die Zahl: ein Stück der Zahl darf überstehen
+    const ueber = Math.max(20, 0.3 * (Math.abs(ux) * (r.maxX - r.minX) + Math.abs(uy) * (r.maxY - r.minY)));
+    return t >= -ueber && t <= l + ueber;
+  }
   _tippWeg(punkte) {
     let w = 0;
     for (const q of punkte) w = Math.max(w, Math.hypot(q[0] - punkte[0][0], q[1] - punkte[0][1]));
@@ -1258,13 +1288,14 @@ export class Editor {
   // Schenkel, zu dem eine daneben geschriebene Zahl gehört: der nächstliegende. Bei fast gleichem
   // Abstand (kleine Profile, Umschlag) entscheidet die Nähe zur Schenkelmitte; ein schon bemaßter
   // Schenkel verliert nur bei annähernd gleicher Lage gegen einen freien.
-  schenkelNahe(p, maxAbstand) {
+  // v76: neben = { rahmen, hoehe } der geschriebenen Zahl: es zählen nur Schenkel, neben denen sie direkt steht (_stehtNeben)
+  schenkelNahe(p, maxAbstand, neben = null) {
     let best = null;
     for (const el of this.elemente) {
       if (!istBauteil(el)) continue;
       for (const i of schenkelListe(el)) {
         const d = this._schenkelAbstand(el, i, p);
-        if (d >= maxAbstand) continue;
+        if (neben ? !this._stehtNeben(el, i, neben) : d >= maxAbstand) continue;
         const st = schenkelStrecke(el, i);
         const dm = st?.m ? Math.hypot(p[0] - st.m[0], p[1] - st.m[1]) : d;
         const wertung = (d + 0.5 * dm) * (el.masse?.[i] != null ? 1.15 : 1);
@@ -1995,11 +2026,14 @@ export class Editor {
       const lGewaehlt = !paar && this._lWahl === el && this._amBildschirm;
       const abschn = abschnitteVon(el);
       let zeilen;
+      ctx.font = normal;
+      const einzug = '\u00a0'.repeat(Math.round(ctx.measureText('L = ').width / ctx.measureText('\u00a0').width)); // weitere Längen stehen unter der ersten
+      ctx.font = fett;
       if (istSeite) zeilen = []; // Stück und Länge stehen am Blech
-      else if (hatSeite) zeilen = kz ? [kz.laenge == null ? `${kz.stueck} × ?` : `${kz.stueck} × ${meterText(kz.laenge)} m`, kz.z != null && kz.ansicht.laengeCm != null ? `Zuschnitt ${zahlText(kz.z)} × ${zahlText(kz.ansicht.laengeCm)} cm` : 'Zuschnitt ?'] : [];
+      else if (hatSeite) zeilen = kz ? [kz.laenge == null ? `L = ${kz.stueck} × ?` : `L = ${kz.stueck} × ${meterText(kz.laenge)} m`, kz.z != null && kz.ansicht.laengeCm != null ? `Zuschnitt ${zahlText(kz.z)} × ${zahlText(kz.ansicht.laengeCm)} cm` : 'Zuschnitt ?'] : [];
       else zeilen = abschn.length === 1 && abschn[0].stueck === 1 ? [`L = ${laengeText(abschn[0])}${lageZusatz(abschn[0])}`]
-        : abschn.map(a => `${a.stueck} × ${laengeText(a)}${lageZusatz(a)}`);
-      if (lGewaehlt) zeilen.push(abschn.length ? '+ ?' : 'L = ?');
+        : abschn.map((a, i) => `${i ? einzug : 'L = '}${a.stueck} × ${laengeText(a)}${lageZusatz(a)}`); // v76: "L =" auch bei mehreren Längen (z. B. aus der Skizze)
+      if (lGewaehlt) zeilen.push(abschn.length ? `${einzug}+ ?` : 'L = ?');
       const zw = ctx.measureText(text).width;
       const stempelAb = el.konisch ? ctx.measureText('  ').width : 0, stempelBreit = el.konisch ? gr * 4.6 : 0;
       ctx.font = normal;
@@ -2204,7 +2238,8 @@ export class Editor {
     return zugZuSchenkeln(el.punkte, el.ohneMass || []);
   }
   /** Geänderte Schenkel übernehmen. Die Maße bleiben an ihren Schenkeln (Reihenfolge), auch wenn ein Umschlag dazukommt. */
-  schenkelTabelleSetzen(el, schenkel, ohneSichern = false, ankerEnde = false) {
+  // v76: massFeld ('masse' in cm, 'seiten' in m): die Werte s.mass der Tabelle werden als Maße gesetzt
+  schenkelTabelleSetzen(el, schenkel, ohneSichern = false, ankerEnde = false, massFeld = null) {
     if (!this.schenkelTabelle(el) || !schenkel?.length) return false;
     const alt = schenkelListe(el);
     const z = schenkelZuZug(el.punkte[0], schenkel);
@@ -2219,12 +2254,26 @@ export class Editor {
     const neu = schenkelListe(el);
     // v54: Zeilen wurden hinzugefügt oder entfernt (quelleAb = Segment vor der Änderung): Maße folgen ihrer Zeile
     const mitQuelle = schenkel.some(x => 'quelleAb' in x), seg = schenkelSegmente(schenkel);
-    for (const feld of ['masse', 'masseHand']) {
+    for (const feld of ['masse', 'masseHand', 'seiten', 'seitenHand']) {
       if (!el[feld]) continue;
       const m = {};
       if (mitQuelle) schenkel.forEach((x, k) => { if (x.quelleAb != null && el[feld][x.quelleAb] != null) m[seg[k]] = el[feld][x.quelleAb]; });
       else alt.forEach((i, k) => { if (el[feld][i] != null && neu[k] != null) m[neu[k]] = el[feld][i]; });
       el[feld] = m;
+    }
+    if (massFeld) {
+      let neuesMass = false;
+      schenkel.forEach((x, k) => {
+        const i = seg[k], alt = el[massFeld]?.[i] ?? null, wert = x.mass ?? null;
+        if (x.ohne || wert === alt) return;
+        neuesMass = true;
+        el[massFeld] = { ...(el[massFeld] || {}) };
+        if (wert != null) { el[massFeld][i] = wert; return; }
+        delete el[massFeld][i];
+        const hand = massFeld + 'Hand';
+        if (el[hand]) { el[hand] = { ...el[hand] }; delete el[hand][i]; }
+      });
+      if (neuesMass && massFeld === 'masse') this._massstab(el); // die Zeichnung folgt den Maßen
     }
     this._auswahlMelden();
     this._geaendert();
