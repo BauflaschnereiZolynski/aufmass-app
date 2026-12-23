@@ -121,5 +121,5 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 ## Fassung 76 (23.12.2026)
 - **Bemaßen über Auswahl:** Das Fenster zeigt je Schenkel die Spalte "Maß cm" (bei Skizzen "Länge m") statt der gezeichneten Länge. Die Werte stehen danach am Schenkel und zählen für Zuschnitt und Kantliste. Enter springt zum nächsten Maß.
 - **Wartender Schenkel:** Leuchtet ein Schenkel, geht die nächste geschriebene Zahl an ihn, egal wo sie steht. Sie darf bis etwa 6 cm hoch sein und andere Linien berühren. Mit "m" wird sie die Länge dieses Teils, mit "°" bleibt sie ein Winkel. Die Handschrift verschwindet und die Zahl steht gedruckt am Schenkel, auch wenn die Druckschrift aus ist. Nicht lesbar: Hinweis, der Schenkel wartet weiter.
-- **Kein Schenkel wartet:** Eine Zahl zählt nur direkt neben dem Schenkel oder der Seite einer Skizze: höchstens etwa eine Ziffernhöhe Abstand (1,2 Höhen, mindestens 8 mm), nicht über das Ende hinaus.
+- **Kein Schenkel wartet:** Eine Zahl zählt nur direkt neben dem Schenkel oder der Seite einer Skizze: höchstens 1,2 Ziffernhöhen Abstand, nicht über das Ende hinaus.
 - Tests in Teilen nebeneinander: `TEIL=1/3 node tests/alle.js`, `TEIL=2/3 ...`, `TEIL=3/3 ...`.

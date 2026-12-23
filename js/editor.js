@@ -63,7 +63,7 @@ function abstandRahmenStrecke(r, a, b) {
   }
   return d;
 }
-const NEBEN_MIN = 80, NEBEN_HOEHEN = 1.2; // v76: so weit darf eine geschriebene Zahl vom Schenkel weg stehen (Blatteinheiten, Ziffernhöhen)
+const NEBEN_HOEHEN = 1.2; // v76 (Stefan, 23.12.2026): höchstens 1,2 Ziffernhöhen Abstand zum Schenkel
 
 function pfadLaengeL(p) {
   let l = 0;
@@ -1248,8 +1248,8 @@ export class Editor {
     return d;
   }
   /**
-   * v76 (Stefan, 23.12.2026): Steht eine geschriebene Zahl (rahmen, Ziffernhöhe hoehe) direkt neben Schenkel i? Höchstens etwa
-   * eine Ziffernhöhe Abstand vom Rand der Zahl zum Schenkel, und die Mitte der Zahl liegt nicht über sein Ende hinaus.
+   * v76 (Stefan, 23.12.2026): Steht eine geschriebene Zahl (rahmen, Ziffernhöhe hoehe) direkt neben Schenkel i? Höchstens
+   * 1,2 Ziffernhöhen Abstand vom Rand der Zahl zum Schenkel, und die Mitte der Zahl liegt nicht über sein Ende hinaus.
    */
   _stehtNeben(el, i, { rahmen: r, hoehe }) {
     const s = schenkelStrecke(el, i);
@@ -1257,7 +1257,7 @@ export class Editor {
     const pts = s.bogen ? zugDicht([s.a, s.m, s.b], [1]) : [s.a, s.b];
     let abstand = Infinity;
     for (let k = 1; k < pts.length; k++) abstand = Math.min(abstand, abstandRahmenStrecke(r, pts[k - 1], pts[k]));
-    if (abstand > Math.max(NEBEN_MIN, NEBEN_HOEHEN * hoehe)) return false;
+    if (abstand > NEBEN_HOEHEN * hoehe) return false;
     if (s.bogen) return true;
     const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
     const t = ((r.minX + r.maxX) / 2 - s.a[0]) * ux + ((r.minY + r.maxY) / 2 - s.a[1]) * uy;
