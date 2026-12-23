@@ -2,7 +2,7 @@
 
 import { Editor, STAERKEN, INFO_KNOPF } from './editor.js';
 import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor, zugPfad } from './details.js';
-import { zahlAus, summeAus, schenkelStrecke, meterAus, meterText, seiteText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe, lageZusatz, kannBauteil } from './zuschnitt.js';
+import { zahlAus, summeAus, schenkelStrecke, meterAus, meterText, seiteText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe, lageZusatz, kannBauteil, istUmriss } from './zuschnitt.js';
 import { tafelTitel, tafelGroesse, tafelZeichnen } from './tafelbild.js';
 import { BAENDER_STANDARD, einstellung, teilen, wunschLesen, wunschSetzen, wunschVon, stueckeText, laengeMm, breiteText, bandText } from './verschnitt.js';
 import * as hs from './handschrift.js';
@@ -53,10 +53,12 @@ function weitWeg(r) {
   const dx = Math.max(0, r.minX - g.maxX, g.minX - r.maxX), dy = Math.max(0, r.minY - g.maxY, g.minY - r.maxY);
   return dx > 1.2 * h || dy > 1.2 * h;
 }
+// v76: Wartet ein Schenkel auf sein Maß (er leuchtet), darf die Zahl größer geschrieben sein (bis etwa 6 statt 3 cm)
+const schriftGrenze = () => (editor.gewaehlterSchenkel() ? 680 : 450);
 function handStrich(strich) {
   const r = hs.stricheRahmen([strich]);
   // Große Striche sind Zeichnung, keine Schrift: wartende Zahl auswerten, Strich nicht dazunehmen
-  if (Math.max(r.maxX - r.minX, r.maxY - r.minY) >= 450) {
+  if (Math.max(r.maxX - r.minX, r.maxY - r.minY) >= schriftGrenze()) {
     if (neueStriche.length) { const alt = neueStriche; neueStriche = []; clearTimeout(handTimer); handAuswerten(alt); }
     editor.laengeWaehlen(null); // neues Profil gezeichnet: Auswahl für die Länge endet
     return;
@@ -80,9 +82,10 @@ $('blatt').addEventListener('pointerdown', (e) => {
 $('blatt').addEventListener('pointerup', () => { if (neueStriche.length) { clearTimeout(handTimer); handTimer = setTimeout(handAuswerten, HAND_PAUSE); } }, true);
 
 // Streng: lieber nichts lesen als eine Skizze für eine Zahl halten
-function siehtNachZahlAus(striche, erg) {
+// v76: wartet = ein Schenkel leuchtet und wartet auf diese Zahl: sie darf größer sein und andere Linien berühren
+function siehtNachZahlAus(striche, erg, wartet = false) {
   const r = erg.rahmen, hoehe = r.maxY - r.minY;
-  if (hoehe < 30 || hoehe > 320) return false; // Schriftgröße etwa 0,3 bis 3 cm auf dem Blatt
+  if (hoehe < 30 || hoehe > (wartet ? 640 : 320)) return false; // Schriftgröße etwa 0,3 bis 3 cm auf dem Blatt
   if (erg.minP < 0.6) return false;
   for (const t of erg.teile) {
     const w = t.r.maxX - t.r.minX, h = t.r.maxY - t.r.minY;
@@ -90,6 +93,7 @@ function siehtNachZahlAus(striche, erg) {
     // lange waagrechte Striche sind keine Ziffern; die 1 mit langem Aufstrich darf breiter sein
     if (w > (t.ziffer === '1' ? 1.8 : 1.3) * h) return false;
   }
+  if (wartet) return true;
   // kein Strich darf andere Zeichnung berühren
   // v75 (Stefan, 22.12.2026): Eine sicher gelesene Zahl darf das Teil, neben dem sie steht, mit einem kleinen Stück berühren.
   // Nur 1 und 7 oder eine einzelne 0 nicht: das könnten auch angesetzte Striche der Zeichnung sein.
@@ -116,7 +120,13 @@ function siehtNachZahlAus(striche, erg) {
 
 // v75: Sieht nach einer geschriebenen Zahl aus, ließ sich aber nicht sicher lesen: es sagen. Bei mehreren Ziffern geht gleich
 // das Eingabefeld auf, bei einer einzelnen (könnte auch Zeichnung sein) nur auf Knopfdruck. ziel: { el, i, seite }
-function nichtGelesen(klein, ziel) {
+function nichtGelesen(klein, ziel, wartet = false) {
+  if (wartet) { // v76: der Schenkel leuchtet weiter, die Zahl kann gleich noch einmal geschrieben werden
+    const r = hs.stricheRahmen(klein);
+    if (Math.max(r.maxX - r.minX, r.maxY - r.minY) < 30) return; // nur ein Punkt
+    toast('Die Zahl konnte ich nicht lesen. Der Schenkel wartet weiter.', { text: 'Eintippen', aktion: () => massDialog({ bauteil: ziel.el, index: ziel.i, wert: ziel.el.masse?.[ziel.i], hand: false, geschrieben: klein }) });
+    return;
+  }
   const e = hs.zahlErkennen(klein);
   if (!e || !ziel) return;
   const h = e.rahmen.maxY - e.rahmen.minY;
@@ -131,7 +141,19 @@ function nichtGelesen(klein, ziel) {
 
 // Zahl aus einer Strichgruppe lesen. Gedreht wird nur gelesen, wenn wirklich hochkant geschrieben
 // wurde: mehrere Striche übereinander (Gruppe deutlich höher als breit) oder eine einzelne liegende Ziffer.
-function zahlLesen(klein, pruefStriche, vorgabe) {
+// Hochkant geschrieben: gedreht stehen mehrere Ziffern nebeneinander (aufrecht lägen sie übereinander), oder eine einzelne liegende Ziffer
+function istHochkant(klein) {
+  const g = hs.stricheRahmen(klein), gw = g.maxX - g.minX, gh = g.maxY - g.minY, m = [(g.minX + g.maxX) / 2, (g.minY + g.maxY) / 2];
+  if (klein.length === 1) return gw > 1.1 * gh;
+  return gh > 1.25 * gw && hs.inZiffernTeilen(klein.map(st => ({ ...st, punkte: st.punkte.map(q => [m[0] - (q[1] - m[1]), m[1] + (q[0] - m[0]), q[2]]) }))).length >= 2;
+}
+// v76: Rahmen und Ziffernhöhe einer geschriebenen Zahl, für die Frage, ob sie direkt neben einem Schenkel steht
+function zahlOrt(klein) {
+  const r = hs.stricheRahmen(klein);
+  return { rahmen: r, hoehe: istHochkant(klein) ? r.maxX - r.minX : r.maxY - r.minY };
+}
+// wartet: die Zahl gilt einem leuchtenden Schenkel (siehe siehtNachZahlAus)
+function zahlLesen(klein, pruefStriche, vorgabe, wartet = false) {
   const g = hs.stricheRahmen(klein);
   const mitte = [(g.minX + g.maxX) / 2, (g.minY + g.maxY) / 2];
   const lesen = (dreh) => {
@@ -140,16 +162,12 @@ function zahlLesen(klein, pruefStriche, vorgabe) {
       : [mitte[0] + (q[1] - mitte[1]), mitte[1] - (q[0] - mitte[0]), q[2]]) })) : klein;
     const e = hs.zahlErkennen(kopie);
     if (!e || !Number.isFinite(e.wert) || e.wert <= 0) return null;
-    return siehtNachZahlAus(pruefStriche || klein, e) ? e : null;
+    return siehtNachZahlAus(pruefStriche || klein, e, wartet) ? e : null;
   };
   let erg = lesen(0);
-  const gw = g.maxX - g.minX, gh = g.maxY - g.minY;
-  // hochkant: gedreht stehen mehrere Ziffern nebeneinander (aufrecht lägen sie übereinander)
-  const gedrehtTeile = klein.length >= 2
-    ? hs.inZiffernTeilen(klein.map(st => ({ ...st, punkte: st.punkte.map(q => [mitte[0] - (q[1] - mitte[1]), mitte[1] + (q[0] - mitte[0]), q[2]]) }))).length : 1;
-  const hochkant = (gedrehtTeile >= 2 && gh > 1.25 * gw) || (klein.length === 1 && gw > 1.1 * gh);
-  const nah = vorgabe || editor.schenkelNahe(mitte, Math.max(350, Math.max(gw, gh) * 3));
-  if (nah && hochkant) {
+  const hochkant = istHochkant(klein);
+  const nah = hochkant ? vorgabe || editor.schenkelNahe(mitte, 0, zahlOrt(klein)) : null;
+  if (nah) {
     const st = schenkelStrecke(nah.el, nah.i);
     const steil = st?.a && st?.b && Math.abs(st.b[1] - st.a[1]) > Math.abs(st.b[0] - st.a[0]);
     if (steil) {
@@ -175,13 +193,14 @@ function druckschriftSetzen(an, merken = true) {
   knoepfeAktualisieren();
 }
 speicher.lesen('druckschrift').then(v => { if (typeof v === 'boolean') druckschriftSetzen(v, false); }).catch(() => {});
-function spaeterErsetzen(aktion) {
-  if (!druckschrift) return;
+// immer: auch bei ausgeschalteter Druckschrift (v76, Zahl für einen wartenden Schenkel)
+function spaeterErsetzen(aktion, immer = false) {
+  if (!druckschrift && !immer) return;
   druckOffen++;
   const lauf = () => {
     if (editor.beschaeftigt) { setTimeout(lauf, 300); return; } // nicht mitten im Strich
     druckOffen--;
-    if (druckschrift) aktion();
+    if (druckschrift || immer) aktion();
     knoepfeAktualisieren();
   };
   setTimeout(lauf, DRUCK_WARTEN);
@@ -206,14 +225,14 @@ function winkelUebernehmen(ziel, grad, striche) {
   spaeterEntfernen(striche);
   return true;
 }
-function massErsetzenPlanen(el, i, feld, striche) {
+function massErsetzenPlanen(el, i, feld, striche, immer = false) {
   spaeterErsetzen(() => {
     const rahmen = hs.stricheRahmen(striche);
     if (editor.handErsetzen([{ el, i, feld, striche }]) && feld === 'masse') {
       kuerzlichErsetzt.push({ rahmen, el, i, zeit: Date.now() });
       while (kuerzlichErsetzt.length > 6) kuerzlichErsetzt.shift();
     }
-  });
+  }, immer);
 }
 function alleInDruckschrift() {
   const n = editor.handErsetzen();
@@ -318,8 +337,10 @@ async function handAuswerten(gruppe) {
   // geladen: ohne await weiter, damit das Maß vor dem nächsten Strich im Verlauf steht
   if (!hs.bereit()) { try { await hs.laden(); } catch { return; } }
   // nur kleine Striche (Schrift), große sind Zeichnung
-  const klein = striche.filter(s => { const r = hs.stricheRahmen([s]); return r.maxY - r.minY < 450 && r.maxX - r.minX < 450; });
+  const klein = striche.filter(s => { const r = hs.stricheRahmen([s]); return r.maxY - r.minY < schriftGrenze() && r.maxX - r.minX < schriftGrenze(); });
   if (!klein.length || klein.length < striche.length) return;
+  // Ist ein Schenkel angetippt (er leuchtet und wartet), geht die Zahl dorthin, egal wo sie steht
+  const wahl = editor.gewaehlterSchenkel();
 
   // Grad-Zeichen allein nachgesetzt (nach einer Pause): die Zahl links davon war kein Schenkelmaß, sondern ein Winkel
   if (klein.length === 1) {
@@ -411,15 +432,14 @@ async function handAuswerten(gruppe) {
     const rr = hs.stricheRahmen(rest), lr = hs.stricheRahmen([letzter]);
     const zh = rr.maxY - rr.minY;
     if (lr.minX > rr.maxX - 0.15 * (lr.maxX - lr.minX) && hs.istMeterZeichen(letzter, zh)) {
-      const gelesen = zahlLesen(rest, klein);
+      const gelesen = zahlLesen(rest, klein, wahl, !!wahl);
       if (gelesen) {
-        // für die Länge angetipptes Teil, sonst das Teil, neben dem die Zahl steht; ein angetippter Schenkel zählt nur ohne Teil in der Nähe
-        // für die Länge angetipptes Teil (dort wird angehängt), sonst das Teil, neben dem die Zahl steht; ein angetippter Schenkel zählt nur ohne Teil in der Nähe
+        // für die Länge angetipptes Teil (dort wird angehängt), sonst das Teil des wartenden Schenkels (v76), sonst das Teil, neben dem die Zahl steht
         const gewaehlt = editor.laengeGewaehlt();
         // Seite eines Umrisses mit Gesamtlänge (Grundriss), wenn sie näher liegt als jeder Schenkel: Seitenmaß in Metern
-        const weitS = Math.max(350, Math.max(rr.maxX - rr.minX, zh) * 3);
-        const seiteM = gewaehlt ? null : editor.seiteNahe(gelesen.mitte, weitS);
-        const schenkelM = seiteM ? editor.schenkelNahe(gelesen.mitte, weitS) : null;
+        const ortM = zahlOrt(rest);
+        const seiteM = gewaehlt || wahl ? null : editor.seiteNahe(gelesen.mitte, 0, ortM);
+        const schenkelM = seiteM ? editor.schenkelNahe(gelesen.mitte, 0, ortM) : null;
         if (seiteM && (!schenkelM || seiteM.d <= schenkelM.d)) {
           const wert = await seiteSetzen(seiteM.el, seiteM.i, { wert: gelesen.erg.wert }, false, false);
           if (wert == null) return;
@@ -427,7 +447,10 @@ async function handAuswerten(gruppe) {
           toast(`${seiteText(seiteM.el, wert, true)} übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seiteM.el, index: seiteM.i, wert: seiteM.el.seiten?.[seiteM.i], hand: seiteM.el.seitenHand?.[seiteM.i] }) });
           return;
         }
-        const ziel = gewaehlt || editor.bauteilNahe(gelesen.mitte, Math.max(900, zh * 8)) || editor.gewaehlterSchenkel()?.el;
+        // v76: liegt eine Skizze näher als jedes Kantteil, aber nicht direkt daneben, bleibt die Zahl stehen und geht nicht an ein Teil weiter weg
+        const skizze = gewaehlt || wahl ? null : editor.seiteNahe(gelesen.mitte, 350);
+        if (skizze && skizze.d < (editor.schenkelNahe(gelesen.mitte, 900)?.d ?? Infinity)) return;
+        const ziel = gewaehlt || wahl?.el || editor.bauteilNahe(gelesen.mitte, Math.max(900, zh * 8));
         if (!ziel) return;
         if (gewaehlt) abschnittAnhaengen(ziel, 1, gelesen.erg.wert);
         else laengeUebernehmen(ziel, gelesen.erg.wert);
@@ -438,7 +461,7 @@ async function handAuswerten(gruppe) {
   }
 
   // Teil für die Länge angetippt (Pos./Z ist blau): die Zahl wird seine Länge in Metern, ohne Meter-Zeichen
-  const lWahl = editor.gewaehlterSchenkel() ? null : editor.laengeGewaehlt();
+  const lWahl = wahl ? null : editor.laengeGewaehlt();
   if (lWahl) {
     // Das Teil bleibt gewählt: jede weitere Zahl hängt einen Abschnitt an, bis woanders hingetippt wird
     const plus = plusTeilen(klein), haupt = plus ? plus.links : klein;
@@ -462,13 +485,11 @@ async function handAuswerten(gruppe) {
     spaeterEntfernen(klein);
     return;
   }
-  // Ist ein Schenkel angetippt (er leuchtet), geht die Zahl dorthin, egal wo sie steht
-  const wahl = editor.gewaehlterSchenkel();
   // Seite eines Umrisses mit eingeschalteter Gesamtlänge, wenn sie näher liegt als jeder Schenkel
   const g0 = hs.stricheRahmen(klein), mitte0 = [(g0.minX + g0.maxX) / 2, (g0.minY + g0.maxY) / 2];
-  const weit0 = Math.max(350, Math.max(g0.maxX - g0.minX, g0.maxY - g0.minY) * 3);
-  const seite = wahl ? null : editor.seiteNahe(mitte0, weit0);
-  const schenkel0 = wahl ? null : editor.schenkelNahe(mitte0, weit0);
+  const ort0 = zahlOrt(klein); // v76: nur, was direkt neben der Zahl liegt
+  const seite = wahl ? null : editor.seiteNahe(mitte0, 0, ort0);
+  const schenkel0 = wahl ? null : editor.schenkelNahe(mitte0, 0, ort0);
   if (seite && (!schenkel0 || seite.d <= schenkel0.d)) {
     const gel = zahlLesen(klein, null, seite);
     if (!gel) { nichtGelesen(klein, { ...seite, seite: true }); return; }
@@ -483,7 +504,7 @@ async function handAuswerten(gruppe) {
   let gelesen = null;
   const plusS = plusTeilen(klein);
   if (plusS) {
-    const li = zahlLesen(plusS.links, plusS.links), re = zahlLesen(plusS.rechts, plusS.rechts);
+    const li = zahlLesen(plusS.links, plusS.links, wahl, !!wahl), re = zahlLesen(plusS.rechts, plusS.rechts, wahl, !!wahl);
     if (li && re) {
       const g = hs.stricheRahmen(klein), wert = Math.round((li.erg.wert + re.erg.wert) * 100) / 100;
       gelesen = { erg: { wert, text: String(wert).replace('.', ',') }, g, mitte: [(g.minX + g.maxX) / 2, (g.minY + g.maxY) / 2] };
@@ -492,17 +513,16 @@ async function handAuswerten(gruppe) {
   // v70: "15 - 2,5" am Schenkel geschrieben: abziehen (12,5)
   const minusS = !gelesen && !plusS ? minusTeilen(klein) : null;
   if (minusS) {
-    const li = zahlLesen(minusS.links, minusS.links), re = zahlLesen(minusS.rechts, minusS.rechts);
+    const li = zahlLesen(minusS.links, minusS.links, wahl, !!wahl), re = zahlLesen(minusS.rechts, minusS.rechts, wahl, !!wahl);
     if (li && re && li.erg.wert > re.erg.wert) {
       const g = hs.stricheRahmen(klein), wert = Math.round((li.erg.wert - re.erg.wert) * 100) / 100;
       gelesen = { erg: { wert, text: String(wert).replace('.', ',') }, g, mitte: [(g.minX + g.maxX) / 2, (g.minY + g.maxY) / 2] };
     }
   }
-  if (!gelesen) gelesen = zahlLesen(klein, null, wahl);
-  if (!gelesen) { nichtGelesen(klein, wahl || schenkel0); return; }
-  const { erg, g, mitte } = gelesen;
-  const hoehe = Math.max(g.maxX - g.minX, g.maxY - g.minY);
-  const ziel = wahl || editor.schenkelNahe(mitte, Math.max(350, hoehe * 3));
+  if (!gelesen) gelesen = zahlLesen(klein, null, wahl, !!wahl);
+  if (!gelesen) { nichtGelesen(klein, wahl || schenkel0, !!wahl); return; }
+  const { erg } = gelesen;
+  const ziel = wahl || schenkel0;
   if (!ziel) {
     // v54: Zahl ohne Teil in der Nähe: bei eingeschalteter Druckschrift steht sie nach kurzer Zeit gedruckt da
     if (druckschrift) spaeterErsetzen(() => editor.zahlAlsText(klein, erg.text || String(erg.wert).replace('.', ',')));
@@ -511,7 +531,7 @@ async function handAuswerten(gruppe) {
   // Striche kennzeichnen: Radieren der Zahl entfernt auch das Maß
   const sids = klein.map(s => (s.sid = s.sid || 'h' + Math.random().toString(36).slice(2, 9)));
   editor.schenkelMassSetzen(ziel.el, ziel.i, erg.wert, sids, true); // sofort übernehmen, ohne eigenen Zurück-Schritt
-  massErsetzenPlanen(ziel.el, ziel.i, 'masse', klein);
+  massErsetzenPlanen(ziel.el, ziel.i, 'masse', klein, !!wahl); // v76: vom wartenden Schenkel springt die Zahl immer an ihren Platz
   if (wahl) editor.schenkelWaehlen(null);           // Zahl erkannt: Leuchten aus
   else editor.schenkelMarkieren(ziel.el, ziel.i, 1200); // kurz zeigen, wohin die Zahl ging
   const text = String(erg.wert).replace('.', ',');
@@ -1181,7 +1201,9 @@ function winkelDialog(ziel) {
   if (ziel.el) {
     const t = editor.schenkelTabelle(ziel.el);
     if (!t) { toast('Dieses Teil hat eine Rundung oder ist kein Kantteil. Die Tabelle gibt es nur für gerade Schenkel.'); return; }
-    t.schenkel.forEach(x => { x.quelleAb = x.ab; }); // v54: Maße folgen ihrer Zeile, auch wenn Zeilen dazukommen oder wegfallen
+    // v76 (Stefan, 23.12.2026): Die Tabelle zeigt und setzt die echten Maße, nicht mehr die gezeichnete Größe. Skizze (Umriss): Seiten in Metern
+    ziel = { ...ziel, feld: istUmriss(ziel.el) ? 'seiten' : 'masse' };
+    t.schenkel.forEach(x => { x.quelleAb = x.ab; const m = ziel.el[ziel.feld]?.[x.ab]; if (m != null) x.mass = m; }); // v54: Maße folgen ihrer Zeile, auch wenn Zeilen dazukommen oder wegfallen
     teile = [t];
   } else {
     // Vorlage in Blattgröße rechnen (wie beim Einfügen), damit der Spalt eines Umschlags stimmt
@@ -1254,18 +1276,20 @@ function winkelBild() {
   $('winkelBild').innerHTML = `<svg viewBox="${-rand} ${-rand} ${w + 2 * rand} ${h + 2 * rand}" preserveAspectRatio="xMidYMid meet">${zuege.map(linie).join('')}<circle cx="${(a[0] - minX).toFixed(1)}" cy="${(a[1] - minY).toFixed(1)}" r="${(sw * 2.2).toFixed(1)}" fill="#c0392b"/>${leucht}</svg>`;
 }
 // v70 (Stefan, 20.12.2026): Zuschnitt des Blechs gleich im Fenster, rechnet bei jeder Änderung mit.
-// Vorlage: Summe der Maße aus der Tabelle. Teil auf dem Blatt: Summe seiner Maße an den Schenkeln, die es noch gibt.
+// Summe der Maße aus der Tabelle.
 function winkelZuschnitt(t) {
   const f = $('winkelZ');
-  if (!t || t.fest) { f.hidden = true; return; }
+  if (!t || t.fest || winkel.feld === 'seiten') { f.hidden = true; return; }
   const zaehlt = t.schenkel.filter(x => !x.ohne);
-  const masse = zaehlt.map(x => (winkel.profil ? x.mass : (x.quelleAb != null ? winkel.el?.masse?.[x.quelleAb] : null)));
+  const masse = zaehlt.map(x => x.mass);
   const fehlt = masse.filter(m => !(m > 0)).length;
   const summe = Math.round(masse.reduce((a, m) => a + (m > 0 ? m : 0), 0) * 100) / 100;
   f.hidden = false;
   f.classList.toggle('offen', fehlt > 0);
   f.textContent = fehlt ? `Zuschnitt Z = ? (${fehlt} ${fehlt === 1 ? 'Schenkel' : 'Schenkel'} ohne Maß${summe ? `, bisher ${zahlDE(summe, 2)} cm` : ''})` : `Zuschnitt Z = ${zahlDE(summe, 2)} cm`;
 }
+// nächstes Maßfeld der Tabelle
+const massDanach = (i) => { const f = [...$('winkelTabelle').querySelectorAll('input[data-art="mass"]:not(:disabled)')]; return f[f.indexOf(i) + 1] || null; };
 function winkelZeigen() {
   const mehr = winkel.teile.length > 1;
   $('winkelWahl').hidden = !mehr;
@@ -1277,7 +1301,7 @@ function winkelZeigen() {
   if (t.fest) { tab.insertRow().insertCell().textContent = 'Dieses Teil hat eine Rundung und bleibt unverändert.'; return; }
   const kopf = tab.insertRow();
   const vorlage = !!winkel.profil;
-  for (const x of ['Nr.', ...(vorlage ? ['Maß cm', 'Zeichnung mm'] : ['Länge mm']), 'Biegewinkel °', 'Seite', 'Umschlag', 'Zugedrückt', '']) { const th = document.createElement('th'); th.textContent = x; kopf.append(th); }
+  for (const x of ['Nr.', ...(vorlage ? ['Maß cm', 'Zeichnung mm'] : [winkel.feld === 'seiten' ? 'Länge m' : 'Maß cm']), 'Biegewinkel °', 'Seite', 'Umschlag', 'Zugedrückt', '']) { const th = document.createElement('th'); th.textContent = x; kopf.append(th); }
   const weg = (z, k) => {
     const c = z.insertCell();
     if (t.schenkel.length < 2) return;
@@ -1291,6 +1315,27 @@ function winkelZeigen() {
     i.type = 'text'; i.inputMode = 'decimal'; i.autocomplete = 'off'; i.value = wert;
     i.onchange = () => { const z = zahlAus(i.value); if (z == null || lesen(z) === false) toast('Keine gültige Zahl.'); winkelZeigen(); };
     return i;
+  };
+  // v76: echtes Maß eines Schenkels auf dem Blatt. Die Tabelle wird dabei nicht neu gebaut, damit das nächste Feld gleich beim ersten Tipp angeht.
+  const massFeld = (s, k) => {
+    const inMeter = winkel.feld === 'seiten', m = document.createElement('input');
+    const zeigen = () => { m.value = s.mass == null ? '' : inMeter ? laengeEingabe(s.mass) : zahlDE(s.mass, 2); };
+    m.type = 'text'; m.inputMode = 'decimal'; m.autocomplete = 'off'; m.dataset.art = 'mass'; m.dataset.k = k; m.dataset.leucht = 'laenge'; m.placeholder = s.ohne ? '' : 'fehlt';
+    m.disabled = !!s.ohne;
+    m.onchange = () => {
+      const roh = m.value.trim();
+      if (!roh) delete s.mass;
+      else {
+        const v = inMeter ? meterAus(roh)?.wert : summeAus(roh);
+        if (!(v > 0) || v > 9999) toast('Keine gültige Zahl. Bitte z. B. 15 oder 2,5 eingeben.');
+        else s.mass = Math.round(v * 1000) / 1000;
+      }
+      zeigen();
+      winkelZuschnitt(t);
+    };
+    m.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const n = massDanach(m); if (n) { n.focus(); n.select(); } else m.blur(); } };
+    zeigen();
+    return m;
   };
   t.schenkel.forEach((s, k) => {
     const z = tab.insertRow();
@@ -1308,7 +1353,8 @@ function winkelZeigen() {
       };
       z.insertCell().append(m);
     }
-    { const i = eingabe(zahlDE(s.laenge / 10), (v) => { if (!(v > 0) || v > 2000) return false; s.laenge = v * 10; }); i.dataset.k = k; i.dataset.leucht = 'laenge'; z.insertCell().append(i); }
+    if (!vorlage) z.insertCell().append(massFeld(s, k));
+    else { const i = eingabe(zahlDE(s.laenge / 10), (v) => { if (!(v > 0) || v > 2000) return false; s.laenge = v * 10; }); i.dataset.k = k; i.dataset.leucht = 'laenge'; z.insertCell().append(i); }
     const zw = z.insertCell(), zs = z.insertCell(), zu = z.insertCell(), zd = z.insertCell();
     if (k === 0) {
       const i = eingabe(zahlDE(s.richtung || 0), (v) => { if (Math.abs(v) > 360) return false; s.richtung = v; });
@@ -1395,7 +1441,7 @@ $('winkelOk').onclick = async () => {
     // der erste Punkt des Teils wandert mit, wenn vorne ein Schenkel dazukam oder wegfiel
     const start = w.teile[0].start;
     if (start && (start[0] !== w.el.punkte[0][0] || start[1] !== w.el.punkte[0][1])) w.el.punkte = [[start[0], start[1]], ...w.el.punkte.slice(1)];
-    editor.schenkelTabelleSetzen(w.el, w.teile[0].schenkel, false, !!w.teile[0].ankerEnde); editor.zeichnen(); return;
+    editor.schenkelTabelleSetzen(w.el, w.teile[0].schenkel, false, !!w.teile[0].ankerEnde, w.feld); editor.zeichnen(); return;
   }
   const blatt = w.teile.map(winkelZug);
   const teile = profile.teileNormieren(blatt);
@@ -2794,7 +2840,8 @@ const schreibfelder = {
     // nach der Stückzahl ist die Länge derselben Zeile dran
     danach: (i, zielSetzen) => { if (i.inputMode === 'numeric') zielSetzen(i.closest('.zeile')?.querySelector('input.la')); },
   }),
-  form: schreibfeldEinbauen($('dlgWinkel')),
+  // v76: nach einem Maß ist das nächste Maß dran
+  form: schreibfeldEinbauen($('dlgWinkel'), { start: () => [...$('winkelTabelle').querySelectorAll('input[data-art="mass"]:not(:disabled)')].find(i => !i.value), rechnen: (i) => i.dataset.art === 'mass', danach: (i, zielSetzen) => { if (i.dataset.art === 'mass' && i.isConnected) { const n = massDanach(i); if (n) { zielSetzen(n); winkel.leucht = { k: Number(n.dataset.k), art: 'laenge' }; winkelBild(); } } } }),
   kantliste: schreibfeldEinbauen($('dlgKantliste'), { unten: true }),
   messen: schreibfeldEinbauen($('dlgMessen'), { start: () => ($('messArtEichen').checked ? $('messLaenge') : $('messN')) }),
 };
