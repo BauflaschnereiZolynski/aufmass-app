@@ -8,6 +8,8 @@ import { BAENDER_STANDARD, einstellung, teilen, wunschLesen, wunschSetzen, wunsc
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, meterstabZuGrad, gradZuMeterstab, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
+import { ZUGABEN, fehlendeAngaben, kaminkeil, verwahrungVon, dxfSchreiben } from './kaminkeil.js';
+import { dwgSchreiben } from './dwg.js';
 import { pdfAusCanvas } from './pdf.js';
 import { pdfVektor } from './pdfvektor.js';
 import { CONFIG } from './config.js';
@@ -99,7 +101,7 @@ function siehtNachZahlAus(striche, erg, wartet = false) {
   // Nur 1 und 7 oder eine einzelne 0 nicht: das könnten auch angesetzte Striche der Zeichnung sein.
   const nachsicht = erg.minP < 0.75 || /^([17,]+|0)$/.test(erg.text) ? 0 : erg.teile.length > 1 && /[2-689]/.test(erg.text) ? 0.3 : 0.15;
   let punkte = 0, getroffen = 0;
-  const andere = editor.elemente.filter(e => !striche.includes(e) && e.typ !== 'bild' && e.typ !== 'text');
+  const andere = editor.elemente.filter(e => !striche.includes(e) && e.typ !== 'bild' && e.typ !== 'verwahrung' && e.typ !== 'text');
   for (const s of striche) {
     const tol = 4 + (s.breite || 0) / 2;
     const pt = s.punkte;
@@ -871,9 +873,16 @@ function detailsAufbauen() {
   const alleVorlagen = [...DETAILS.map(d => ersatz.get(d.id) || d), ...eigene.filter(p => ersatz.get(p.standard) !== p)];
   for (const typ of alleGruppen()) {
     const eintraege = alleVorlagen.filter(d => d.typ === typ);
-    if (!eintraege.length) continue;
+    if (!eintraege.length && typ !== 'Verwahrungen') continue;
     const h = document.createElement('h3'); h.textContent = typ;
     const raster = document.createElement('div'); raster.className = 'raster';
+    if (typ === 'Verwahrungen') { // v77: gerechnetes Detail, fragt seine Maße ab
+      const b = document.createElement('button');
+      b.id = 'vorlageKaminkeil'; b.title = 'Kaminkeil';
+      b.innerHTML = KEIL_SYMBOL + '<small>Kaminkeil</small>';
+      b.onclick = () => { $('dlgDetails').close(); keilDialog(); };
+      raster.append(b);
+    }
     for (const d of eintraege) {
       const b = document.createElement('button');
       b.title = d.name;
@@ -905,6 +914,83 @@ function detailEinfuegen(d) {
   })));
   document.querySelector('.wz[data-wz="auswahl"]').click();
   editor.zeichnen();
+}
+
+// ---------- v77 (Stefan, 23.12.2026): Verwahrung Kaminkeil. Maße eingeben, die App zeichnet die Abwicklung, beim Speichern entstehen DWG und DXF ----------
+const KEIL_SYMBOL = '<svg viewBox="0 0 100 90"><path d="M8 12H62V36L84 30L86 62L16 80L10 46Z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M54 12V44L10 40M54 44L12 56M54 44L85 46" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="5 3"/></svg>';
+let keilZiel = null; // vorhandenes Detail, dessen Maße geändert werden
+const keilFelder = () => [...$('dlgKeil').querySelectorAll('input[data-mass]')];
+$('keilZugaben').replaceChildren(...ZUGABEN.map(([k, name]) => {
+  const z = document.createElement('div'); z.className = 'keilZeile';
+  const t = document.createElement('span'); t.textContent = name;
+  const s = document.createElement('select'); s.className = 'filter'; s.dataset.zugabe = k; s.setAttribute('aria-label', 'Zugabe ' + name);
+  s.append(new Option('wählen ...', ''), new Option('ohne', 'ohne'), new Option('Umschlag', 'Umschlag'), new Option('Falz', 'Falz'));
+  const i = document.createElement('input'); i.className = 'filter'; i.inputMode = 'decimal'; i.autocomplete = 'off'; i.placeholder = 'cm'; i.dataset.zugabeMass = k; i.setAttribute('aria-label', name + ' in cm');
+  z.append(t, s, i);
+  return z;
+}));
+function keilWerte() {
+  const w = { ecke: $('keilEcke').value, modus: $('keilModus').value, zugabe: {} };
+  for (const i of keilFelder()) if (!i.closest('[data-modus]') || i.closest('[data-modus]').dataset.modus === w.modus) w[i.dataset.mass] = zahlAus(i.value, true);
+  for (const [k] of ZUGABEN) {
+    const art = $('dlgKeil').querySelector(`[data-zugabe="${k}"]`).value;
+    w.zugabe[k] = art === 'ohne' || !art ? { art } : { art, mass: zahlAus($('dlgKeil').querySelector(`[data-zugabe-mass="${k}"]`).value, true) };
+  }
+  return w;
+}
+function keilPruefen() {
+  for (const e of $('dlgKeil').querySelectorAll('[data-modus]')) e.hidden = e.dataset.modus !== $('keilModus').value;
+  for (const [k] of ZUGABEN) $('dlgKeil').querySelector(`[data-zugabe-mass="${k}"]`).style.visibility = ['', 'ohne'].includes($('dlgKeil').querySelector(`[data-zugabe="${k}"]`).value) ? 'hidden' : '';
+  const w = keilWerte(), fehlt = fehlendeAngaben(w), h = $('keilHinweis');
+  let text = '', gut = false;
+  if (fehlt.length) text = 'Es fehlt noch: ' + fehlt.join(', ') + '.';
+  else {
+    try {
+      const k = kaminkeil(w).winkel, g = (x) => (x * 180 / Math.PI).toFixed(1).replace('.', ',') + '°', c = (x) => (x / 10).toFixed(1).replace('.', ',');
+      text = `Kaminrückseite ${g(k.P)}, Keil ${g(k.W)}, Dach ${g(k.G)}, freie Fläche ${g(k.F)}` + (w.modus === 'winkel' ? `. Ergibt Keilhöhe ${c(k.h)} cm, Keiltiefe ${c(k.t)} cm` : '');
+      gut = true;
+    } catch (e) { text = e.message; }
+  }
+  h.textContent = text; h.classList.toggle('fehler', !gut && !fehlt.length);
+  $('keilOk').disabled = !gut;
+  return gut ? w : null;
+}
+function keilDialog(el = null) {
+  keilZiel = el;
+  const w = el?.werte || {}, z = (x) => (x == null ? '' : String(x).replace('.', ','));
+  $('keilEcke').value = w.ecke || ''; $('keilModus').value = w.modus || 'cm';
+  for (const i of keilFelder()) i.value = z(w[i.dataset.mass]);
+  for (const [k] of ZUGABEN) {
+    $('dlgKeil').querySelector(`[data-zugabe="${k}"]`).value = w.zugabe?.[k]?.art || '';
+    $('dlgKeil').querySelector(`[data-zugabe-mass="${k}"]`).value = z(w.zugabe?.[k]?.mass);
+  }
+  $('keilOk').textContent = el ? 'Übernehmen' : 'Zeichnen';
+  keilPruefen();
+  $('dlgKeil').showModal();
+}
+$('dlgKeil').addEventListener('input', keilPruefen);
+$('dlgKeil').addEventListener('change', keilPruefen);
+$('keilAbbrechen').onclick = () => $('dlgKeil').close();
+$('keilOk').onclick = () => {
+  const w = keilPruefen();
+  if (!w) return;
+  $('dlgKeil').close();
+  document.querySelector('.wz[data-wz="auswahl"]').click();
+  editor.verwahrungSetzen(w, keilZiel);
+  toast('Kaminkeil gezeichnet. DWG und DXF entstehen beim Speichern.');
+};
+$('auswahlVerwahrung').onclick = () => { const el = editor.auswahl[0]; if (el?.typ === 'verwahrung') keilDialog(el); };
+// Je Detail eine DWG und eine DXF. Das erste heißt wie das PDF, weitere bekommen "Kaminkeil 2" vor dem Datum.
+function cadDateien() {
+  return editor.verwahrungen().flatMap((el, i) => {
+    let d;
+    try { d = verwahrungVon(el); } catch { return []; }
+    return [['dwg', dwgSchreiben, 'application/acad'], ['dxf', dxfSchreiben, 'application/dxf']].map(([endung, schreiben, typ]) => {
+      let name = dateiname(endung);
+      if (i) name = name.replace(/( \d{4}-\d\d-\d\d)?(\.\w+)$/, ` Kaminkeil ${i + 1}$1$2`);
+      return { name, blob: new Blob([schreiben(d.elemente)], { type: typ }) };
+    });
+  });
 }
 $('btnDetails').onclick = () => { detailsAufbauen(); $('dlgDetails').showModal(); };
 
@@ -1565,6 +1651,7 @@ function auswahlLeisteZeigen(r) {
   $('auswahlKonisch').hidden = r.konisch == null;
   $('auswahlKonisch').textContent = r.konisch ? 'Konisch aus' : 'Konisch ein';
   $('auswahlWinkel').hidden = !r.tabelle;
+  $('auswahlVerwahrung').hidden = !r.verwahrung;
   $('auswahlLaenge').hidden = !(r.anzahl === 1 && r.kantteil);
   $('auswahlSumme').hidden = r.summe == null;
   $('auswahlSumme').textContent = r.summe ? 'Gesamtlänge aus' : 'Gesamtlänge ein';
@@ -2006,6 +2093,7 @@ async function dateienErzeugen(auto = false) {
     }
     dateien.push({ name: dateiname('pdf'), blob: pdf });
   }
+  dateien.push(...cadDateien()); // v77
   if (auto || $('spZeichnung').checked) dateien.push({ name: dateiname('aufmass'), blob: zeichnungsDatei(), unter: ZEICHNUNGEN });
   if (auto || !$('spPng').checked) return Promise.resolve(dateien);
   // ein PNG je Seite
@@ -2026,6 +2114,7 @@ function zeichnungsDatei() {
 }
 
 function spDialogAktualisieren() {
+  $('spCad').hidden = editor.verwahrungen().length === 0;
   $('spKantlisteZeile').hidden = editor.kantliste().length === 0;
   $('spOrdner').textContent = ordner ? ordner.pfad : 'kein Ordner gewählt';
   const formatGewaehlt = $('spPdf').checked || $('spPng').checked || $('spZeichnung').checked;
@@ -2918,4 +3007,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, v70: { schreibfelder, schreibLesen, minusTeilen, vorlageHolen, zumDashboard, autoSpeichern, einzeichnungSetzen, zuruecksetzen: () => { gehtZurueck = false; }, zustand: () => ({ einzeichnung, geoeffnet, ungespeichert, ordner }) }, v67: { autoSpeichern, bildAusBlob, pdfSeitenBilder, zustand: () => ({ ungespeichert, geoeffnet, autoGesperrt }) }, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };
+window.aufmassApp = { editor, v70: { schreibfelder, schreibLesen, minusTeilen, vorlageHolen, zumDashboard, autoSpeichern, einzeichnungSetzen, zuruecksetzen: () => { gehtZurueck = false; }, zustand: () => ({ einzeichnung, geoeffnet, ungespeichert, ordner }) }, v67: { autoSpeichern, bildAusBlob, pdfSeitenBilder, zustand: () => ({ ungespeichert, geoeffnet, autoGesperrt }) }, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, keilDialog, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };

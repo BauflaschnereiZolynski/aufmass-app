@@ -6,7 +6,7 @@
 
 import { umschlagNachMass, strichAmUmschlag } from './winkel.js';
 
-export const DETAIL_TYPEN = ['Traufe', 'Wandanschluss', 'Ortgang', 'Seitenbleche', 'Mauerabdeckung', 'Kehle'];
+export const DETAIL_TYPEN = ['Traufe', 'Wandanschluss', 'Ortgang', 'Seitenbleche', 'Mauerabdeckung', 'Kehle', 'Verwahrungen'];
 
 // Buchstabe = Schnitt in der PDF; drehung in Grad, + = im Uhrzeigersinn
 export const DETAILS = [

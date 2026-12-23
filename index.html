@@ -106,6 +106,7 @@
     <button id="auswahlGrundriss" title="Die bemaßten Seiten der markierten Skizze werden die Längen des markierten Kantteils" hidden>Längen aus Skizze</button>
     <button id="auswahlSumme" title="Gesamtlänge dieses Umrisses: Seitenmaße in Metern, Summe daneben (für die Abrechnung)" hidden>Gesamtlänge ein</button>
     <button id="auswahlWinkel" title="Längen und Winkel der Schenkel ändern, Umschlag kennzeichnen" hidden>Bemaßen</button>
+    <button id="auswahlVerwahrung" title="Maße dieser Verwahrung ändern" hidden>Maße ändern</button>
     <button id="auswahlLaenge" title="Längen und Abschnitte dieses Kantteils, mit Lage (z. B. Traufe Nord)" hidden>Länge</button>
     <button id="auswahlStil" title="Aktuelle Farbe und Stärke übernehmen">Farbe/Stärke</button>
     <button id="auswahlLoeschen" class="warn" title="Markiertes löschen">Löschen</button>
@@ -164,6 +165,7 @@
     <label class="haken"><input type="checkbox" id="spPng"> Bild (PNG)</label>
     <label class="haken"><input type="checkbox" id="spZeichnung" checked> Zeichnung zum Weiterbearbeiten (.aufmass)</label>
   </details>
+  <p id="spCad" class="hinweis" hidden>Kaminkeil: DWG und DXF werden mitgespeichert.</p>
   <p id="spHinweis" class="hinweis"></p>
   <div class="knoepfe">
     <span class="luecke"></span>
@@ -294,6 +296,37 @@
     <button id="btnProfilSpeichern" class="klein">Markierte Teile als Vorlage speichern</button>
     <span class="luecke"></span>
     <button id="detailsAbbrechen">Schließen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Verwahrung Kaminkeil (v77). Alle Felder beginnen leer, die Maße sind bei jedem Bauvorhaben andere. -->
+<dialog id="dlgKeil" class="dlg gross">
+  <h2 tabindex="-1" autofocus>Kaminkeil</h2>
+  <div class="keilRollen">
+    <div class="keilRaster">
+      <label>Kaminecke (Blick auf die Sichtseite)<select id="keilEcke" class="filter"><option value="">wählen ...</option><option value="links">links</option><option value="rechts">rechts</option></select></label>
+      <label>Eingabe Keil<select id="keilModus" class="filter"><option value="cm">Höhe und Tiefe in cm</option><option value="winkel">Winkel wie in der Excel</option></select></label>
+      <label>Dachneigung <span class="einheit">°</span><input class="filter" data-mass="neigung" inputmode="decimal" autocomplete="off"></label>
+      <label>Kaminbreite <span class="einheit">cm</span><input class="filter" data-mass="breite" inputmode="decimal" autocomplete="off"></label>
+      <div data-modus="cm"><label>Keilhöhe, senkrecht am Kamin <span class="einheit">cm</span><input class="filter" data-mass="keilhoehe" inputmode="decimal" autocomplete="off"></label></div>
+      <div data-modus="cm"><label>Keiltiefe, entlang der Dachfläche <span class="einheit">cm</span><input class="filter" data-mass="keiltiefe" inputmode="decimal" autocomplete="off"></label></div>
+      <div data-modus="winkel"><label>Winkel Kaminrückseite <span class="einheit">°</span><input class="filter" data-mass="rueckwinkel" inputmode="decimal" autocomplete="off"></label></div>
+      <div data-modus="winkel"><label>Winkel Keil <span class="einheit">°</span><input class="filter" data-mass="keilwinkel" inputmode="decimal" autocomplete="off"></label></div>
+      <label>Aufkantung am Kamin <span class="einheit">cm</span><input class="filter" data-mass="aufkantung" inputmode="decimal" autocomplete="off"></label>
+      <label>Blech auf dem Dach <span class="einheit">cm</span><input class="filter" data-mass="dachblech" inputmode="decimal" autocomplete="off"></label>
+      <label>Seitlicher Überstand <span class="einheit">cm</span><input class="filter" data-mass="ueberstand" inputmode="decimal" autocomplete="off"></label>
+      <label>Breite freie Fläche <span class="einheit">cm</span><input class="filter" data-mass="frei" inputmode="decimal" autocomplete="off"></label>
+      <label>Radius Innenecke (0 = scharf) <span class="einheit">cm</span><input class="filter" data-mass="radius" inputmode="decimal" autocomplete="off"></label>
+      <label>Blechdicke <span class="einheit">mm</span><input class="filter" data-mass="blech" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <h3>Zugaben</h3>
+    <div id="keilZugaben"></div>
+  </div>
+  <p id="keilHinweis" class="hinweis"></p>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="keilAbbrechen">Abbrechen</button>
+    <button id="keilOk" class="primaer">Zeichnen</button>
   </div>
 </dialog>
 

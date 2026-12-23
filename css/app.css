@@ -309,3 +309,13 @@ table.kant button.teilKnopf[hidden] { display: none; }
 table.kant button.teilKnopf.an { background: #dbe8f7; border-color: var(--akzent); color: var(--blau); }
 .teilZeile { display: flex; align-items: center; gap: 10px; margin: 8px 0; min-height: 44px; }
 .teilZeile input:not([type=checkbox]) { flex: 1; padding: 10px; font-size: 16px; }
+
+/* v77: Verwahrung Kaminkeil */
+.keilRollen { overflow-y: auto; flex: 1; min-height: 0; }
+.keilRollen h3 { font-size: 15px; margin: 14px 0 6px; color: var(--blau); }
+.keilRaster { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; align-items: end; }
+.keilRaster .einheit { color: #6b7380; }
+.keilZeile { display: grid; grid-template-columns: 1.4fr 1fr 90px; gap: 10px; align-items: center; margin: 6px 0; }
+#keilHinweis { min-height: 20px; margin: 10px 0 0; }
+#keilHinweis.fehler { color: #b3261e; font-weight: 600; }
+@media (max-width: 560px) { .keilRaster { grid-template-columns: 1fr; } }
