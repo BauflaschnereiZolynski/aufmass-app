@@ -5,11 +5,15 @@
 import { formErkennen, endpunkteVon, winkelFangen, zugDicht, kreisDurchDrei, UMSCHLAG_SPALT } from './formen.js';
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, zugPutzen, knickAendern, biegungen, biegewinkelText, PLAN_SPALT, PLAN_GRENZE, umschlagNachMass, strichAmUmschlag } from './winkel.js';
 import { schraffurLinien, SCHRAFFUREN } from './schraffur.js';
-import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, seiteText, abschnitteVon, abschnitteText, laengeText, lageZusatz } from './zuschnitt.js';
+import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, seiteText, abschnitteVon, abschnitteText, laengeText, laengeGesamt, lageZusatz } from './zuschnitt.js';
+import { einstellung, stuecke, rechnen, sofort, bericht } from './verschnitt.js';
+import { tafelGroesse, tafelTitel, tafelZeichnen } from './tafelbild.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
 const KANTLISTE_ZEILE = 230; // Zeilenhöhe
+const ZUSCHNITT_ZEILE = 52;  // v75: Textzeile auf dem Blatt "Blechzuschnitt"
+const ZUSCHNITT_SCHRIFT = { gut: 'bold 40px sans-serif', text: '36px sans-serif', klein: '34px sans-serif' };
 
 const MASSSTAB_MIN = 28; // v68: kürzester gezeichneter Schenkel, wenn die Zeichnung den Maßen folgt (Blatteinheiten)
 const HAND_AUSBLENDEN_MS = 5000; // blaue Kontrollwerte so lange nach vollständigem Z sichtbar
@@ -1068,7 +1072,7 @@ export class Editor {
     for (const k of kopien) if (k.ansichtVon) { if (neuKey.has(k.ansichtVon)) k.ansichtVon = neuKey.get(k.ansichtVon); else delete k.ansichtVon; }
     // kopierter Grundriss mit seinen Profilen: eigenes Gespann. Allein kopiertes Profil hängt weiter am selben Grundriss.
     const neuG = new Map();
-    for (const k of kopien) if (k.grundrissKey) { const n = ansichtSchluessel(); neuG.set(k.grundrissKey, n); k.grundrissKey = n; }
+    for (const k of kopien) if (k.grundrissKey) { if (!neuG.has(k.grundrissKey)) neuG.set(k.grundrissKey, ansichtSchluessel()); k.grundrissKey = neuG.get(k.grundrissKey); } // v75: mehrere Linien teilen sich einen Schlüssel
     for (const k of kopien) if (k.laengenVon && neuG.has(k.laengenVon)) k.laengenVon = neuG.get(k.laengenVon);
     for (const k of kopien) verschieben(k, 60, 60);
     this.elemente.push(...kopien);
@@ -1430,11 +1434,122 @@ export class Editor {
     this.skizzeZeichnen(ctx, el, 0, 0, breite, hoehe, 13);
     return c;
   }
-  kantlisteSeiten() { return Math.ceil(this.kantliste().length / KANTLISTE_ZEILEN); }
+  // ---------- v75 (Stefan, 22.12.2026): Bleche teilen, Bandbreiten, Verschnitt ----------
+  /** Einstellung der Zeichnung, sonst die des Tablets */
+  zuschnittEinstellung() { return einstellung(this.kopf.zuschnitt || this.zuschnittVorgabe); }
+  _verschnittAnsatz() {
+    const e = this.zuschnittEinstellung(), liste = this.kantliste();
+    const abschnitte = (k) => (k.abschnitte
+      ? k.abschnitte.map(a => ({ stueck: a.stueck, laenge: laengeGesamt(a) }))
+      : [{ stueck: k.stueck, laenge: k.laenge == null ? 0 : laengeGesamt(k) }]);
+    const stk = stuecke(liste, abschnitte, e);
+    return { e, stk, sig: JSON.stringify([e, stk]), rechnung: () => rechnen(liste, abschnitte, e) };
+  }
+  _verschnittMerken({ e, sig }, r) { return (this._verschnitt = { sig, e, ...r, ...bericht(r, e) }); }
+  /** Fertiges Ergebnis { e, stk, erg, kopf, fuss }, rechnet wenn nötig sofort zu Ende */
+  verschnitt() {
+    const a = this._verschnittAnsatz();
+    return this._verschnitt?.sig === a.sig ? this._verschnitt : this._verschnittMerken(a, sofort(a.rechnung()));
+  }
+  /** Ohne Wartezeit: das fertige Ergebnis oder { e, stk, offen: true } mit der einfachen Teilung */
+  verschnittStand() {
+    const a = this._verschnittAnsatz();
+    return this._verschnitt?.sig === a.sig ? this._verschnitt : { e: a.e, stk: a.stk, offen: true };
+  }
+  /** In kleinen Schritten rechnen, damit das Fenster bedienbar bleibt; true, wenn fertig und noch aktuell */
+  async verschnittRechnen() {
+    const lauf = (this._verschnittLauf = {});
+    const a = this._verschnittAnsatz();
+    if (this._verschnitt?.sig === a.sig) return true;
+    const g = a.rechnung();
+    for (;;) {
+      const bis = performance.now() + 25;
+      while (performance.now() < bis) {
+        const r = g.next();
+        if (r.done) { this._verschnittMerken(a, r.value); return true; }
+      }
+      await new Promise(ok => setTimeout(ok));
+      if (this._verschnittLauf !== lauf) return false; // inzwischen geändert, eine neuere Rechnung läuft
+    }
+  }
+  /** Zuschnitt auf Blätter verteilt: [[{ art, text, y } | { tafel, nr, x, y, s }]] */
+  _zuschnittBlaetter() {
+    if (!this.kantliste().length) return [];
+    const v = this.verschnitt();
+    if (!v.kopf.length) return [];
+    if (v.blaetter) return v.blaetter;
+    const ctx = (this._messCtx ||= document.createElement('canvas').getContext('2d'));
+    const links = 90, breite = BLATT_BREITE - 180, oben = KOPF_HOEHE + 60, unten = BLATT_HOEHE - 90;
+    const blaetter = [[]];
+    let y = oben + 90;
+    const platz = (h) => { if (y + h > unten) { blaetter.push([]); y = oben + 90; } };
+    const zeilen = (liste) => {
+      for (const z of liste) { // am Wort umbrechen
+        ctx.font = ZUSCHNITT_SCHRIFT[z.art];
+        let t = '';
+        const raus = () => { platz(ZUSCHNITT_ZEILE); blaetter.at(-1).push({ art: z.art, text: t, y }); y += ZUSCHNITT_ZEILE; };
+        for (const w of z.text.split(' ')) {
+          const neu = t ? t + ' ' + w : w;
+          if (t && ctx.measureText(neu).width > breite) { raus(); t = w; } else t = neu;
+        }
+        raus();
+      }
+    };
+    zeilen(v.kopf);
+    y += 24;
+    // alle Tafeln im gleichen Maßstab, zwei 4 m lange passen nebeneinander; bei langen Tafeln eine je Reihe
+    const tafeln = v.erg.empfehlung?.tafeln || [];
+    const lang = Math.max(3, ...tafeln.map(t => t.laenge)), s = lang <= 6 ? (breite - 60) / 2 / lang : breite / lang;
+    let reihe = [], rx = 0;
+    const reiheRaus = () => {
+      if (!reihe.length) return;
+      const h = 64 + Math.max(...reihe.map(r => tafelGroesse(r.tafel, s).h)) + 36;
+      platz(h);
+      for (const r of reihe) blaetter.at(-1).push({ ...r, y });
+      y += h; reihe = []; rx = 0;
+    };
+    tafeln.forEach((tafel, i) => {
+      ctx.font = '34px sans-serif';
+      const w = Math.max(tafelGroesse(tafel, s).w, 74 + ctx.measureText(tafelTitel(tafel)).width);
+      if (reihe.length && rx + w > breite + 1) reiheRaus();
+      reihe.push({ tafel, nr: i + 1, x: links + rx, s });
+      rx += w + 60;
+    });
+    reiheRaus();
+    platz(v.fuss.length * ZUSCHNITT_ZEILE); // der Schluss bleibt zusammen
+    zeilen(v.fuss);
+    return (v.blaetter = blaetter);
+  }
+  _zuschnittBlattZeichnen(ctx, blatt) {
+    ctx.save();
+    ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#1f3a5f'; ctx.font = 'bold 64px sans-serif';
+    ctx.fillText('Blechzuschnitt', 90, KOPF_HOEHE + 60);
+    ctx.fillStyle = '#6b7380'; ctx.font = '34px sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText('Zuschnitt in cm × Länge in m, schraffiert = Rest', BLATT_BREITE - 90, KOPF_HOEHE + 86);
+    for (const z of blatt) {
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      if (z.tafel) {
+        ctx.fillStyle = '#1f3a5f'; ctx.font = 'bold 44px sans-serif'; ctx.fillText(String(z.nr), z.x, z.y);
+        ctx.fillStyle = '#111111'; ctx.font = '34px sans-serif'; ctx.fillText(tafelTitel(z.tafel), z.x + 74, z.y + 9);
+        tafelZeichnen(ctx, z.tafel, z.x, z.y + 58, z.s, 34);
+      } else {
+        ctx.font = ZUSCHNITT_SCHRIFT[z.art];
+        ctx.fillStyle = z.art === 'gut' ? '#1b7a3a' : z.art === 'klein' ? '#555b66' : '#111111';
+        ctx.fillText(z.text, 90, z.y);
+      }
+    }
+    ctx.restore();
+  }
+
+  // Erst die Tabelle, danach der Blechzuschnitt auf eigenen Blättern
+  kantlisteSeiten() { return Math.ceil(this.kantliste().length / KANTLISTE_ZEILEN) + this._zuschnittBlaetter().length; }
 
   // Eine Seite der Kantliste (Tabelle) zeichnen; nr ab 0
   _kantlisteZeichnen(ctx, nr) {
     const liste = this.kantliste();
+    const tabellen = Math.ceil(liste.length / KANTLISTE_ZEILEN);
+    if (nr >= tabellen) { const b = this._zuschnittBlaetter()[nr - tabellen]; if (b) this._zuschnittBlattZeichnen(ctx, b); return; }
     const zeilen = liste.slice(nr * KANTLISTE_ZEILEN, (nr + 1) * KANTLISTE_ZEILEN);
     const X = { pos: 90, skizze: 190, name: 560, schenkel: 1010, z: 1960, stueck: 2190, laenge: 2470, flaeche: 2880 };
     let y = KOPF_HOEHE + 60;
@@ -1775,6 +1890,7 @@ export class Editor {
         ctx.fillStyle = aus.has(+i) ? '#8a8f98' : el.farbe;
         zahlAmSchenkel(el, i, aus.has(+i) && el.summe ? `(${seiteText(el, wert)})` : seiteText(el, wert), gr, true);
       }
+      if (el.grundrissKey && schenkelListe(el).length < 2) { ctx.restore(); continue; } // v75: einzelne Linie einer verknüpften Skizze: nur ihr Maß
       if (!el.summe) { ctx.restore(); continue; } // v67: Zuschnitt ohne Gesamtlänge: nur die Seitenmaße (cm), keine Summe
       const r = rahmenVon(el, this);
       ctx.font = `bold ${gr + 6}px sans-serif`;
@@ -2120,17 +2236,21 @@ export class Editor {
   // Grundrisses ist ein Abschnitt des Profils, gleiche Längen zusammengefasst. Wird bei jeder Änderung nachgeführt.
   _grundrissLaengen() {
     const quellen = new Map();
-    for (const el of this.elemente) if (el.grundrissKey && istUmriss(el)) quellen.set(el.grundrissKey, el);
+    // v75: die Skizze darf aus mehreren einzelnen Linien bestehen, alle tragen denselben Schlüssel
+    for (const el of this.elemente) if (el.grundrissKey && istUmriss(el)) quellen.set(el.grundrissKey, [...(quellen.get(el.grundrissKey) || []), el]);
     for (const el of this.elemente) {
       if (!el.laengenVon) continue;
       const g = quellen.get(el.laengenVon);
       if (!g || !istBauteil(el)) { delete el.laengenVon; continue; } // Grundriss weg: die Längen bleiben als normale Abschnitte stehen
-      const u = umrissSumme(g, this.elemente), aus = new Set(g.seitenAus || []), gruppen = new Map();
-      for (const i of schenkelListe(g)) {
-        const w = u.werte[i];
-        if (w == null || aus.has(i)) continue;
-        const k = Math.round(w * 1000) / 1000;
-        gruppen.set(k, (gruppen.get(k) || 0) + 1);
+      const gruppen = new Map();
+      for (const q of g) {
+        const u = umrissSumme(q, this.elemente), aus = new Set(q.seitenAus || []);
+        for (const i of schenkelListe(q)) {
+          const w = u.werte[i];
+          if (w == null || aus.has(i)) continue;
+          const k = Math.round(w * 1000) / 1000;
+          gruppen.set(k, (gruppen.get(k) || 0) + 1);
+        }
       }
       const l = [...gruppen].map(([laenge, stueck]) => ({ stueck, laenge }));
       delete el.abschnitte; delete el.laenge; delete el.stueck; delete el.zugabe;
@@ -2138,13 +2258,22 @@ export class Editor {
       else if (l.length > 1) el.abschnitte = l;
     }
   }
-  /** 'moeglich': genau ein Grundriss und mindestens ein freies Kantteil markiert. 'verbunden': Markierung enthält eine Zuordnung. */
+  // v75: Markierung aufteilen in Skizze (auch mehrere Linien) und Kantteile. Einzelne gerade Linien neben einem
+  // Kantteil mit mehreren Schenkeln gehören zur Skizze, auch wenn sie nicht eigens als Skizze gekennzeichnet sind.
+  _skizzeUndTeile() {
+    const g = this.auswahl.filter(istUmriss);
+    let teile = this.auswahl.filter(istBauteil);
+    if (g.length + teile.length !== this.auswahl.length) return null;
+    const linien = teile.filter(el => schenkelListe(el).length === 1 && !el.name && !el.konisch && !(el.laenge > 0) && !el.abschnitte);
+    if (linien.length && teile.some(el => schenkelListe(el).length > 1)) { g.push(...linien); teile = teile.filter(el => !linien.includes(el)); }
+    return g.length && teile.length ? { g, teile } : null;
+  }
+  /** 'moeglich': Skizze (eine oder mehrere Linien) und mindestens ein freies Kantteil markiert. 'verbunden': Markierung enthält eine Zuordnung. */
   auswahlGrundriss() {
     const keys = new Set(this.elemente.filter(el => el.grundrissKey && istUmriss(el)).map(el => el.grundrissKey));
     const benutzt = new Set(this.elemente.filter(el => el.laengenVon && keys.has(el.laengenVon)).map(el => el.laengenVon));
     if (this.auswahl.some(el => (el.laengenVon && keys.has(el.laengenVon)) || (el.grundrissKey && benutzt.has(el.grundrissKey)))) return 'verbunden';
-    const g = this.auswahl.filter(istUmriss), teile = this.auswahl.filter(istBauteil);
-    return g.length === 1 && teile.length >= 1 && g.length + teile.length === this.auswahl.length ? 'moeglich' : null;
+    return this._skizzeUndTeile() ? 'moeglich' : null;
   }
   /** ja: die markierten Kantteile bekommen ihre Längen aus dem markierten Grundriss. nein: Zuordnungen der Markierung lösen. Anzahl Teile. */
   auswahlGrundrissSetzen(ja) {
@@ -2158,11 +2287,22 @@ export class Editor {
       return teile.length;
     }
     if (this.auswahlGrundriss() !== 'moeglich') return 0;
-    const g = this.auswahl.find(istUmriss), teile = this.auswahl.filter(istBauteil);
+    const { g, teile } = this._skizzeUndTeile();
     this._sichern();
-    g.summe = true; // Seitenmaße in Metern gehören dazu
-    if (!g.grundrissKey) g.grundrissKey = ansichtSchluessel();
-    for (const el of teile) el.laengenVon = g.grundrissKey;
+    const key = g.find(el => el.grundrissKey)?.grundrissKey || ansichtSchluessel();
+    for (const el of g) {
+      if (istBauteil(el)) {
+        // bisher als Kantteil gezählte Linie: ihr Maß wird Seitenlänge, ohne Komma Zentimeter, mit Komma Meter (wie bei Längen üblich)
+        const w = el.masse || {}, hand = el.masseHand || {};
+        el.kantteil = false;
+        delete el.masse; delete el.masseHand;
+        el.seiten = { ...(el.seiten || {}) }; el.seitenHand = { ...(el.seitenHand || {}) };
+        for (const [i, x] of Object.entries(w)) { el.seiten[i] = Number.isInteger(x) ? x / 100 : x; if (hand[i]) el.seitenHand[i] = hand[i]; }
+      }
+      el.summe = true; // Seitenmaße in Metern gehören dazu
+      el.grundrissKey = key;
+    }
+    for (const el of teile) el.laengenVon = key;
     this._auswahlMelden(); this._geaendert();
     return teile.length;
   }
@@ -2449,6 +2589,7 @@ export class Editor {
     this.elemente = Array.isArray(daten?.elemente) ? daten.elemente : [];
     // v62: versteckte Mini-Schenkel aus älteren Zeichnungen entfernen (siehe zugPutzen)
     for (const el of this.elemente) if (el.typ === 'linienzug' && !el.bogen && !el.rund?.length && el.kantteil !== false) zugPutzen(el);
+    delete this.kopf.zuschnitt; // v75: gehört zur Zeichnung, nicht zur vorigen
     if (daten?.kopf) this.kopf = { ...this.kopf, ...daten.kopf };
     this.bilder = { ...(daten?.bilder || {}) };
     this.messen = daten?.messen?.proMeter > 0 ? { proMeter: daten.messen.proMeter, text: String(daten.messen.text || '') } : null;
@@ -2494,7 +2635,9 @@ export class Editor {
     // auch Bilder aus dem Rückgängig-Verlauf behalten, solange die App offen ist
     const bilder = {};
     for (const id of genutzt) if (this.bilder[id]) bilder[id] = this.bilder[id];
-    return { version: 2, blatt: [BLATT_BREITE, BLATT_HOEHE], kopf: this.kopf, bilder, elemente: this.elemente, ...(this.messen ? { messen: this.messen } : {}) };
+    // v75: die Einstellung zum Zuschnitt geht mit, damit die Zeichnung auf jedem Gerät gleich rechnet
+    const kopf = this.elemente.some(istBauteil) ? { ...this.kopf, zuschnitt: this.zuschnittEinstellung() } : this.kopf;
+    return { version: 2, blatt: [BLATT_BREITE, BLATT_HOEHE], kopf, bilder, elemente: this.elemente, ...(this.messen ? { messen: this.messen } : {}) };
   }
 
   istLeer() { return this.elemente.length === 0; }

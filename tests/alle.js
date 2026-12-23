@@ -31,6 +31,16 @@ const Z = {
   '5': [[[0.55, 0.0], [0.08, 0.0], [0.05, 0.45], ...arc(0.3, 0.7, 0.28, 0.29, -120, 150, 12)]],
 };
 
+// Echte Handschrift vom Tablet (v75): langes Komma, weit geschwungene 2, 5 in einem Zug
+const HAND = {
+  '2,2': [[[5,26],[4,26],[4,24],[2,24],[2,23],[2,23],[2,23],[2,23],[2,22],[2,22],[3,22],[4,20],[6,20],[7,19],[10,17],[13,15],[17,13],[22,12],[28,10],[36,8],[43,7],[51,6],[59,4],[66,4],[72,3],[78,3],[83,3],[88,2],[92,2],[94,2],[96,4],[97,5],[97,6],[97,8],[95,11],[91,15],[87,20],[82,25],[77,31],[71,37],[65,43],[58,50],[51,57],[43,65],[35,73],[27,81],[20,89],[14,95],[9,101],[5,107],[2,112],[0,116],[0,120],[0,124],[0,127],[3,130],[5,133],[8,135],[12,137],[16,138],[20,139],[25,139],[31,138],[36,136],[43,134],[50,131],[56,127],[63,123],[70,118],[77,112],[83,107],[90,101],[96,95],[101,90],[106,84]],[[148,72],[148,72],[148,72],[147,71],[146,71],[146,71],[145,71],[144,71],[143,71],[142,71],[140,73],[138,76],[135,80],[132,85],[130,91],[127,99],[124,108],[122,116],[120,125],[119,133],[119,139],[119,145],[119,149],[120,152]],[[157,11],[156,11],[156,11],[155,11],[155,12],[155,12],[154,12],[154,12],[154,12],[154,12],[154,12],[154,12],[154,12],[156,11],[157,11],[159,10],[161,10],[164,8],[168,8],[173,7],[178,6],[183,5],[189,4],[201,1],[207,1],[212,0],[217,0],[221,0],[223,0],[225,1],[227,2],[227,4],[227,6],[227,8],[225,12],[222,18],[218,24],[214,31],[208,38],[202,46],[196,54],[189,63],[184,72],[178,81],[174,89],[171,97],[169,103],[169,110],[169,115],[170,119],[171,123],[174,126],[178,128],[182,130],[187,130],[193,130],[199,130],[206,128],[213,126],[221,122],[229,118],[238,113],[247,108],[256,101],[265,93],[274,85],[282,75],[291,66]]],
+  '3,2': [[[8,10],[7,7],[6,6],[5,5],[5,5],[4,4],[4,4],[4,3],[4,3],[4,3],[4,3],[4,3],[4,3],[4,2],[4,2],[3,2],[3,2],[3,2],[3,2],[3,2],[3,2],[3,2],[3,2],[4,2],[7,3],[11,4],[16,7],[22,8],[27,9],[29,10],[30,11],[28,13],[23,17],[18,22],[15,28],[14,34],[18,42],[26,50],[34,58],[43,64],[47,68],[46,70],[41,71],[32,71],[22,70],[14,70],[8,71],[3,66],[0,62]],[[63,60],[61,61],[60,62],[58,64],[56,66],[55,68],[55,70],[54,72],[54,75],[54,77],[54,78],[54,80],[55,81],[56,82],[57,82],[59,83]],[[71,9],[71,7],[72,7],[74,6],[76,5],[77,4],[78,3],[79,2],[80,2],[81,1],[81,1],[81,1],[81,1],[81,1],[80,1],[78,0],[77,0],[76,0],[75,0],[74,0],[74,0],[73,0],[73,0],[73,0],[72,0],[72,1],[72,1],[73,2],[77,4],[85,6],[95,8],[104,11],[109,14],[111,18],[108,25],[102,34],[93,45],[86,56],[84,65],[86,72],[92,76],[100,78],[110,76],[121,69],[133,57],[145,40]]],
+  '15': [[[1,119],[0,119],[0,121],[0,123],[2,125],[6,127],[12,128],[18,128],[25,128],[33,127],[41,124],[50,120],[59,115],[69,109],[78,101],[88,93],[97,85],[105,76],[114,68],[121,60],[129,52],[135,45],[142,37],[147,30],[152,24],[156,19],[159,15],[161,12],[163,9],[164,7],[164,6],[165,6],[165,6],[164,7],[162,9],[160,12],[158,15],[154,20],[150,26],[146,33],[142,40],[137,48],[133,55],[128,62],[125,69],[122,76],[120,82],[118,87],[118,92],[118,97],[118,101],[120,105],[122,106],[125,107]],[[229,1],[222,1],[214,0],[208,0],[202,0],[196,0],[190,0],[184,0],[178,1],[172,1],[169,1],[167,4],[171,11],[181,22],[196,34],[214,44],[230,52],[240,58],[242,63],[241,69],[237,78],[233,87],[231,94],[232,100],[237,104],[246,108],[258,113],[270,118],[280,125],[288,133],[294,144],[295,155],[293,167],[283,181],[265,195],[241,209],[215,218],[190,220],[163,212],[134,192],[114,174]]],
+  '5': [[[20,73],[20,70],[22,67],[24,63],[26,60],[29,58],[32,56],[35,54],[38,53],[40,52],[43,52],[46,52],[48,53],[50,55],[53,58],[54,61],[56,65],[58,69],[58,74],[60,80],[60,86],[61,92],[61,98],[61,104],[62,111],[62,116],[62,122],[62,127],[64,131],[64,135],[66,138],[68,141],[70,143],[72,145],[75,146],[78,147],[81,148],[84,148],[87,149],[90,150],[93,150],[96,150],[99,151],[101,152],[103,154],[103,155],[104,158],[104,160],[104,164],[104,167],[101,171],[99,176],[96,181],[93,186],[88,191],[83,197],[78,202],[73,206],[67,211],[61,215],[55,218],[49,220],[43,222],[38,222],[33,222],[29,222],[24,218],[19,213],[14,206],[9,198],[5,189]],[[0,43],[0,43],[3,43],[6,44],[12,45],[19,45],[27,45],[37,45],[47,43],[57,42],[69,40],[80,39],[93,37],[105,35],[118,32],[132,28],[145,25],[158,20],[170,15],[181,10],[191,5],[200,0]]],
+  '10': [[[2,122],[1,126],[0,129],[0,133],[0,136],[2,140],[3,142],[6,144],[9,145],[13,145],[17,146],[22,146],[27,144],[33,142],[38,138],[44,134],[50,129],[57,123],[64,116],[71,108],[78,99],[84,90],[91,81],[97,72],[103,64],[108,55],[114,48],[118,41],[122,35],[125,30],[127,27],[129,24],[130,23],[131,22],[131,22],[132,23],[132,24],[132,26],[132,30],[132,34],[131,40],[131,46],[130,54],[129,61],[128,70],[127,78],[126,87],[126,95],[125,103],[124,111],[124,119],[124,126],[124,133],[125,139],[127,144],[128,149],[130,153],[132,156],[134,159],[137,161],[139,161],[141,161]],[[179,72],[179,69],[179,64],[179,58],[179,54],[179,50],[179,46],[179,43],[179,41],[179,40],[179,40],[178,40],[178,40],[177,42],[176,44],[175,48],[174,52],[173,58],[171,65],[170,72],[170,80],[168,88],[168,97],[168,105],[167,112],[167,119],[168,125],[169,130],[171,134],[174,138],[177,140],[180,142],[184,144],[188,144],[192,144],[197,142],[201,140],[206,137],[210,134],[215,129],[219,125],[223,119],[226,114],[229,107],[231,99],[233,92],[235,83],[235,75],[236,67],[236,59],[236,51],[235,43],[233,35],[231,28],[229,22],[226,16],[223,11],[220,6],[216,3],[212,1],[208,0],[204,0],[200,0],[197,3],[193,6],[189,10],[185,16],[180,22],[175,28],[169,34]]],
+  '8': [[[63,35],[54,32],[45,32],[40,40],[36,52],[34,66],[34,83],[38,102],[46,123],[57,144],[69,162],[80,177],[89,190],[95,201],[98,210],[98,219],[96,227],[90,234],[83,241],[75,245],[65,248],[53,250],[40,250],[29,246],[18,242],[9,236],[3,230],[0,222],[0,213],[3,202],[9,190],[19,178],[31,166],[43,155],[56,144],[68,133],[78,122],[86,110],[92,98],[96,86],[98,74],[99,62],[98,48],[92,29],[80,9],[73,0]]],
+};
+
 const ergebnisse = [];
 async function test(name, fn) {
   if (process.env.NUR && !name.includes(process.env.NUR)) return; // einzelne Tests: NUR="Grundriss" node tests/alle.js
@@ -444,14 +454,14 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     }));
     gleich(farbig, [true, true], 'Skizze in jeder Zeile');
     await p.click('#kantZu');
-    gleich(await ed(() => window.aufmassApp.editor.exportAnzahl({ kantliste: true })), 2, 'Seiten mit Kantliste');
+    gleich(await ed(() => window.aufmassApp.editor.exportAnzahl({ kantliste: true })), 3, 'Seiten mit Kantliste');
     // 7 Teile: die Kantliste braucht eine zweite Seite (6 Zeilen je Seite)
     const seiten = await ed(() => {
       const e = window.aufmassApp.editor, n = e.elemente.length;
       for (let i = 0; i < 5; i++) { e.elemente.push({ typ: 'linienzug', punkte: [[300 + i * 200, 1500], [300 + i * 200, 1700], [400 + i * 200, 1700]], farbe: '#111111', breite: 8, masse: { 0: 5, 1: 3 } }); }
       const s = e.kantlisteSeiten(); e.elemente.length = n; return s;
     });
-    gleich(seiten, 2, 'Seiten der Kantliste bei 7 Teilen');
+    gleich(seiten, 3, 'Seiten der Kantliste bei 7 Teilen, danach der Blechzuschnitt');
   });
 
   await test('PDF als Vektor: echte Schrift, Bild eingebettet, Kantliste als zweite Seite', async () => {
@@ -470,7 +480,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       return { n, kopf: t.startsWith('%PDF-1.4'), seiten: (t.match(/\/Type \/Page /g) || []).length, schrift: t.includes('/BaseFont /Helvetica'), bilder: (t.match(/\/DCTDecode/g) || []).length, xrefOk: t.slice(xref, xref + 4) === 'xref', kb: Math.round(blob.size / 1024) };
     });
     wahr(r.kopf && r.xrefOk, 'PDF-Aufbau stimmt nicht');
-    gleich(r.seiten, 2, 'Seiten im PDF');
+    gleich(r.seiten, 3, 'Seiten im PDF');
     wahr(r.schrift, 'keine echte Schrift im PDF');
     gleich(r.bilder, 2, 'eingebettete Bilder (Logo und Foto)');
     wahr(r.kb < 400, `PDF ist ${r.kb} KB groß`);
@@ -778,12 +788,12 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       erg.geloest = [e.abschnitte(pr).map(a => [a.stueck, a.laenge]), pr.laengenVon == null];
       return erg;
     });
-    gleich(r.knopf, [false, 'Längen aus Grundriss'], 'Knopf bei Grundriss und Profil');
+    gleich(r.knopf, [false, 'Längen aus Skizze'], 'Knopf bei Grundriss und Profil');
     wahr(r.summe, 'Gesamtlänge am Grundriss ist an');
     gleich(r.ab, [[2, 3.33], [1, 1.64]], 'Abschnitte aus den Seiten');
     gleich(r.zeile, [3, 8.3, 2.49], 'Kantliste rechnet mit den Seiten');
     gleich(r.ohneEine, [[2, 3.33]], 'Seite, die nicht zählt, bleibt außen vor');
-    gleich(r.knopfDanach, 'Grundriss lösen', 'Knopf am verbundenen Profil');
+    gleich(r.knopfDanach, 'Skizze lösen', 'Knopf am verbundenen Profil');
     gleich(r.geloest, [[[2, 3.33], [1, 1.64]], true], 'gelöst: Längen bleiben, folgen dem Grundriss nicht mehr');
   });
 
@@ -2126,6 +2136,173 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     });
     gleich(r, { n: 5, rueckSenkrecht: true, haken: 3, falz: 4 });
   });
+  await test('Fassung 75: Handschrift mit langem Komma wird gelesen, auch dicht an der Linie; Unleserliches öffnet das Eingabefeld', async () => {
+    await leeren();
+    const gelesen = await ed(async (HAND) => {
+      const h = await import('./js/handschrift.js'); await h.laden();
+      return Object.entries(HAND).map(([k, st]) => { const z = h.zahlErkennen(st.map(q => ({ punkte: q }))); return [k, z?.text, z?.minP >= 0.6]; });
+    }, HAND);
+    gleich(gelesen, Object.keys(HAND).map(k => [k, k, true]), 'gelesene Zahlen');
+    const r = await ed(async (HAND) => {
+      const A = window.aufmassApp, e = A.editor;
+      const setze = async (st, x, y) => {
+        const s = st.map(q => ({ typ: 'strich', punkte: q.map(z => [z[0] + x, z[1] + y, 0.5]), farbe: '#111111', breite: 8 }));
+        e.elemente.push(...s); e._geaendert(); await A.handAuswerten(s);
+      };
+      const linie = (skizze) => { e.leeren(); e.elemente.push({ typ: 'linienzug', punkte: [[600, 1000], [1600, 1000]], farbe: '#111111', breite: 8, ...(skizze ? { kantteil: false, summe: true } : {}) }); return e.elemente[0]; };
+      const erg = {};
+      const hoehe = Math.max(...HAND['3,2'].flat().map(q => q[1]));
+      let el = linie(true); await setze(HAND['3,2'], 1050, 1000 - hoehe + 4); erg.beruehrt = el.seiten?.[0];
+      el = linie(false); await setze(HAND['2,2'], 1000, 800); erg.kantteil = el.masse?.[0];
+      // Gekritzel aus zwei Zeichen: nicht lesbar
+      el = linie(true);
+      const alt = (await import('./js/handschrift.js'));
+      const krakel = [[[16, 0], [44, 26], [32, 52], [19, 78], [6, 104], [35, 130]], [[159, 0], [177, 26], [142, 52], [137, 78], [168, 104], [165, 130]]];
+      const z = alt.zahlErkennen(krakel.map(q => ({ punkte: q })));
+      await setze(krakel, 1000, 830);
+      erg.krakel = [z?.minP < 0.6, document.getElementById('dlgMass').open, el.seiten?.[0] ?? null];
+      if (document.getElementById('dlgMass').open) {
+        document.getElementById('massEingabe').value = '2,45';
+        document.getElementById('massOk').click();
+        await new Promise(ok => setTimeout(ok, 1200));
+      }
+      erg.getippt = [el.seiten?.[0], e.elemente.filter(x => x.typ === 'strich').length];
+      return erg;
+    }, HAND);
+    gleich([r.beruehrt, r.kantteil], [3.2, 2.2], 'dicht an der Linie angenommen');
+    gleich(r.krakel, [true, true, null], 'nicht lesbar: Eingabefeld ist offen, nichts geraten');
+    gleich(r.getippt, [2.45, 0], 'getippter Wert steht, Handschrift ist weg');
+  });
+
+  await test('Fassung 75: Skizze aus einzelnen Linien liefert die Längen des Kantteils, Änderungen ziehen mit, Kopie bleibt eigenständig', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.einfuegen([
+        { typ: 'linienzug', punkte: [[600, 800], [600, 1200], [800, 1200]], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[1300, 900], [2300, 900]], farbe: '#111111', breite: 8 },
+        { typ: 'linienzug', punkte: [[1300, 1300], [2300, 1300]], farbe: '#111111', breite: 8 },
+      ]);
+      const [t, a, b] = e.elemente, erg = {};
+      e.schenkelMassSetzen(t, 0, 20); e.schenkelMassSetzen(t, 1, 10);
+      e.schenkelMassSetzen(a, 0, 3.2); e.schenkelMassSetzen(b, 0, 220);
+      e.auswahl = [t, a, b]; e._auswahlMelden();
+      const knopf = document.getElementById('auswahlGrundriss');
+      erg.knopf = [knopf.hidden, knopf.textContent];
+      knopf.click();
+      const ab = (x) => e.abschnitte(x).map(q => [q.stueck, q.laenge]);
+      erg.ab = ab(t); erg.zeilen = e.kantliste().length;
+      e.seiteMassSetzen(b, 0, 4.5); erg.mit = ab(t);
+      e.auswahl = [t, a, b]; e.auswahlKopieren();
+      const neu = e.elemente.slice(3);
+      erg.kopie = [new Set(neu.slice(1).map(x => x.grundrissKey)).size, neu[0]?.laengenVon === neu[1]?.grundrissKey, neu[0]?.laengenVon !== t.laengenVon];
+      e.seiteMassSetzen(b, 0, 5); erg.kopieAb = ab(neu[0]);
+      return erg;
+    });
+    gleich(r.knopf, [false, 'Längen aus Skizze'], 'Knopf bei mehreren Linien');
+    gleich([r.ab, r.zeilen], [[[1, 3.2], [1, 2.2]], 1], 'jede Linie eine Länge, Linien stehen nicht in der Kantliste');
+    gleich(r.mit, [[1, 3.2], [1, 4.5]], 'Änderung zieht mit');
+    gleich(r.kopie, [1, true, true], 'Kopie hat einen gemeinsamen eigenen Schlüssel');
+    gleich(r.kopieAb, [[1, 3.2], [1, 4.5]], 'Kopie folgt dem Original nicht');
+  });
+
+  await test('Fassung 75: Bleche teilen, Wunschteilung und Verschnitt rechnen richtig', async () => {
+    const r = await ed(async () => {
+      const v = await import('./js/verschnitt.js');
+      const e = v.einstellung(null), t = (l, x = e, w) => v.stueckeText(v.teilen(l, x, w));
+      const opt = (teile, b) => v.sofort(v.optimieren(teile, b));
+      const liste = (l, x = e) => v.sofort(v.rechnen(l.map(([pos, z, stueck, laenge, teilung]) => ({ pos, z, el: { teilung }, stueck, laenge })), k => [k], x));
+      const o = opt([{ pos: 1, z: 20, laenge: 3, stueck: 10 }], [100, 65]);
+      const knapp = liste([[1, 13.2, 5, 3]], v.einstellung({ baender: [65] }));
+      const g = opt([{ pos: 1, z: 65, laenge: 3, stueck: 4 }, { pos: 2, z: 50, laenge: 2, stueck: 4 }], [100, 65]);
+      // verschiedene Längen auf einer Tafel: 2,5 + 1,5 hintereinander neben 4 m
+      const misch = opt([{ pos: 1, z: 50, laenge: 4, stueck: 1 }, { pos: 2, z: 50, laenge: 2.5, stueck: 1 }, { pos: 3, z: 50, laenge: 1.5, stueck: 1 }], [100]).empfehlung;
+      // 12 m neben 3-m-Teilen: in 4 × 3 m passt alles, in 3 × 4 m bleibt viel übrig
+      const l12 = [[1, 50, 1, 12], [2, 50, 4, 3]], b1 = v.einstellung({ baender: [100] });
+      const kurz = [liste(l12, b1), liste([[1, 50, 1, 12, { wunsch: { 12000: [4, 4, 4] } }], l12[1]], b1), liste([[1, 50, 2, 12]], b1)].map(x => [v.stueckeText(x.stk.zeilen[0].stuecke), x.kuerzer]);
+      // gemischte größere Liste: jedes Teil genau einmal auf einer Tafel, nichts ragt über
+      const gross = liste(Array.from({ length: 14 }, (_, i) => [i + 1, 8 + (i * 7) % 45, 1 + i % 3, 1 + (i * 1.37) % 9]));
+      const soll = {}, ist = {}; let passt = true;
+      for (const x of gross.stk.teile) soll[x.pos + '|' + Math.round(x.laenge * 1000)] = x.stueck;
+      for (const x of gross.erg.empfehlung.tafeln) {
+        if (x.bahnen.reduce((s, b) => s + b.z, 0) > x.breite + 1e-6) passt = false;
+        for (const b of x.bahnen) {
+          if (b.teile.reduce((s, y) => s + y.n * y.laenge, 0) > x.laenge + 1e-6 || b.teile.some(y => y.z > b.z)) passt = false;
+          for (const y of b.teile) { const k = y.pos + '|' + Math.round(y.laenge * 1000); ist[k] = (ist[k] || 0) + y.n * x.anzahl; }
+        }
+      }
+      const gleichViel = Object.keys(soll).length === Object.keys(ist).length && Object.keys(soll).every(k => soll[k] === ist[k]);
+      return {
+        teilen: [t(4), t(5.7), t(5.55), t(12), t(12, v.einstellung({ max: 3 })), t(5.7, v.einstellung({ teilen: false })), t(5.7, e, { aus: true })],
+        ueber: t(7.8, v.einstellung({ ueber: 10 })),
+        wunsch: [v.wunschLesen('4 + 1,7', 5.7), v.wunschLesen('4', 5.7), v.wunschLesen('2 x 2,85', 5.7), !!v.wunschLesen('4 + 4', 5.7).fehler, !!v.wunschLesen('abc', 5.7).fehler],
+        gesetzt: t(5.7, e, v.wunschSetzen(null, 5.7, [4, 1.7])),
+        baender: o.baender.map(b => [b.breite, b.anzahl, Math.round(b.ausnutzung * 100)]), beste: o.beste,
+        knapp: knapp.hinweise, gemischt: [g.beste, g.gemischt?.anzahl],
+        misch: [misch.anzahl, misch.flaeche, misch.tafeln[0].bahnen.map(b => b.teile.map(y => y.pos))], kurz, gross: [passt, gleichViel],
+        schmal: opt([{ pos: 3, z: 80, laenge: 3, stueck: 1 }], [65]).baender.map(b => [b.passt, b.zuBreit]),
+      };
+    });
+    gleich(r.teilen, ['1 × 4,00', '2 × 2,85', '2 × 2,775', '3 × 4,00', '4 × 3,00', '1 × 5,70', '1 × 5,70'], 'Teilung');
+    gleich(r.ueber, '2 × 3,95', 'mit Überlappung');
+    gleich(r.wunsch, [{ stuecke: [4, 1.7] }, { stuecke: [4, 1.7] }, { stuecke: [2.85, 2.85] }, true, true], 'Wunschteilung');
+    gleich(r.gesetzt, '4,00 + 1,70', 'Wunsch am Teil');
+    gleich([r.baender, r.beste], [[[100, 2, 100], [65, 4, 77]], 100], 'Bandbreiten');
+    gleich(r.misch, [1, 4, [[1], [2, 3]]], 'verschiedene Längen auf einer Tafel');
+    gleich(r.kurz, [['4 × 3,00', [12]], ['3 × 4,00', []], ['3 × 4,00', []]], 'kürzer geteilt nur, wenn es Blech spart, Wunsch bleibt');
+    gleich(r.gross, [true, true], 'große Liste vollständig und ohne Überstand');
+    wahr(r.knapp.some(h => /Mit Z 13 statt 13,2 passen 5 statt 4/.test(h)), 'Hinweis auf knapp zu breite Streifen: ' + JSON.stringify(r.knapp));
+    gleich(r.gemischt, ['gemischt', 5], 'gemischte Empfehlung');
+    gleich(r.schmal, [[false, [3]]], 'zu schmales Band');
+  });
+
+  await test('Fassung 75: Fenster Kantliste mit Bandbreiten und Teilung, Einstellung steht in der Zeichnung, Zuschnitt im PDF', async () => {
+    await leeren();
+    await ed(() => {
+      const e = window.aufmassApp.editor;
+      for (let i = 0; i < 2; i++) {
+        e.einfuegen([{ typ: 'linienzug', punkte: [[600 + i * 900, 800], [600 + i * 900, 1200], [800 + i * 900, 1200]], farbe: '#111111', breite: 8 }]);
+        const t = e.elemente[i]; e.schenkelMassSetzen(t, 0, 20); e.schenkelMassSetzen(t, 1, 10 + i * 5);
+        e.bauteilAngabeSetzen(t, { laenge: i ? 3 : 5.7 });
+      }
+    });
+    await p.click('#btnKantliste', { timeout: 4000 });
+    const fertig = () => p.waitForFunction(() => !window.aufmassApp.editor.verschnittStand().offen && !/rechnet/.test(document.getElementById('zuschnittErgebnis').textContent));
+    const erg = async () => { await fertig(); return p.locator('#zuschnittErgebnis').innerText(); };
+    await fertig();
+    wahr(/5,70 m in 2 × 2,85 \(Pos\. 1\)/.test(await erg()), 'Teilung im Ergebnis');
+    wahr(await p.locator('#zuschnittErgebnis canvas').count() > 0, 'Tafeln sind gezeichnet');
+    wahr(await ed(() => { const c = document.querySelector('#zuschnittErgebnis canvas'), d = c.getContext('2d').getImageData(c.width >> 1, c.height * 0.15 | 0, 1, 1).data; return d[3] === 255 && !(d[0] > 250 && d[1] > 250 && d[2] > 250); }), 'Tafel ist farbig');
+    await p.locator('.teilKnopf:visible').first().click();
+    await p.locator('#teilListe input').fill('4 + 1,7'); await p.click('#teilOk');
+    wahr(/5,70 m in 4,00 \+ 1,70/.test(await erg()), 'Wunschteilung im Ergebnis');
+    await p.locator('.teilKnopf:visible').first().click();
+    await p.check('#teilAus'); await p.click('#teilOk');
+    wahr(!/Teilung:/.test(await erg()), 'nicht geteilt');
+    await p.locator('.teilKnopf:visible').first().click();
+    await p.uncheck('#teilAus'); await p.click('#teilOk');
+    await p.fill('#bandNeu', '1,25'); await p.locator('#bandNeu').press('Tab');
+    wahr(/Band 1,25 m/.test(await erg()), 'weitere Bandbreite');
+    const r = await ed(async () => {
+      const e = window.aufmassApp.editor, daten = JSON.parse(JSON.stringify(e.daten())), erg = { datei: daten.kopf.zuschnitt, seiten: e.kantlisteSeiten() };
+      e.laden({ ...daten, kopf: { ...daten.kopf, zuschnitt: { baender: [65], max: 3 } } });
+      erg.geladen = [e.zuschnittEinstellung().baender, e.zuschnittEinstellung().max];
+      const ohne = { ...daten, kopf: { ...daten.kopf } }; delete ohne.kopf.zuschnitt;
+      e.laden(ohne); erg.vorgabe = e.zuschnittEinstellung().baender;
+      // sechs Zeilen füllen ein Blatt, der Zuschnitt folgt danach
+      const muster = JSON.parse(JSON.stringify(e.elemente[0]));
+      for (let i = 0; i < 4; i++) e.einfuegen([JSON.parse(JSON.stringify(muster))]);
+      erg.voll = [e.kantliste().length, e.kantlisteSeiten(), e.exportAnzahl()];
+      return erg;
+    });
+    gleich([r.datei?.baender, r.datei?.max, r.seiten], [[125, 100, 65], 4, 2], 'in der Zeichnung gespeichert, Tabelle und Blechzuschnitt');
+    gleich(r.geladen, [[65], 3], 'Einstellung der Zeichnung gilt');
+    gleich(r.vorgabe, [125, 100, 65], 'ohne Angabe gilt die Vorgabe des Tablets');
+    gleich(r.voll.slice(0, 2), [6, 2], 'Zuschnitt auf eigener Seite');
+    await p.keyboard.press('Escape');
+    await ed(() => { const e = window.aufmassApp.editor; e.zuschnittVorgabe = null; e.leeren(); });
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();

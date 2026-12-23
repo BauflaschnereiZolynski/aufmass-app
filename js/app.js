@@ -2,7 +2,9 @@
 
 import { Editor, STAERKEN, INFO_KNOPF } from './editor.js';
 import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor, zugPfad } from './details.js';
-import { zahlAus, summeAus, schenkelStrecke, meterAus, meterText, seiteText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe, lageZusatz } from './zuschnitt.js';
+import { zahlAus, summeAus, schenkelStrecke, meterAus, meterText, seiteText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe, lageZusatz, kannBauteil } from './zuschnitt.js';
+import { tafelTitel, tafelGroesse, tafelZeichnen } from './tafelbild.js';
+import { BAENDER_STANDARD, einstellung, teilen, wunschLesen, wunschSetzen, wunschVon, stueckeText, laengeMm, breiteText, bandText } from './verschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, meterstabZuGrad, gradZuMeterstab, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
@@ -89,6 +91,10 @@ function siehtNachZahlAus(striche, erg) {
     if (w > (t.ziffer === '1' ? 1.8 : 1.3) * h) return false;
   }
   // kein Strich darf andere Zeichnung berühren
+  // v75 (Stefan, 22.12.2026): Eine sicher gelesene Zahl darf das Teil, neben dem sie steht, mit einem kleinen Stück berühren.
+  // Nur 1 und 7 oder eine einzelne 0 nicht: das könnten auch angesetzte Striche der Zeichnung sein.
+  const nachsicht = erg.minP < 0.75 || /^([17,]+|0)$/.test(erg.text) ? 0 : erg.teile.length > 1 && /[2-689]/.test(erg.text) ? 0.3 : 0.15;
+  let punkte = 0, getroffen = 0;
   const andere = editor.elemente.filter(e => !striche.includes(e) && e.typ !== 'bild' && e.typ !== 'text');
   for (const s of striche) {
     const tol = 4 + (s.breite || 0) / 2;
@@ -98,11 +104,29 @@ function siehtNachZahlAus(striche, erg) {
       const n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / 4));
       for (let k = 0; k < n; k++) {
         const q = [a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n];
-        if (andere.some(e => editor._trifft(e, q, tol))) return false;
+        punkte++;
+        const t = andere.find(e => editor._trifft(e, q, tol));
+        if (t && (!nachsicht || !kannBauteil(t))) return false;
+        if (t) getroffen++;
       }
     }
   }
-  return true;
+  return getroffen <= nachsicht * punkte;
+}
+
+// v75: Sieht nach einer geschriebenen Zahl aus, ließ sich aber nicht sicher lesen: es sagen. Bei mehreren Ziffern geht gleich
+// das Eingabefeld auf, bei einer einzelnen (könnte auch Zeichnung sein) nur auf Knopfdruck. ziel: { el, i, seite }
+function nichtGelesen(klein, ziel) {
+  const e = hs.zahlErkennen(klein);
+  if (!e || !ziel) return;
+  const h = e.rahmen.maxY - e.rahmen.minY;
+  if (h < 45 || h > 320 || e.minP < 0.3 || e.teile.some(t => t.r.maxY - t.r.minY < 0.45 * h || t.r.maxX - t.r.minX > 1.8 * h)) return;
+  if (e.teile.length === 1 && e.minP >= 0.6) return; // sicher gelesen, aber aus anderem Grund abgelehnt (berührt die Zeichnung)
+  const oeffnen = () => massDialog({ ...(ziel.seite
+    ? { seite: ziel.el, index: ziel.i, wert: ziel.el.seiten?.[ziel.i], hand: false }
+    : { bauteil: ziel.el, index: ziel.i, wert: ziel.el.masse?.[ziel.i], hand: false }), geschrieben: klein });
+  if (e.teile.length > 1 && !editor.beschaeftigt && !document.querySelector('dialog[open]')) { oeffnen(); toast('Die Zahl konnte ich nicht lesen. Bitte eintippen.'); }
+  else toast('Die Zahl konnte ich nicht lesen.', { text: 'Eintippen', aktion: oeffnen });
 }
 
 // Zahl aus einer Strichgruppe lesen. Gedreht wird nur gelesen, wenn wirklich hochkant geschrieben
@@ -447,7 +471,7 @@ async function handAuswerten(gruppe) {
   const schenkel0 = wahl ? null : editor.schenkelNahe(mitte0, weit0);
   if (seite && (!schenkel0 || seite.d <= schenkel0.d)) {
     const gel = zahlLesen(klein, null, seite);
-    if (!gel) return;
+    if (!gel) { nichtGelesen(klein, { ...seite, seite: true }); return; }
     const sids = klein.map(s => (s.sid = s.sid || 'h' + Math.random().toString(36).slice(2, 9)));
     const wert = await seiteSetzen(seite.el, seite.i, { wert: geschriebeneLaenge(gel.erg) }, sids, true);
     if (wert == null) return;
@@ -475,7 +499,7 @@ async function handAuswerten(gruppe) {
     }
   }
   if (!gelesen) gelesen = zahlLesen(klein, null, wahl);
-  if (!gelesen) return;
+  if (!gelesen) { nichtGelesen(klein, wahl || schenkel0); return; }
   const { erg, g, mitte } = gelesen;
   const hoehe = Math.max(g.maxX - g.minX, g.maxY - g.minY);
   const ziel = wahl || editor.schenkelNahe(mitte, Math.max(350, hoehe * 3));
@@ -661,10 +685,15 @@ function massSpeichern() {
   editor.schenkelMassSetzen(massZiel.bauteil, massZiel.index, z, z == null ? false : massZiel.hand);
   return true;
 }
-$('massOk').onclick = () => { if (massSpeichern()) massZu(); };
+// v75: eingetippt statt gelesen: die Handschrift dieser Zahl kommt vom Blatt
+function geschriebenesWeg() {
+  if (massZiel?.geschrieben && $('massEingabe').value.trim()) spaeterEntfernen(massZiel.geschrieben);
+}
+$('massOk').onclick = () => { if (massSpeichern()) { geschriebenesWeg(); massZu(); } };
 // Pfeile: Eingabe übernehmen und zum Schenkel davor oder danach wechseln
 function massWechseln(schritt) {
   if (!massZiel?.bauteil || !massSpeichern()) return;
+  geschriebenesWeg();
   const el = massZiel.bauteil, liste = editor.schenkelVon(el);
   const i = liste[liste.indexOf(massZiel.index) + schritt];
   if (i == null) return;
@@ -905,7 +934,7 @@ function kantlisteZeigen() {
         if (!Number.isInteger(n) || n < 1 || n > 9999) return false;
         editor.bauteilAngabeSetzen(k.el, { stueck: n });
       }));
-      const lz = z.insertCell(); lz.textContent = k.laenge == null ? '?' : meterText(k.laenge); lz.title = 'Länge aus der Seitenansicht';
+      const lz = z.insertCell(); lz.textContent = k.laenge == null ? '?' : meterText(k.laenge); lz.append(teilKnopf(k)); lz.title = 'Länge aus der Seitenansicht';
       const f = z.insertCell(); f.className = 'z'; f.textContent = k.flaeche == null ? '' : k.flaeche.toFixed(2).replace('.', ',');
       continue;
     }
@@ -917,7 +946,7 @@ function kantlisteZeigen() {
       for (const a of k.abschnitte) { const d = document.createElement('span'); d.textContent = `${a.stueck} × ${meterText(a.laenge)}${a.zugabe > 0 ? ' + ' + String(a.zugabe).replace('.', ',') + ' cm' : ''}${lageZusatz(a)}\n`; kn.append(d); }
       const su = document.createElement('span'); su.className = 'summe'; su.textContent = `= ${meterText(k.meter)} m`; kn.append(su);
       kn.onclick = () => abschnitteDialog(k.el);
-      z.insertCell().append(kn);
+      z.insertCell().append(kn, teilKnopf(k));
       const f = z.insertCell(); f.className = 'z'; f.textContent = k.flaeche == null ? '' : k.flaeche.toFixed(2).replace('.', ',');
       continue;
     }
@@ -932,12 +961,148 @@ function kantlisteZeigen() {
       const l = laengeAus(v);
       if (!l || l.laenge > 999 || l.zugabe > 99) return false;
       editor.bauteilAngabeSetzen(k.el, { laenge: l.laenge, zugabe: l.zugabe || null });
-    }));
+    }), teilKnopf(k));
     const f = z.insertCell(); f.className = 'z'; f.textContent = k.flaeche == null ? '' : k.flaeche.toFixed(2).replace('.', ',');
   }
+  zuschnittZeigen();
   const mit = liste.filter(k => k.flaeche != null);
   $('kantSumme').textContent = mit.length ? `Blech gesamt: ${mit.reduce((a, k) => a + k.flaeche, 0).toFixed(2).replace('.', ',')} m²${mit.length < liste.length ? ` (ohne ${liste.length - mit.length} Position(en), bei denen Maß oder Länge fehlt)` : ''}` : '';
 }
+
+// ---------- v75 (Stefan, 22.12.2026): Bleche teilen, Bandbreiten und Verschnitt ----------
+speicher.lesen('zuschnitt').then(v => { if (v) editor.zuschnittVorgabe = einstellung(v); }).catch(() => {});
+// Einstellung ändern: gilt für diese Zeichnung und als Vorgabe für die nächsten
+function zuschnittSetzen(aenderung) {
+  const e = einstellung({ ...editor.zuschnittEinstellung(), ...aenderung });
+  editor.zuschnittVorgabe = e;
+  editor.kopfSetzen({ zuschnitt: e });
+  speicher.schreiben('zuschnitt', e);
+  ungespeichert = true;
+  entwurfMerken();
+  kantlisteZeigen();
+}
+// Knopf unter der Länge: zeigt die Teilung und öffnet sie zum Ändern
+function teilKnopf(k) {
+  const b = document.createElement('button'); b.className = 'teilKnopf';
+  b.beschriften = (stk) => {
+    const zeilen = stk.zeilen.filter(z => z.pos === k.pos), geteilt = zeilen.filter(z => z.stuecke.length > 1);
+    b.hidden = !zeilen.length;
+    b.textContent = k.el.teilung?.aus ? 'nicht teilen' : geteilt.length ? 'geteilt: ' + [...new Set(geteilt.map(z => stueckeText(z.stuecke)))].join('; ') : 'Teilen';
+    b.classList.toggle('an', geteilt.length > 0);
+    b.onclick = () => teilungDialog(k, zeilen);
+  };
+  b.beschriften(editor.verschnittStand().stk);
+  return b;
+}
+let teilZiel = null;
+function teilungDialog(k, zeilen) {
+  teilZiel = { el: k.el, felder: [] };
+  const e = editor.zuschnittEinstellung();
+  $('teilTitel').textContent = `Pos. ${k.pos}${k.name ? ' ' + k.name : ''} teilen`;
+  $('teilAus').checked = !!k.el.teilung?.aus;
+  const liste = [];
+  for (const laenge of new Set(zeilen.map(z => z.laenge))) {
+    const d = document.createElement('label'); d.className = 'teilZeile';
+    const t = document.createElement('span'); t.textContent = `${laengeMm(laenge)} m`;
+    const i = document.createElement('input'); i.autocomplete = 'off'; i.inputMode = 'text';
+    const w = wunschVon(k.el.teilung, laenge);
+    i.value = w ? stueckeText(w).replace(/×/g, 'x') : '';
+    const selbst = zeilen.find(z => z.laenge === laenge);
+    i.placeholder = 'von selbst: ' + stueckeText(selbst?.selbst && !w ? selbst.stuecke : teilen(laenge, e));
+    d.append(t, i); liste.push(d);
+    teilZiel.felder.push({ laenge, feld: i });
+  }
+  $('teilListe').replaceChildren(...liste);
+  teilAusZeigen();
+  $('dlgTeilung').showModal();
+}
+const teilAusZeigen = () => { for (const f of teilZiel?.felder || []) f.feld.disabled = $('teilAus').checked; };
+$('teilAus').onchange = teilAusZeigen;
+$('teilAbbrechen').onclick = () => $('dlgTeilung').close();
+$('teilOk').onclick = () => {
+  let teilung = null;
+  if ($('teilAus').checked) teilung = { aus: true };
+  else for (const { laenge, feld } of teilZiel.felder) {
+    if (!feld.value.trim()) continue;
+    const w = wunschLesen(feld.value, laenge);
+    if (w.fehler) { toast(w.fehler); feld.focus(); return; }
+    teilung = wunschSetzen(teilung, laenge, w.stuecke);
+  }
+  if (editor.elemente.includes(teilZiel.el)) editor.bauteilAngabeSetzen(teilZiel.el, { teilung });
+  $('dlgTeilung').close();
+  kantlisteZeigen();
+};
+// Block unter der Kantliste: Bandbreiten wählen, Teilung einstellen, Ergebnis
+function zuschnittZeigen() {
+  const { e } = editor.verschnittStand();
+  zuschnittErgebnis();
+  $('kantZuschnitt').hidden = !editor.kantliste().length;
+  const haken = [...BAENDER_STANDARD, ...e.weitere].map(b => {
+    const l = document.createElement('label'); l.className = 'band';
+    const c = document.createElement('input'); c.type = 'checkbox'; c.checked = e.baender.includes(b);
+    c.onchange = () => zuschnittSetzen({ baender: c.checked ? [...e.baender, b] : e.baender.filter(x => x !== b) });
+    l.append(c, ' ' + bandText(b));
+    if (!BAENDER_STANDARD.includes(b)) {
+      const x = document.createElement('button'); x.textContent = '✕'; x.setAttribute('aria-label', `Bandbreite ${bandText(b)} entfernen`);
+      x.onclick = (ev) => { ev.preventDefault(); zuschnittSetzen({ baender: e.baender.filter(y => y !== b), weitere: e.weitere.filter(y => y !== b) }); };
+      l.append(x);
+    }
+    return l;
+  });
+  $('bandListe').replaceChildren(...haken);
+  $('bandNeu').value = '';
+  $('teilenAn').checked = e.teilen;
+  $('teilenMax').value = laengeMm(e.max); $('teilenMax').disabled = !e.teilen;
+  $('teilenUeber').value = breiteText(e.ueber); $('teilenUeber').disabled = !e.teilen;
+}
+// Ergebnis zeigen; solange die App noch rechnet, bleibt das Fenster bedienbar
+async function zuschnittErgebnis() {
+  const feld = $('zuschnittErgebnis');
+  const zeile = (z) => { const p = document.createElement('p'); p.className = 'zs-' + z.art; p.textContent = z.text; return p; };
+  if (editor.verschnittStand().offen) {
+    feld.replaceChildren(zeile({ art: 'klein', text: 'Die App rechnet den Blechzuschnitt …' }));
+    await editor.verschnittRechnen();
+  }
+  const v = editor.verschnittStand();
+  if (v.offen) return; // inzwischen geändert, die neuere Rechnung zeigt sich selbst
+  for (const b of document.querySelectorAll('#kantTabelle .teilKnopf')) b.beschriften(v.stk);
+  if (!v.kopf.length) { feld.replaceChildren(zeile({ art: 'klein', text: 'Sobald Zuschnitt und Länge eines Teils feststehen, steht hier der Blechzuschnitt.' })); return; }
+  const tafeln = v.erg.empfehlung?.tafeln || [], bilder = document.createElement('div');
+  bilder.className = 'tafeln';
+  const breite = Math.max(300, (feld.clientWidth || 1100) - 4), lang = Math.max(3, ...tafeln.map(t => t.laenge));
+  const s = lang <= 6 && breite >= 800 ? (breite - 24) / 2 / lang : breite / lang, dpr = Math.min(3, window.devicePixelRatio || 1);
+  tafeln.forEach((t, i) => {
+    const f = document.createElement('figure'), titel = document.createElement('figcaption'), nr = document.createElement('b'), c = document.createElement('canvas');
+    nr.textContent = i + 1; titel.append(nr, ' ' + tafelTitel(t));
+    const g = tafelGroesse(t, s), w = Math.ceil(g.w) + 4, h = Math.ceil(g.h) + 4;
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = w + 'px'; c.style.height = h + 'px';
+    c.setAttribute('role', 'img'); c.setAttribute('aria-label', tafelTitel(t) + ': ' + t.bahnen.flatMap(b => b.teile.map(p => `${p.n} × Pos. ${p.pos}`)).join(', '));
+    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr);
+    tafelZeichnen(ctx, t, 2, 2, s, 14);
+    f.append(titel, c); bilder.append(f);
+  });
+  const legende = zeile({ art: 'klein', text: 'Zuschnitt in cm × Länge in m, schraffiert = Rest' });
+  feld.replaceChildren(...v.kopf.map(zeile), ...(tafeln.length ? [legende, bilder] : []), ...v.fuss.map(zeile));
+}
+$('bandNeu').onchange = () => {
+  const t = $('bandNeu').value.trim();
+  if (!t) return;
+  const l = laengeAus(t), b = l && !l.zugabe ? Math.round(l.laenge * 10000) / 100 : 0; // wie bei Längen: 50 = 50 cm, 1,25 = 1,25 m
+  if (!(b >= 5 && b <= 300)) { toast('Bitte eine Bandbreite von 5 cm bis 3 m eingeben, z. B. 50 oder 1,25.'); $('bandNeu').select(); return; }
+  const e = editor.zuschnittEinstellung();
+  zuschnittSetzen({ baender: [...e.baender, b], weitere: [...e.weitere, b] });
+};
+$('teilenAn').onchange = () => zuschnittSetzen({ teilen: $('teilenAn').checked });
+$('teilenMax').onchange = () => {
+  const z = zahlAus($('teilenMax').value.trim(), true), m = z > 20 ? z / 100 : z;
+  if (!(m >= 0.5 && m <= 20)) { toast('Bitte eine Länge von 0,5 bis 20 m eingeben.'); zuschnittZeigen(); return; }
+  zuschnittSetzen({ max: m });
+};
+$('teilenUeber').onchange = () => {
+  const t = $('teilenUeber').value.trim(), z = !t || /^0+([.,]0*)?$/.test(t) ? 0 : zahlAus(t, true);
+  if (z == null || z > 50) { toast('Bitte eine Überlappung von 0 bis 50 cm eingeben.'); zuschnittZeigen(); return; }
+  zuschnittSetzen({ ueber: z });
+};
 $('btnKantliste').onclick = () => { kantlisteZeigen(); $('dlgKantliste').showModal(); };
 // v51: Kantteile in Reihen stellen
 $('btnOrdnen').onclick = () => {
@@ -1281,7 +1446,7 @@ function erstellerName() {
 function kopfAutomatisch({ neu = false, ordnerNeu = false } = {}) {
   const k = { ...editor.kopf };
   if (neu || !k.datum) k.datum = datumDE();
-  if (neu) k.infos = '';
+  if (neu) { k.infos = ''; k.zuschnitt = null; } // v75: neue Zeichnung nimmt die Einstellung des Tablets
   if (!k.ersteller || neu) k.ersteller = erstellerName() || k.ersteller || '';
   if (ordner && (ordnerNeu || neu || (!k.kunde && !k.baustelle))) Object.assign(k, kopfAusOrdnername(ordnerTitel()));
   if (!ordner && neu) Object.assign(k, { kunde: '', baustelle: '', projektNr: '' });
@@ -1361,7 +1526,7 @@ function auswahlLeisteZeigen(r) {
   $('auswahlAnsicht').textContent = r.ansicht === 'verbunden' ? 'Ansicht lösen' : 'Zweite Ansicht';
   $('auswahlAnsichtTausch').hidden = r.ansicht !== 'verbunden';
   $('auswahlGrundriss').hidden = !r.grundriss;
-  $('auswahlGrundriss').textContent = r.grundriss === 'verbunden' ? 'Grundriss lösen' : 'Längen aus Grundriss';
+  $('auswahlGrundriss').textContent = r.grundriss === 'verbunden' ? 'Skizze lösen' : 'Längen aus Skizze';
   l.hidden = false;
   const flaeche = $('blatt').getBoundingClientRect();
   const lw = l.offsetWidth || 300, lh = l.offsetHeight || 52;
@@ -1437,8 +1602,8 @@ $('auswahlAnsicht').onclick = () => {
 };
 // v54: Längen eines Profils kommen aus den Seiten eines Grundrisses
 $('auswahlGrundriss').onclick = () => {
-  if (editor.auswahlGrundriss() === 'verbunden') { if (editor.auswahlGrundrissSetzen(false)) toast('Grundriss gelöst. Die Längen bleiben am Profil stehen und sind wieder frei änderbar.'); }
-  else if (editor.auswahlGrundrissSetzen(true)) toast('Das Profil nimmt seine Längen jetzt aus dem Grundriss. Jede Seite mit Maß ist ein Abschnitt.');
+  if (editor.auswahlGrundriss() === 'verbunden') { if (editor.auswahlGrundrissSetzen(false)) toast('Skizze gelöst. Die Längen bleiben am Profil stehen und sind wieder frei änderbar.'); }
+  else if (editor.auswahlGrundrissSetzen(true)) toast('Das Kantteil nimmt seine Längen jetzt aus der Skizze. Jede Seite mit Maß ist eine Länge.');
   editor.zeichnen();
 };
 $('auswahlAnsichtTausch').onclick = () => { if (editor.auswahlAnsichtTauschen()) toast('Getauscht: Querschnitt und Seitenansicht haben die Rollen gewechselt.'); editor.zeichnen(); };
@@ -1774,6 +1939,7 @@ $('ordnerOk').onclick = () => {
 async function dateienErzeugen(auto = false) {
   kopfAutomatisch();
   await editor.bilderBereit(); // sonst fehlen frisch eingefügte Fotos im Export
+  if ($('spKantliste').checked && editor.kantliste().length) await editor.verschnittRechnen(); // ohne das Fenster aufzuhalten
   const mitRaster = $('spRaster').checked;
   const fuss = [bezeichnung(), ordner?.pfad, new Date().toLocaleString('de-DE'), absender()].filter(Boolean).join('  |  ');
   const opt = { raster: mitRaster, fusszeile: fuss, kantliste: $('spKantliste').checked && editor.kantliste().length > 0 };

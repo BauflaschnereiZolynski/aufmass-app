@@ -91,8 +91,8 @@ function bildAus(striche) {
   return x;
 }
 
-export function zifferErkennen(striche) {
-  if (!netz) return null;
+// Wahrscheinlichkeiten 0 bis 9 aus dem Netz
+function netzLesen(striche) {
   const x = bildAus(striche);
   const h1 = schicht(x, netz.W1, netz.b1, true);
   const h2 = schicht(h1, netz.W2, netz.b2, true);
@@ -100,14 +100,56 @@ export function zifferErkennen(striche) {
   const m = Math.max(...z);
   const e = Array.from(z, v => Math.exp(v - m));
   const s = e.reduce((a, b) => a + b, 0);
-  let best = 0;
-  for (let i = 1; i < 10; i++) if (e[i] > e[best]) best = i;
+  return e.map(v => v / s);
+}
+const groesste = (w) => w.reduce((b, v, i) => (v > w[b] ? i : b), 0);
+
+export function zifferErkennen(striche) {
+  if (!netz) return null;
+  let e = netzLesen(striche), best = groesste(e);
+  // v75 (Stefan, 22.12.2026): Unsicher gelesen (schräge oder weit geschwungene Schrift): dieselbe Ziffer in vier
+  // Schräglagen lesen und mitteln
+  if (e[best] < 0.8) {
+    const lagen = [-0.15, 0.15, 0.3].map(k => netzLesen(striche.map(st => ({ punkte: st.punkte.map(q => [q[0] + k * q[1], q[1]]) }))));
+    e = e.map((v, i) => (v + lagen.reduce((a, l) => a + l[i], 0)) / 4);
+    best = groesste(e);
+    if (best !== 2 && e[2] >= 0.15 && istZweiForm(striche)) best = 2;
+    if (best === 2 && istZweiForm(striche)) return { ziffer: 2, p: Math.max(e[2], 0.75) };
+  }
+  if (best === 3 && istFuenfForm(striche)) return { ziffer: 5, p: 0.8 };
   // 1 und 7 nach der Form trennen (deutsche 1 mit Aufstrich, 7 mit Dach)
   if (best === 1 || best === 7) {
     const f = einsOderSieben(striche);
-    if (f != null && f !== best) return { ziffer: f, p: Math.max(e[f] / s, 0.6) };
+    if (f != null && f !== best) return { ziffer: f, p: Math.max(e[f], 0.6) };
   }
-  return { ziffer: best, p: e[best] / s };
+  return { ziffer: best, p: e[best] };
+}
+
+// v75: 2 in einem Zug mit weitem Bogen unten: beginnt oben links, läuft nach rechts, schräg nach unten links
+// und endet rechts, ohne wieder nach oben zu schließen.
+function istZweiForm(striche) {
+  if (striche.length !== 1) return false;
+  const p = striche[0].punkte, r = rahmen(striche), W = r.maxX - r.minX, H = r.maxY - r.minY;
+  if (p.length < 5 || W < 0.3 * H || W > 1.3 * H) return false;
+  const a = p[0], z = p[p.length - 1];
+  if (a[1] > r.minY + 0.35 * H || z[1] < r.minY + 0.45 * H || z[0] < r.minX + 0.6 * W) return false;
+  let re = 0; // rechtester Punkt im oberen Drittel, solange der Strich noch oben ist
+  for (let i = 0; i < p.length && p[i][1] < r.minY + 0.4 * H; i++) if (p[i][0] > p[re][0]) re = i;
+  if (p[re][0] - a[0] < 0.35 * W) return false;
+  let li = re; // danach der linkeste Punkt: er muss unten liegen
+  for (let i = re; i < p.length; i++) if (p[i][0] < p[li][0]) li = i;
+  return p[li][1] > r.minY + 0.6 * H && p[re][0] - p[li][0] > 0.4 * W && z[0] - p[li][0] > 0.4 * W;
+}
+
+// v75: 5 in einem Zug (Dach zuerst von rechts nach links, dann nach unten). Das Netz liest sie sonst als 3.
+// Bei einer 3 läuft der Anfang dagegen nach rechts.
+function istFuenfForm(striche) {
+  if (striche.length !== 1) return false;
+  const p = striche[0].punkte, r = rahmen(striche), W = r.maxX - r.minX, H = r.maxY - r.minY;
+  if (p.length < 5 || p[0][1] > r.minY + 0.15 * H || p[p.length - 1][1] < r.minY + 0.6 * H) return false;
+  let links = p[0][0], rechts = p[0][0];
+  for (let i = 0; i < p.length && p[i][1] < r.minY + 0.12 * H; i++) { links = Math.min(links, p[i][0]); rechts = Math.max(rechts, p[i][0]); }
+  return p[0][0] - links > 0.2 * W && rechts - p[0][0] < 0.1 * W;
 }
 
 // Hauptstrich (größte Höhe): geht er oben ein Stück waagrecht nach rechts (Dach) und dann
@@ -142,7 +184,9 @@ export function inZiffernTeilen(striche) {
     if (g) {
       const ueber = Math.min(g.r.maxX, m.r.maxX) - Math.max(g.r.minX, m.r.minX);
       const kleiner = Math.min(g.r.maxX - g.r.minX, m.r.maxX - m.r.minX);
-      if (ueber > 0.3 * kleiner || (ueber > 0 && kleiner < 0.15 * (g.r.maxY - g.r.minY + m.r.maxY - m.r.minY))) {
+      // v75: zwei hohe Striche sind eher zwei Ziffern, deren Bögen untereinander greifen (15): erst ab 45 % Überdeckung eine Ziffer
+      const hoch = Math.min(g.r.maxY - g.r.minY, m.r.maxY - m.r.minY) > 0.5 * (Math.max(g.r.maxY, m.r.maxY) - Math.min(g.r.minY, m.r.minY));
+      if (ueber > (hoch ? 0.45 : 0.3) * kleiner || (ueber > 0 && kleiner < 0.15 * (g.r.maxY - g.r.minY + m.r.maxY - m.r.minY))) {
         g.striche.push(m.s);
         g.r = { minX: Math.min(g.r.minX, m.r.minX), maxX: Math.max(g.r.maxX, m.r.maxX), minY: Math.min(g.r.minY, m.r.minY), maxY: Math.max(g.r.maxY, m.r.maxY) };
         continue;
@@ -151,6 +195,23 @@ export function inZiffernTeilen(striche) {
     gruppen.push({ striche: [m.s], r: { ...m.r } });
   }
   return gruppen;
+}
+
+// v75 (Stefan, 22.12.2026): langes Komma: schmaler Strich zwischen zwei Ziffern, der erst unterhalb ihres oberen Drittels
+// beginnt, bis zur Grundlinie oder darunter reicht und höchstens 60 % so hoch ist wie die Zahl.
+function langesKomma(s, r, striche, ganz) {
+  const H = ganz.maxY - ganz.minY, w = r.maxX - r.minX, h = r.maxY - r.minY;
+  if (striche.length < 3 || h > 0.6 * H || w > 0.35 * H || w > 0.8 * h || r.minY < ganz.minY + 0.33 * H) return false;
+  let links = false, rechts = false, grund = -Infinity;
+  for (const x of striche) {
+    if (x === s) continue;
+    const q = rahmen([x]);
+    if (Math.min(q.maxX, r.maxX) - Math.max(q.minX, r.minX) > 0.25 * w) return false; // gehört zu einer Ziffer (z. B. zur 4)
+    if (q.maxY - q.minY < 0.6 * H) continue;
+    grund = Math.max(grund, q.maxY);
+    if (q.maxX < (r.minX + r.maxX) / 2) links = true; else rechts = true;
+  }
+  return links && rechts && r.maxY > grund - 0.1 * H;
 }
 
 // Ganze Zahl aus Strichen: { wert, sicherheit, rahmen }
@@ -165,8 +226,8 @@ export function zahlErkennen(striche) {
     const r = rahmen([s]);
     const gross = Math.max(r.maxX - r.minX, r.maxY - r.minY);
     // Komma: schmaler, kurzer Strich in der unteren Hälfte, auch wenn er kräftig geschrieben ist
-    const istKomma = striche.length > 1 && kommaX == null && r.minY > ganz.minY + 0.5 * H
-      && (gross < 0.28 * H || (r.maxY - r.minY < 0.5 * H && r.maxX - r.minX < 0.3 * H));
+    const istKomma = striche.length > 1 && kommaX == null && ((r.minY > ganz.minY + 0.5 * H
+      && (gross < 0.28 * H || (r.maxY - r.minY < 0.5 * H && r.maxX - r.minX < 0.3 * H))) || langesKomma(s, r, striche, ganz));
     if (istKomma) kommaX = (r.minX + r.maxX) / 2;
     else ziffernStriche.push(s);
   }
