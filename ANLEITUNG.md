@@ -123,3 +123,5 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - **Wartender Schenkel:** Leuchtet ein Schenkel, geht die nächste geschriebene Zahl an ihn, egal wo sie steht. Sie darf bis etwa 6 cm hoch sein und andere Linien berühren. Mit "m" wird sie die Länge dieses Teils, mit "°" bleibt sie ein Winkel. Die Handschrift verschwindet und die Zahl steht gedruckt am Schenkel, auch wenn die Druckschrift aus ist. Nicht lesbar: Hinweis, der Schenkel wartet weiter.
 - **Kein Schenkel wartet:** Eine Zahl zählt nur direkt neben dem Schenkel oder der Seite einer Skizze: höchstens 1,2 Ziffernhöhen Abstand, nicht über das Ende hinaus.
 - Tests in Teilen nebeneinander: `TEIL=1/3 node tests/alle.js`, `TEIL=2/3 ...`, `TEIL=3/3 ...`.
+- **Zahlenfelder:** Antippen markiert die ganze Zahl, die erste Ziffer ersetzt sie. Der zweite Tipp in dasselbe Feld setzt den Cursor.
+- **Längen unter Z** beginnen immer mit "L =", auch bei mehreren Längen oder Längen aus der Skizze.

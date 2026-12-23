@@ -2026,11 +2026,14 @@ export class Editor {
       const lGewaehlt = !paar && this._lWahl === el && this._amBildschirm;
       const abschn = abschnitteVon(el);
       let zeilen;
+      ctx.font = normal;
+      const einzug = '\u00a0'.repeat(Math.round(ctx.measureText('L = ').width / ctx.measureText('\u00a0').width)); // weitere Längen stehen unter der ersten
+      ctx.font = fett;
       if (istSeite) zeilen = []; // Stück und Länge stehen am Blech
-      else if (hatSeite) zeilen = kz ? [kz.laenge == null ? `${kz.stueck} × ?` : `${kz.stueck} × ${meterText(kz.laenge)} m`, kz.z != null && kz.ansicht.laengeCm != null ? `Zuschnitt ${zahlText(kz.z)} × ${zahlText(kz.ansicht.laengeCm)} cm` : 'Zuschnitt ?'] : [];
+      else if (hatSeite) zeilen = kz ? [kz.laenge == null ? `L = ${kz.stueck} × ?` : `L = ${kz.stueck} × ${meterText(kz.laenge)} m`, kz.z != null && kz.ansicht.laengeCm != null ? `Zuschnitt ${zahlText(kz.z)} × ${zahlText(kz.ansicht.laengeCm)} cm` : 'Zuschnitt ?'] : [];
       else zeilen = abschn.length === 1 && abschn[0].stueck === 1 ? [`L = ${laengeText(abschn[0])}${lageZusatz(abschn[0])}`]
-        : abschn.map(a => `${a.stueck} × ${laengeText(a)}${lageZusatz(a)}`);
-      if (lGewaehlt) zeilen.push(abschn.length ? '+ ?' : 'L = ?');
+        : abschn.map((a, i) => `${i ? einzug : 'L = '}${a.stueck} × ${laengeText(a)}${lageZusatz(a)}`); // v76: "L =" auch bei mehreren Längen (z. B. aus der Skizze)
+      if (lGewaehlt) zeilen.push(abschn.length ? `${einzug}+ ?` : 'L = ?');
       const zw = ctx.measureText(text).width;
       const stempelAb = el.konisch ? ctx.measureText('  ').width : 0, stempelBreit = el.konisch ? gr * 4.6 : 0;
       ctx.font = normal;

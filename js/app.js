@@ -632,7 +632,8 @@ function massDialog(ziel) {
     if (ort) dlg.classList.add(ort.x < window.innerWidth / 2 ? 'rechts' : 'links');
   }
   if (!dlg.open) dlg.showModal();
-  setTimeout(() => { $('massEingabe').focus(); $('massEingabe').select(); }, 50);
+  const vorher = $('massEingabe').value;
+  setTimeout(() => { $('massEingabe').focus(); if ($('massEingabe').value === vorher) $('massEingabe').select(); }, 50); // schon getippt: nichts mehr markieren
 }
 const massZu = () => { $('dlgMass').close(); editor.schenkelWaehlen(null); };
 // v68 (Stefan, 20.12.2026): Winkel in Grad oder als Meterstabwinkel. Meterstab = Öffnungswinkel zwischen den Schenkeln, Biegewinkel = 180 minus diesem.
@@ -2725,6 +2726,32 @@ $('btnKonto').onclick = async () => {
 async function entwurfSofort() {
   clearTimeout(entwurfTimer);
   await speicher.schreiben('entwurf', { daten: editor.daten(), name: $('skizzenName').value, zeit: Date.now(), offen: ungespeichert });
+}
+
+// ---------- v76 (Stefan, 23.12.2026): Zahlenfeld angetippt: die ganze Zahl ist markiert, die erste Ziffer ersetzt sie ----------
+// Der zweite Tipp in dasselbe Feld (oder ein Tipp nach dem Schreiben) setzt den Cursor, um nur einen Teil zu ändern.
+{
+  const ZAHLENFELD = 'input[inputmode="decimal"], input[inputmode="numeric"], #massEingabe, #teilListe input[inputmode]';
+  let mitCursor = null;
+  document.addEventListener('focusin', (e) => { mitCursor = null; if (e.target.matches?.(ZAHLENFELD)) e.target.select(); });
+  document.addEventListener('input', (e) => { if (e.target.matches?.(ZAHLENFELD)) mitCursor = e.target; });
+  document.addEventListener('click', (e) => {
+    const i = e.target;
+    if (!i.matches?.(ZAHLENFELD) || i.disabled) return;
+    if (mitCursor === i) { // am Tablet bleibt die Markierung beim zweiten Tipp sonst stehen
+      const n = i.value.length;
+      if (n && i.selectionStart === 0 && i.selectionEnd === n) i.setSelectionRange(n, n);
+      return;
+    }
+    i.select(); mitCursor = i;
+  });
+  // Die Übernahme des vorigen Feldes baut manche Tabellen neu auf (Winkel, Kantliste): der Tipp gilt dann dem Feld an derselben Stelle
+  document.addEventListener('mousedown', (e) => {
+    const i = e.target, dlg = i.matches?.(ZAHLENFELD) && i.closest('dialog');
+    if (!dlg) return;
+    const nr = [...dlg.querySelectorAll(ZAHLENFELD)].indexOf(i);
+    setTimeout(() => { if (!i.isConnected) dlg.querySelectorAll(ZAHLENFELD)[nr]?.focus(); }, 0);
+  }, true);
 }
 
 // ---------- v70 (Stefan, 20.12.2026): Schreibfeld für Handschrift in den Fenstern mit Zahleneingabe ----------

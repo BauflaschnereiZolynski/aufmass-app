@@ -2380,6 +2380,35 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich([z.m, z.n > vorher], [{ 0: 15, 1: 3 }, true], 'direkt daneben');
   });
 
+  await test('Fassung 76: Zahlenfeld antippen markiert die ganze Zahl; „L =“ auch bei mehreren Längen', async () => {
+    await leeren();
+    await ed(() => {
+      const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[300, 600], [900, 600], [900, 1000]], farbe: '#111111', breite: 8, masse: { 0: 20, 1: 14 } });
+      e.abschnitteSetzen(e.elemente[0], [{ stueck: 1, laenge: 12 }, { stueck: 2, laenge: 5.8 }]);
+      e._geaendert(); e.teilWaehlen(e.elemente[0]);
+    });
+    const texte = await ed(() => { const e = window.aufmassApp.editor, c = document.createElement('canvas').getContext('2d'), t = [], alt = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (x, ...r) { t.push(String(x)); return alt.call(this, x, ...r); };
+      e.zeichnen(); CanvasRenderingContext2D.prototype.fillText = alt; return t.filter(x => /\d × /.test(x)); });
+    gleich([texte[0], /^\u00a0+2 × 5,80 m$/.test(texte[1])], ['L = 1 × 12,00 m', true], 'Längen unter Z: ' + JSON.stringify(texte));
+    await p.click('#auswahlWinkel');
+    const mass = (n) => p.locator('#winkelTabelle input[data-art="mass"]').nth(n), w = (n) => p.locator('#winkelTabelle input[data-leucht="winkel"]').nth(n);
+    await mass(1).click(); await p.keyboard.type('8');
+    await mass(0).click(); await p.keyboard.type('17,5');
+    gleich([await mass(0).inputValue(), await mass(1).inputValue()], ['17,5', '8'], 'erste Ziffer ersetzt die Zahl');
+    // Winkel ändern baut die Tabelle neu: der Tipp ins nächste Feld kommt trotzdem an
+    await w(0).click(); await p.keyboard.type('80');
+    const o = await mass(1).boundingBox(); await p.mouse.click(o.x + o.width - 12, o.y + 20); await p.waitForTimeout(60);
+    await p.keyboard.type('9');
+    gleich([await w(0).inputValue(), await mass(1).inputValue()], ['80', '9'], 'nach dem Winkel');
+    // zweiter Tipp setzt den Cursor: anhängen statt ersetzen
+    await mass(0).click(); const b = await mass(0).boundingBox(); await p.waitForTimeout(600);
+    await p.mouse.click(b.x + b.width - 6, b.y + b.height / 2); await p.keyboard.type('5');
+    gleich(await mass(0).inputValue(), '17,55', 'zweiter Tipp: Cursor');
+    await p.click('#winkelAbbrechen');
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();
