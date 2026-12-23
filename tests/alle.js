@@ -2409,6 +2409,71 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.click('#winkelAbbrechen');
   });
 
+  await test('Fassung 77: Kaminkeil fragt alle Maße ab, zeichnet, lässt sich ändern und speichert DWG und DXF', async () => {
+    await leeren();
+    await p.click('#btnDetails'); await p.click('#vorlageKaminkeil');
+    gleich(await p.locator('#dlgKeil input[data-mass]').evaluateAll(l => l.map(i => i.value).join('')), '', 'keine Standardmaße');
+    wahr(await p.locator('#keilOk').isDisabled() && /Kaminecke.*Dachneigung.*Zugabe/.test(await p.textContent('#keilHinweis')), 'fehlende Maße werden genannt');
+    await p.selectOption('#keilEcke', 'rechts');
+    const werte = { neigung: '10', breite: '40', keilhoehe: '8', keiltiefe: '10', aufkantung: '15', dachblech: '25', ueberstand: '20', frei: '8', radius: '6' };
+    for (const [k, v] of Object.entries(werte)) await p.fill(`[data-mass="${k}"]`, v);
+    for (const [k, art] of [['oben', 'ohne'], ['seite', 'Umschlag'], ['dach', 'Falz'], ['rand', 'ohne']]) {
+      await p.selectOption(`[data-zugabe="${k}"]`, art);
+      if (art !== 'ohne') await p.fill(`[data-zugabe-mass="${k}"]`, '2,5');
+    }
+    gleich([await p.textContent('#keilHinweis'), await p.locator('#keilOk').isDisabled()], ['Es fehlt noch: Blechdicke.', true], 'ein Maß fehlt');
+    await p.fill('[data-mass="blech"]', '0,7');
+    gleich(await p.textContent('#keilHinweis'), 'Kaminrückseite 78,7°, Keil 16,3°, Dach 173,6°, freie Fläche 91,3°', 'Winkel wie im Muster');
+    await p.click('#keilOk');
+    const lesen = () => ed(async () => {
+      const a = window.aufmassApp, el = a.editor.elemente[0], m = await import('./js/kaminkeil.js'), d = m.verwahrungVon(el);
+      const dateien = await a.dateienErzeugen(true), cad = dateien.filter(x => /\.(dwg|dxf)$/.test(x.name));
+      const roh = await Promise.all(cad.map(async x => new Uint8Array(await x.blob.arrayBuffer())));
+      return { typ: el.typ, anzahl: a.editor.elemente.length, kontur: d.kontur.map(q => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]), korrektur: d.korrektur, namen: cad.map(x => x.name), pdf: dateien.find(x => /\.pdf$/.test(x.name)).name,
+        dwg: String.fromCharCode(...roh[0].slice(0, 6)), dxf: new TextDecoder('windows-1252').decode(roh[1]) };
+    });
+    const r = await lesen();
+    // Umriss des Musters "Kaminkeil Muster 10 Grad", ohne Biegekorrektur
+    gleich(r.kontur, [[0, 230], [-400, 230], [-425, 230], [-425, 81.15], [-435.54, -33.11], [-474.5, -279.23], [-449.81, -283.14], [-453.72, -307.84], [138.9, -401.66], [142.81, -376.97], [201.75, -4.68], [203.6, 75.3], [138.61, 76.81], [80, 136.79], [80, 230]], 'Umriss');
+    gleich([r.typ, r.anzahl, r.korrektur, r.dwg], ['verwahrung', 1, false, 'AC1015'], 'Element und DWG');
+    gleich(r.namen, [r.pdf.replace('.pdf', '.dwg'), r.pdf.replace('.pdf', '.dxf')], 'gleicher Name wie das PDF');
+    wahr(/POLYLINE/.test(r.dxf) && r.dxf.includes('Kaminrückseite') && r.dxf.trim().endsWith('EOF'), 'DXF vollständig');
+    // Maße ändern: dasselbe Detail, dickeres Blech bekommt die Biegekorrektur; ein Zurück-Schritt
+    await p.click('#auswahlVerwahrung');
+    gleich([await p.inputValue('[data-mass="keilhoehe"]'), await p.inputValue('[data-zugabe="dach"]')], ['8', 'Falz'], 'Maße stehen wieder da');
+    await p.fill('[data-mass="blech"]', '2'); await p.click('#keilOk');
+    const n = await lesen();
+    gleich([n.anzahl, n.korrektur], [1, true], 'geändert, nicht verdoppelt');
+    await ed(() => window.aufmassApp.editor.rueckgaengig());
+    gleich((await lesen()).korrektur, false, 'ein Zurück-Schritt');
+    // Radierer lässt das Detail stehen, Öffnen und Speichern erhält es
+    gleich(await ed(() => { const e = window.aufmassApp.editor, d = JSON.parse(JSON.stringify(e.daten())); e._radieren([e.elemente[0].cx, e.elemente[0].cy], false, {}); const a = e.elemente.length; e.laden(d); return [a, e.verwahrungen()[0].werte.keiltiefe]; }), [1, 10], 'Radierer und Laden');
+  });
+
+  await test('Fassung 77: Kaminkeil meldet unmögliche Eingaben, links ist das Spiegelbild, zweites Detail mit eigenem Namen', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const m = await import('./js/kaminkeil.js'), a = window.aufmassApp, o = { art: 'ohne' };
+      const w = { ecke: 'rechts', modus: 'cm', neigung: 30, breite: 60, keilhoehe: 20, keiltiefe: 30, aufkantung: 15, dachblech: 25, ueberstand: 20, frei: 8, radius: 6, blech: 0.7, zugabe: { oben: o, seite: o, dach: o, rand: o } };
+      const text = (x) => { try { m.kaminkeil({ ...w, ...x }); return ''; } catch (e) { return e.message; } };
+      const g = (x) => x * 180 / Math.PI, k = m.kaminkeilWinkel(w);
+      const zurueck = m.kaminkeilWinkel({ ...w, modus: 'winkel', keilwinkel: g(k.W), rueckwinkel: g(k.P) });
+      const spiegel = m.kaminkeil({ ...w, ecke: 'links' }).kontur.every((p, i) => Math.abs(p[0] + m.kaminkeil(w).kontur[i][0]) < 1e-9);
+      // Beispiel der Excel: Dachneigung 45,7°, Keil 21,6°, Kaminrückseite 61° ergibt Dach 171,7°
+      const excel = m.kaminkeilWinkel({ ...w, modus: 'winkel', neigung: 45.7, keilwinkel: 21.6, rueckwinkel: 61 });
+      a.editor.verwahrungSetzen(w); a.editor.verwahrungSetzen({ ...w, ecke: 'links' });
+      const seiten = a.editor.elemente.map(e => Math.floor(e.cy / 2260));
+      const namen = (await a.dateienErzeugen(true)).map(x => x.name).filter(x => x.endsWith('.dwg'));
+      return { unmoeglich: text({ modus: 'winkel', neigung: 10, keilwinkel: 21.6, rueckwinkel: 61 }), gross: text({ radius: 90 }), fehlt: text({ ueberstand: null }), summe: g(k.P + k.W + k.G + k.F), h: zurueck.h, t: zurueck.t, spiegel, excel: g(excel.G), seiten, namen };
+    });
+    wahr(/gibt es bei 10,0° Dachneigung nicht.*28,6°/.test(r.unmoeglich), 'unmögliche Winkel: ' + r.unmoeglich);
+    wahr(/Radius Innenecke ist zu groß/.test(r.gross) && r.fehlt === 'Es fehlt: Seitlicher Überstand.', r.gross + r.fehlt);
+    wahr(nahe(r.summe, 360) && nahe(r.h, 200) && nahe(r.t, 300) && r.spiegel, `Summe ${r.summe}, Höhe ${r.h}, Tiefe ${r.t}`);
+    wahr(nahe(r.excel, 171.7, 0.1), 'Excel-Beispiel ' + r.excel);
+    gleich(r.seiten, [0, 1], 'je Detail ein Blatt');
+    wahr(/ Kaminkeil 2 \d{4}-\d\d-\d\d\.dwg$/.test(r.namen[1]) && r.namen.length === 2, 'Datum am Ende: ' + r.namen);
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();

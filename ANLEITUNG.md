@@ -125,3 +125,11 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - Tests in Teilen nebeneinander: `TEIL=1/3 node tests/alle.js`, `TEIL=2/3 ...`, `TEIL=3/3 ...`.
 - **Zahlenfelder:** Antippen markiert die ganze Zahl, die erste Ziffer ersetzt sie. Der zweite Tipp in dasselbe Feld setzt den Cursor.
 - **Längen unter Z** beginnen immer mit "L =", auch bei mehreren Längen oder Längen aus der Skizze.
+
+## Fassung 77 (23.12.2026)
+- **Verwahrungen, Kaminkeil:** Neue Gruppe unter "Vorlagen". Das Fenster fragt jedes Maß ab, Standardmaße gibt es nicht. Fehlt eines, nennt die App es. Die Keilhöhe misst man senkrecht an der Kaminrückseite, die Keiltiefe entlang der Dachfläche, beide an der hohen Seite. Statt Höhe und Tiefe gehen auch die zwei Winkel der Excel, dann zeigt die App die Höhe und Tiefe dazu. Passen zwei Keile zu den Winkeln, gilt wie in der Excel der tiefere.
+- **Unmögliche Eingaben:** Lässt sich das Blech so nicht kanten, sagt die App warum und zeichnet nichts.
+- **Auf dem Blatt:** Jedes Detail kommt auf ein eigenes leeres Blatt: Umriss schwarz, Kantlinien rot, Zugaben blau, Maße grün. Markieren und "Maße ändern" öffnet das Fenster wieder. Der Radierer lässt das Detail stehen, "Löschen" über der Markierung entfernt es. In die Kantliste kommt es nicht.
+- **DWG und DXF:** Entstehen bei jedem Speichern neben dem PDF, ohne Netz und ohne Server, in mm, mit den Ebenen SCHNITT, KANTEN, ZUGABE, HILFSLINIE, MASSE, TEXT. Ein zweites Detail heißt "... Kaminkeil 2 <Datum>".
+- **Biegekorrektur:** Schröder POS3000 (r = s, K 0,335), erst wenn sie mindestens 1 mm ausmacht. Bei 0,7 mm entfällt sie.
+- Bausteine: `js/kaminkeil.js` (Rechnung, Zeichnung, DXF), `js/dwg.js` (DWG-Schreiber, AutoCAD 2000).

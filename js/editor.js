@@ -8,6 +8,7 @@ import { schraffurLinien, SCHRAFFUREN } from './schraffur.js';
 import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, seiteText, abschnitteVon, abschnitteText, laengeText, laengeGesamt, lageZusatz } from './zuschnitt.js';
 import { einstellung, stuecke, rechnen, sofort, bericht } from './verschnitt.js';
 import { tafelGroesse, tafelTitel, tafelZeichnen } from './tafelbild.js';
+import { verwahrungVon, verwahrungZeichnen } from './kaminkeil.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
@@ -84,6 +85,9 @@ function imVieleck(pt, poly) {
   return innen;
 }
 
+// Bilder und fertige Verwahrungen: ganze Fläche antippbar, der Radierer lässt sie stehen
+const istFlaeche = (el) => el.typ === 'bild' || el.typ === 'verwahrung';
+
 // Rahmen eines Elements in Blattkoordinaten
 function rahmenVon(el, editor) {
   switch (el.typ) {
@@ -93,7 +97,7 @@ function rahmenVon(el, editor) {
       const hw = Math.hypot(el.rx * c, el.ry * s), hh = Math.hypot(el.rx * s, el.ry * c);
       return { minX: el.cx - hw, minY: el.cy - hh, maxX: el.cx + hw, maxY: el.cy + hh };
     }
-    case 'bild': {
+    case 'bild': case 'verwahrung': {
       const w = el.winkel || 0, c = Math.abs(Math.cos(w)), s = Math.abs(Math.sin(w));
       const hw = (el.w * c + el.h * s) / 2, hh = (el.w * s + el.h * c) / 2;
       return { minX: el.cx - hw, minY: el.cy - hh, maxX: el.cx + hw, maxY: el.cy + hh };
@@ -119,8 +123,8 @@ function gedrehtes(orig, cx, cy, w) {
   const c = Math.cos(w), s = Math.sin(w);
   const rot = (x, y) => [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
   if (el.punkte) for (const q of el.punkte) { const [x, y] = rot(q[0], q[1]); q[0] = x; q[1] = y; }
-  if (el.typ === 'kreis' || el.typ === 'ellipse' || el.typ === 'bild') [el.cx, el.cy] = rot(el.cx, el.cy);
-  if (el.typ === 'ellipse' || el.typ === 'text' || el.typ === 'bild') el.winkel = ((el.winkel || 0) + w) % (2 * Math.PI);
+  if (el.typ === 'kreis' || el.typ === 'ellipse' || el.typ === 'bild' || el.typ === 'verwahrung') [el.cx, el.cy] = rot(el.cx, el.cy);
+  if (el.typ === 'ellipse' || el.typ === 'text' || el.typ === 'bild' || el.typ === 'verwahrung') el.winkel = ((el.winkel || 0) + w) % (2 * Math.PI);
   if (el.typ === 'text') [el.x, el.y] = rot(el.x, el.y);
   // v71 (Stefan, 20.12.2026): die Schraffur dreht mit der Fläche
   if (el.schraffur) el.schraffurDreh = ((el.schraffurDreh || 0) + w) % (2 * Math.PI);
@@ -138,7 +142,7 @@ function skaliertes(orig, ax, ay, sx, sy) {
     else { el.typ = 'ellipse'; el.rx = el.r * Math.abs(sx); el.ry = el.r * Math.abs(sy); delete el.r; }
   } else if (el.typ === 'ellipse') {
     el.cx = tx(el.cx); el.cy = ty(el.cy); el.rx *= Math.abs(sx); el.ry *= Math.abs(sy);
-  } else if (el.typ === 'bild') {
+  } else if (el.typ === 'bild' || el.typ === 'verwahrung') {
     el.cx = tx(el.cx); el.cy = ty(el.cy); el.w *= Math.abs(sx); el.h *= Math.abs(sy);
   } else if (el.typ === 'text') {
     el.x = tx(el.x); el.y = ty(el.y);
@@ -918,7 +922,7 @@ export class Editor {
     if (n.includes('n')) sy = (r.maxY - p[1]) / h;
     if (n.length === 2) { const s = Math.max(sx, sy); sx = s; sy = s; } // Ecke: gleiches Verhältnis
     // v68 (Stefan, 20.12.2026): Kantteile und bemaßte Umrisse wachsen auch an den Seitenpunkten als Ganzes, Winkel und Maße bleiben
-    else if (this.auswahl.some(el => istBauteil(el) || (istUmriss(el) && (el.summe || (el.seiten && Object.keys(el.seiten).length))))) { const s = n === 'e' || n === 'w' ? sx : sy; sx = s; sy = s; }
+    else if (this.auswahl.some(el => el.typ === 'verwahrung' || istBauteil(el) || (istUmriss(el) && (el.summe || (el.seiten && Object.keys(el.seiten).length))))) { const s = n === 'e' || n === 'w' ? sx : sy; sx = s; sy = s; }
     sx = Math.max(sx, 0.05); sy = Math.max(sy, 0.05);
     a.orig.forEach((o, i) => {
       const el = this.auswahl[i];
@@ -1023,7 +1027,7 @@ export class Editor {
       const p = lasso[0];
       const tol = Math.max(14 / this.view.s, 8);
       const rueck = [...this.elemente].reverse();
-      const el = rueck.find(x => x.typ !== 'bild' && this._trifft(x, p, tol)) || rueck.find(x => x.typ === 'bild' && this._trifft(x, p, tol));
+      const el = rueck.find(x => !istFlaeche(x) && this._trifft(x, p, tol)) || rueck.find(x => istFlaeche(x) && this._trifft(x, p, tol));
       this.auswahl = el ? [el] : [];
     } else {
       // Rahmen oder Lasso: kurzer, fast gerader Zug = Rechteck aus Anfang und Ende
@@ -1054,7 +1058,7 @@ export class Editor {
     if (!r) { this.hooks.onAuswahl?.(null); return; }
     const v = this.view;
     const tipp = this._tippOrt && Date.now() - this._tippOrt.t < 700 ? this._tippOrt : null;
-    this.hooks.onAuswahl?.({ tipp, x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length,
+    this.hooks.onAuswahl?.({ tipp, x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length, verwahrung: this.auswahl.length === 1 && this.auswahl[0].typ === 'verwahrung',
       kantteil: this.auswahlKantteil(), konisch: this.auswahlKonisch(), summe: this.auswahlSumme(), tabelle: this.auswahl.length === 1 && !!this.schenkelTabelle(this.auswahl[0]), ansicht: this.auswahlAnsicht(), grundriss: this.auswahlGrundriss(), verbindbar: this.auswahlVerbindbar().length >= 2 });
   }
 
@@ -1218,6 +1222,35 @@ export class Editor {
     this.einpassen();
     this.zeichnen();
   }
+  /**
+   * v77: Verwahrung (Kaminkeil) aus ihren Maßen aufs Blatt. Neu: groß in die Mitte des ersten leeren Blatts.
+   * Vorhanden (alt): gleicher Platz und gleicher Maßstab, neue Maße. Ein Zurück-Schritt.
+   */
+  verwahrungSetzen(werte, alt = null) {
+    const el = { typ: 'verwahrung', art: 'kaminkeil', werte: JSON.parse(JSON.stringify(werte)), winkel: 0 };
+    const gr = (e) => { const r = verwahrungVon(e).rahmen; return [r.maxX - r.minX, r.maxY - r.minY]; };
+    const [b, h] = gr(el);
+    this._sichern();
+    const ziel = alt && this.elemente.includes(alt) ? alt : null;
+    if (ziel) {
+      const f = ziel.w / gr(ziel)[0];
+      Object.assign(ziel, { werte: el.werte, w: b * f, h: h * f });
+    } else {
+      const platz = BLATT_HOEHE - KOPF_HOEHE, f = Math.min((BLATT_BREITE - 160) / b, (platz - 160) / h);
+      let nr = 0;
+      while (this.elemente.some(x => { const r = this._rahmen(x); return r.maxY > nr * SEITE && r.minY < nr * SEITE + BLATT_HOEHE; })) nr++;
+      Object.assign(el, { cx: BLATT_BREITE / 2, cy: nr * SEITE + KOPF_HOEHE + platz / 2 - 20, w: b * f, h: h * f });
+      this.elemente.push(el);
+      const v = this.view, r = this.canvas.getBoundingClientRect();
+      v.ox = r.width / 2 - el.cx * v.s; v.oy = r.height / 2 - el.cy * v.s;
+    }
+    this.auswahl = [ziel || el];
+    this._geaendert();
+    this._auswahlMelden();
+    return ziel || el;
+  }
+  verwahrungen() { return this.elemente.filter(el => el.typ === 'verwahrung'); }
+
   /** Wartet, bis alle eingefügten Bilder geladen sind (vor dem Export) */
   async bilderBereit() {
     const ids = new Set(this.elemente.filter(e => e.typ === 'bild').map(e => e.bild));
@@ -2695,7 +2728,7 @@ export class Editor {
   _radieren(p, teil = false, akt = this.aktuell) {
     const tol = Math.max(12 / this.view.s, 8);
     for (let i = this.elemente.length - 1; i >= 0; i--) {
-      if (this.elemente[i].typ !== 'bild' && this._trifft(this.elemente[i], p, tol)) {
+      if (!istFlaeche(this.elemente[i]) && this._trifft(this.elemente[i], p, tol)) {
         if (!akt.geloescht) { this._sichern(); akt.geloescht = true; }
         const el = this.elemente[i];
         const reste = teil ? this._strichTeilen(el, p, tol * 1.3) : null;
@@ -2755,7 +2788,7 @@ export class Editor {
   _trifft(el, p, tol) {
     const t = tol + (el.breite || 0) / 2;
     switch (el.typ) {
-      case 'bild': {
+      case 'bild': case 'verwahrung': {
         const w = -(el.winkel || 0), dx = p[0] - el.cx, dy = p[1] - el.cy;
         const lx = dx * Math.cos(w) - dy * Math.sin(w), ly = dx * Math.sin(w) + dy * Math.cos(w);
         return Math.abs(lx) < el.w / 2 + tol && Math.abs(ly) < el.h / 2 + tol;
@@ -3058,6 +3091,15 @@ export class Editor {
       if (el.winkel) ctx.rotate(el.winkel);
       if (img && img.complete && img.naturalWidth) ctx.drawImage(img, -el.w / 2, -el.h / 2, el.w, el.h);
       else { ctx.strokeStyle = '#aab'; ctx.lineWidth = 4; ctx.strokeRect(-el.w / 2, -el.h / 2, el.w, el.h); }
+      ctx.restore();
+      return;
+    }
+    if (el.typ === 'verwahrung') {
+      ctx.save();
+      ctx.translate(el.cx, el.cy);
+      if (el.winkel) ctx.rotate(el.winkel);
+      try { const d = verwahrungVon(el); verwahrungZeichnen(ctx, d, el.w / (d.rahmen.maxX - d.rahmen.minX)); }
+      catch { ctx.strokeStyle = '#aab'; ctx.lineWidth = 4; ctx.strokeRect(-el.w / 2, -el.h / 2, el.w, el.h); }
       ctx.restore();
       return;
     }
