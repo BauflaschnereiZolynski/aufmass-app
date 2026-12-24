@@ -141,7 +141,7 @@ function zeichnung(m, Lz, cad) {
   if (!cad) { // Profil (Querschnitt) daneben, im Maßstab der Abwicklung
     const x0 = rechts + 4 * H, y0 = s + ha - ha, fall = a * Math.tan(n);
     const P = [[x0, y0 + ha], [x0, y0], [x0 + a, y0 - fall], [x0 + a, y0 - fall - t], ...(um > 0 ? [[x0 + a - um * Math.SQRT1_2, y0 - fall - t + um * Math.SQRT1_2]] : [])];
-    if (sm > 0) { const e = P[4], d = 0.45 * H * Math.SQRT1_2, l = sm * Math.SQRT1_2; P.push([e[0] + d, e[1] + d], [e[0] + d + l, e[1] + d - l]); } // Rand liegt innen am Umschlag an, mit Abstand gezeichnet
+    if (sm > 0) { const e = P[4], d = Math.max(0.15 * H, Math.min(0.45 * H, (um - sm) * 0.7)) * Math.SQRT1_2, l = sm * Math.SQRT1_2; P.push([e[0] + d, e[1] + d], [e[0] + d + l, e[1] + d - l]); } // Rand liegt innen am Umschlag an, mit Abstand gezeichnet
     P.forEach((p, i) => { if (i) linie(P[i - 1], p, 'SCHNITT'); });
     text('Profil', [x0 + a / 2, y0 + ha + 2.2 * H]);
     text(cm(ha), [x0 - 1.6 * H, y0 + ha / 2], 0, 'MASSE'); text(cm(s), [x0 + a / 2, y0 - fall / 2 + 1.3 * H], -n, 'MASSE'); text(cm(t), [x0 + a + 1.6 * H, y0 - fall - t / 2], 0, 'MASSE');
