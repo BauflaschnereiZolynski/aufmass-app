@@ -236,14 +236,14 @@ export function verwahrungZeichnen(ctx, d, f) {
   const X = (x) => (x - mx) * f, Y = (y) => (my - y) * f;
   ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const e of d.elemente) {
-    ctx.strokeStyle = ctx.fillStyle = FARBEN[e.ebene];
+    ctx.strokeStyle = ctx.fillStyle = e.falte ? FARBEN.ZUGABE : FARBEN[e.ebene]; // zugedrückte Falte: blau, durchgezogen
     ctx.lineWidth = e.ebene === 'SCHNITT' ? 7 : e.ebene === 'KANTEN' ? 4.5 : 2.5;
     if (e.typ === 'text') {
       ctx.save(); ctx.translate(X(e.x), Y(e.y)); if (e.winkel) ctx.rotate(-e.winkel);
       ctx.font = `${e.hoehe * f * 1.3}px sans-serif`; ctx.textAlign = e.links ? 'left' : 'center'; ctx.fillText(e.text, 0, 0); ctx.restore();
       continue;
     }
-    ctx.setLineDash(e.ebene === 'KANTEN' ? [28, 12] : e.ebene === 'HILFSLINIE' ? [10, 12] : []);
+    ctx.setLineDash(e.ebene === 'KANTEN' && !e.falte ? [28, 12] : e.ebene === 'HILFSLINIE' ? [10, 12] : []);
     ctx.beginPath();
     if (e.typ === 'bogen') ctx.arc(X(e.x), Y(e.y), e.r * f, -e.von, -e.bis, true);
     else bogenPunkte(e.punkte).forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))));

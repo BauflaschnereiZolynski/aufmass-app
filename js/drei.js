@@ -63,7 +63,7 @@ function netzAusFlaechen(flaechen) {
 
 /** Fensterbank; lange Bänke werden für das Bild gekürzt (kurz = true) */
 export function bankNetz(werte) {
-  const hoch = werte.ausladung + werte.tropfkante + werte.hinten, lang = Math.min(werte.laenge, 3.5 * hoch);
+  const hoch = werte.ausladung + werte.tropfkante + werte.hinten + 2 * werte.seite, lang = Math.min(werte.laenge, 3.5 * hoch);
   return { ...netzAusFlaechen(bankFlaechen({ ...werte, laenge: lang })), kurz: lang < werte.laenge };
 }
 

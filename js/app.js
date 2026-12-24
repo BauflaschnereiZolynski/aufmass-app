@@ -10,7 +10,7 @@ import * as profile from './profile.js';
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, meterstabZuGrad, gradZuMeterstab, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
 import { preiseLaden, materialWaehlen, preisZeilen } from './preis.js';
 import { ZUGABEN, fehlendeAngaben, kaminkeil, verwahrungVon, dxfSchreiben } from './kaminkeil.js';
-import { BANK_MASSE, bankFehlt, fensterbank } from './fensterbank.js';
+import { BANK_MASSE, BANK_STANDARD, bankFehlt, fensterbank } from './fensterbank.js';
 import { Ansicht3d, materialFarbe, keilNetz, bankNetz, konischNetz } from './drei.js';
 import { dwgSchreiben } from './dwg.js';
 import { pdfAusCanvas } from './pdf.js';
@@ -1019,7 +1019,7 @@ function bankPruefen() {
   let text = '', gut = false;
   if (fehlt.length) text = 'Es fehlt noch: ' + fehlt.join(', ') + '.';
   else {
-    try { const m = fensterbank(w).masse; text = `Zuschnitt ${z(m.zuschnitt)} x ${z(m.gesamt)} cm, Kantwinkel vorn und hinten ${m.kante.toFixed(1).replace('.', ',')}°.`; gut = true; } catch (e) { text = e.message; }
+    try { const m = fensterbank(w).masse; text = `Zuschnitt ${z(m.zuschnitt)} x ${z(m.gesamt)} cm, Kantwinkel vorn und hinten ${m.kante.toFixed(1).replace('.', ',')}°` + (m.sa > 0 ? `, Faltlinie vorn ${(m.falte * 180 / Math.PI).toFixed(1).replace('.', ',')}°.` : '.'); gut = true; } catch (e) { text = e.message; }
   }
   h.textContent = text; h.classList.toggle('fehler', !gut && !fehlt.length);
   $('bankOk').disabled = !gut;
@@ -1027,7 +1027,7 @@ function bankPruefen() {
 }
 function bankDialog(el = null) {
   bankZiel = el;
-  for (const i of bankFelder()) { const x = el?.werte?.[i.dataset.mass]; i.value = x == null ? '' : String(x).replace('.', ','); }
+  for (const i of bankFelder()) { const x = (el?.werte || BANK_STANDARD)[i.dataset.mass]; i.value = x == null ? '' : String(x).replace('.', ','); }
   $('bankOk').textContent = el ? 'Übernehmen' : 'Zeichnen';
   bankPruefen();
   $('dlgBank').showModal();
@@ -1049,7 +1049,7 @@ const cmText = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
 function dreiDialog(el) {
   let netz, titel, info = '', blick = [-35, 28];
   try {
-    if (el.typ === 'verwahrung' && el.art === 'fensterbank') { netz = bankNetz(el.werte); titel = 'Fensterbank'; blick = [35, 24]; }
+    if (el.typ === 'verwahrung' && el.art === 'fensterbank') { netz = bankNetz(el.werte); titel = 'Fensterbank'; blick = [-145, 24]; }
     else if (el.typ === 'verwahrung') { netz = keilNetz(verwahrungVon(el), el.werte.ecke === 'links'); titel = 'Kaminkeil'; info = `Kaminecke ${el.werte.ecke}. `; blick = [el.werte.ecke === 'links' ? 150 : -150, 30]; }
     else {
       const teile = editor.profilEcht(el), ende = editor.konischEnde(el), k = editor.kantliste().find(x => x.el === el);

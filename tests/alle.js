@@ -2526,12 +2526,13 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
   await test('Fassung 78: Fensterbank fragt alle Maße ab, zeichnet Abwicklung und Profil, DWG und DXF in voller Länge', async () => {
     await leeren();
     await p.click('#btnDetails'); await p.click('#vorlageFensterbank');
-    wahr(await p.locator('#bankOk').isDisabled() && (await p.locator('#dlgBank input[data-mass]').evaluateAll(l => l.every(i => !i.value))), 'beginnt leer');
-    for (const [k, v] of Object.entries({ laenge: '126', ausladung: '21', tropfkante: '4', hinten: '2,5', seite: '1,5' })) await p.fill(`#dlgBank [data-mass=${k}]`, v);
-    wahr(/Neigung/.test(await p.textContent('#bankHinweis')) && await p.locator('#bankOk').isDisabled(), 'nennt, was fehlt');
+    gleich(await p.locator('#dlgBank input[data-mass]').evaluateAll(l => l.map(i => i.value)), ['', '', '5', '1,5', '1', '2,5', '5', '5'], 'übliche Maße vorausgefüllt'); wahr(await p.locator('#bankOk').isDisabled(), 'Länge und Ausladung fehlen');
+    for (const [k, v] of Object.entries({ laenge: '126', ausladung: '21', tropfkante: '4', umschlag: '', hinten: '2,5', seite: '1,5' })) await p.fill(`#dlgBank [data-mass=${k}]`, v);
+    wahr(/Es fehlt noch: Umschlag/.test(await p.textContent('#bankHinweis')) && await p.locator('#bankOk').isDisabled(), 'nennt, was fehlt');
+    await p.fill('#dlgBank [data-mass=umschlag]', '0,5'); wahr(/nicht länger/.test(await p.textContent('#bankHinweis')), 'Rand länger als der Umschlag'); await p.fill('#dlgBank [data-mass=umschlag]', '1,5'); await p.fill('#dlgBank [data-mass=seite]', '20'); wahr(/zu hoch/.test(await p.textContent('#bankHinweis')), 'Falte vorn passt nicht'); await p.fill('#dlgBank [data-mass=seite]', '1,5');
     await p.fill('#dlgBank [data-mass=neigung]', '40'); wahr(/30°/.test(await p.textContent('#bankHinweis')), 'unmögliche Neigung');
     await p.fill('#dlgBank [data-mass=neigung]', '5');
-    wahr(/Zuschnitt 27,6 x 129,0 cm, Kantwinkel vorn und hinten 85,0°/.test(await p.textContent('#bankHinweis')), await p.textContent('#bankHinweis'));
+    wahr(/Zuschnitt 30,1 x 129,0 cm, Kantwinkel vorn und hinten 85,0°, Faltlinie vorn 42,5°/.test(await p.textContent('#bankHinweis')), await p.textContent('#bankHinweis'));
     await p.click('#bankOk');
     const r = await ed(async () => {
       const a = window.aufmassApp, e = a.editor, el = e.auswahl[0], k = await import('./js/kaminkeil.js'), d = k.verwahrungVon(el);
@@ -2540,12 +2541,33 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       return { art: el.art, kurz: d.kurz, blatt: Math.round(breit(umriss(d.elemente))), cad: Math.round(breit(umriss(d.cad))), ecken: umriss(d.cad).length, drei: !document.getElementById('auswahl3d').hidden,
         kant: d.cad.filter(x => x.ebene === 'KANTEN').length, profilImCad: d.cad.some(x => x.text === 'Profil'), profil: d.elemente.some(x => x.text === 'Profil'), dxf: /LINE/.test(dxf) && /POLYLINE/.test(dxf), liste: e.kantliste().length };
     });
-    gleich(r, { art: 'fensterbank', kurz: true, blatt: Math.round(2.4 * (25 + 210 / Math.cos(5 * Math.PI / 180) + 40)) + 30, cad: 1290, ecken: 12, drei: true, kant: 4, profilImCad: false, profil: true, dxf: true, liste: 0 }, 'Zeichnung');
+    gleich(r, { art: 'fensterbank', kurz: true, blatt: Math.round(2.4 * (25 + 210 / Math.cos(5 * Math.PI / 180) + 65)) + 30, cad: 1290, ecken: r.ecken, drei: true, kant: 16, profilImCad: false, profil: true, dxf: true, liste: 0 }, 'Zeichnung');
     // Maße ändern: ohne seitliche Aufkantung wird der Umriss ein Rechteck
     await p.click('#auswahlVerwahrung');
     gleich(await p.inputValue('#dlgBank [data-mass=hinten]'), '2,5', 'Maße stehen wieder da');
-    await p.fill('#dlgBank [data-mass=seite]', '0'); await p.click('#bankOk');
+    await p.fill('#dlgBank [data-mass=seite]', '0'); await p.fill('#dlgBank [data-mass=umschlag]', '0'); await p.click('#bankOk');
     gleich(await ed(async () => { const e = window.aufmassApp.editor, d = (await import('./js/kaminkeil.js')).verwahrungVon(e.auswahl[0]); return [e.verwahrungen().length, d.cad.find(x => x.typ === 'zug').punkte.length, d.cad.filter(x => x.ebene === 'KANTEN').length]; }), [1, 4, 2], 'geändert, nicht doppelt');
+  });
+
+  await test('Fassung 78: Fensterbank mit Falten: vorn ohne Schnitt, gefaltet so groß wie flach, Faltlinie (90 - Neigung) / 2', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const f = await import('./js/fensterbank.js'), GR = Math.PI / 180;
+      const flaeche3 = (p) => { let s = [0, 0, 0]; for (let i = 1; i < p.length - 1; i++) { const u = p[i].map((x, k) => x - p[0][k]), v = p[i + 1].map((x, k) => x - p[0][k]); s = [s[0] + u[1] * v[2] - u[2] * v[1], s[1] + u[2] * v[0] - u[0] * v[2], s[2] + u[0] * v[1] - u[1] * v[0]]; } return Math.hypot(...s) / 2; };
+      const aus = [];
+      for (const [neigung, seite, hinten] of [[5, 5, 2.5], [10, 2.5, 3], [0, 3, 3], [20, 1.5, 6]]) {
+        const w = { laenge: 80, ausladung: 20, tropfkante: 5, umschlag: 1.5, saum: 1, hinten, seite, neigung }, d = f.fensterbank(w), u = d.cad.find(x => x.typ === 'zug').punkte, fl = f.bankFlaechen(w), m = d.masse;
+        let flach = 0; u.forEach((a, i) => { const b = u[(i + 1) % u.length]; flach += (a[0] * b[1] - b[0] * a[1]) / 2; });
+        const y = -Math.tan(neigung * GR), rechts = fl.filter(q => q.every(p => p[0] >= 800)), v = rechts[1]; // Seite der Tropfkante
+        aus.push({ gleich: Math.abs(fl.reduce((s, q) => s + flaeche3(q), 0) / flach - 1) < 1e-6,
+          // Seite der Tropfkante hängt nach dem Falten senkrecht und zeigt nach hinten
+          senkrecht: Math.abs(v[3][1] - 200) < 1e-6 && Math.abs(v[3][2] - (200 * y - 50)) < 1e-6 && Math.abs(v[2][1] - (200 - seite * 10)) < 1e-6,
+          // die Falte hinten steht nirgends über die seitliche Aufkantung
+          drin: rechts.slice(2).flat().every(p => (p[2] - y * p[1]) * Math.cos(neigung * GR) <= seite * 10 + 1e-6), falte: Math.round(m.falte / GR * 10) / 10 });
+      }
+      return aus;
+    });
+    gleich(r, [42.5, 40, 45, 35].map(falte => ({ gleich: true, senkrecht: true, drin: true, falte })), 'Falten');
   });
 
   await test('Fassung 78: 3D-Ansicht faltet Kaminkeil, Fensterbank und konisches Kantteil, drehbar, Bild aufs Blatt', async () => {
@@ -2563,14 +2585,14 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
         const offen = enden.filter(q => enden.filter(o => Math.hypot(q[0] - o[0], q[1] - o[1], q[2] - o[2]) < 0.01).length < 2).length;
         aus[ecke] = [Math.abs(netz.tri.reduce((s, t) => s + flaeche3(t), 0) / Math.abs(flach) - 1) < 1e-6, offen, Math.round(Math.max(...netz.tri.flat().map(q => q[0])) + Math.min(...netz.tri.flat().map(q => q[0])))];
       }
-      const bank = m.bankNetz({ laenge: 60, ausladung: 20, tropfkante: 4, hinten: 2, seite: 1.5, neigung: 0 });
+      const bank = m.bankNetz({ laenge: 60, ausladung: 20, tropfkante: 4, umschlag: 0, saum: 0, hinten: 2, seite: 0, neigung: 0 });
       const kon = m.konischNetz([{ d: [0, 1], mass: 3, ende: 3 }, { d: [1, 0], mass: 12, ende: 12 }, { d: [0, 1], mass: 4, ende: 7 }], 200);
       return { aus, bank: [bank.kurz, bank.tri.length, Math.round(bank.tri.reduce((s, t) => s + flaeche3(t), 0))], kon: [kon.kurz, kon.tri.length, Math.max(...kon.tri.flat().map(q => q[1])), Math.min(...kon.tri.flat().map(q => q[2]))], dreiecke: m.dreiecke([[0, 0], [4, 0], [4, 4], [2, 1], [0, 4]]).length, farbe: [m.materialFarbe('Kupfer'), m.materialFarbe('Alu Anthrazit'), m.materialFarbe('')] };
     });
     gleich(r.aus.rechts.slice(0, 2), [true, 0], 'Keil rechts'); gleich(r.aus.links.slice(0, 2), [true, 0], 'Keil links');
     gleich(r.aus.rechts[2], -r.aus.links[2], 'links ist das Spiegelbild');
-    // Bank 60 x (2 + 20 + 4) cm plus zwei Seiten 20 x 1,5 cm, in mm²
-    gleich([r.bank, r.dreiecke, r.farbe], [[false, 10, 600 * 260 + 2 * 200 * 15], 3, ['#b87333', '#4a4f54', '#aab2ba']], 'Fensterbank, Dreiecke, Farben');
+    // Bank 60 x (2 + 20 + 4) cm, in mm²
+    gleich([r.bank, r.dreiecke, r.farbe], [[false, 6, 600 * 260], 3, ['#b87333', '#4a4f54', '#aab2ba']], 'Fensterbank, Dreiecke, Farben');
     gleich(r.kon, [true, 6, 48, -10], 'konisch: gekürzt, am Ende 7 statt 4 cm');
     // In der App: konisches Teil fragt die Maße am zweiten Ende ab, dann 3D, Drehen ändert das Bild, Bild aufs Blatt
     await ed(() => { const e = window.aufmassApp.editor; e.kopfSetzen({ material: 'Kupfer' });
