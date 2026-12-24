@@ -133,3 +133,13 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - **DWG und DXF:** Entstehen bei jedem Speichern neben dem PDF, ohne Netz und ohne Server, in mm, mit den Ebenen SCHNITT, KANTEN, ZUGABE, HILFSLINIE, MASSE, TEXT. Ein zweites Detail heißt "... Kaminkeil 2 <Datum>".
 - **Biegekorrektur:** Schröder POS3000 (r = s, K 0,335), erst wenn sie mindestens 1 mm ausmacht. Bei 0,7 mm entfällt sie.
 - Bausteine: `js/kaminkeil.js` (Rechnung, Zeichnung, DXF), `js/dwg.js` (DWG-Schreiber, AutoCAD 2000).
+
+## Fassung 78 (24.12.2026)
+- **Kantprüfung:** Ein gelbes Dreieck am Z-Kästchen weist auf ein Teil hin, das die Maschine so nicht kantet: Stück über 6,40 m, Zuschnitt über 1,25 m, Biegewinkel über 135°, Schenkel unter 1 cm. Umschläge zählen nicht. Antippen zeigt den Grund, die Kantliste auch. Gesperrt wird nichts, im PDF steht es nicht. Eine Kollision mit der Maschine prüft die App nicht.
+- **Blechdicke:** Neues Feld im Blattkopf. Hinweis bei Stahl über 2, Edelstahl über 1, Alu und Kupfer über 3 mm. Für Zink gibt es keinen Maschinenwert.
+- **Preis:** Knopf in der Kantliste, nur wenn das Konto die Preisdatei im Büro-Ordner lesen darf (`preisDatei` in `js/config.js`) und Kantteile da sind. Rechnung je Meter: Zuschnitt x €/m² plus Kantzeit. Steht nie auf Blatt oder PDF. Preise nur in SharePoint pflegen, nie in diesem Ordner.
+- Bausteine: `js/kantpruefung.js`, `js/preis.js`.
+- **Fensterbank:** Neue Vorlage unter "Vorlagen", Gruppe Verwahrungen. Fragt Länge, Ausladung (waagrecht), Tropfkante, Aufkantung hinten und seitlich (0 = ohne) und Neigung ab, Standardmaße gibt es nicht. Aufs Blatt kommen Abwicklung (Ecken ausgeklinkt) und Profil, lange Bänke gekürzt mit Bruchlinie. DWG und DXF haben die volle Länge. Zuschnitt = Summe der Außenmaße, ohne Biegekorrektur. In die Kantliste kommt sie nicht.
+- **3D:** Knopf "3D" über der Markierung bei Kaminkeil, Fensterbank und konischen Kantteilen. Mit dem Finger drehen, Farbe nach dem Material im Blattkopf. "Bild aufs Blatt" legt die Ansicht als Bild aufs Blatt, so kommt sie ins PDF.
+- **Konisch:** Beim ersten "3D" fragt die App die Schenkelmaße am zweiten Ende ab. Sie stehen danach als "Ende 2" in der Kantliste (Fenster und PDF). "Konisch aus" löscht sie.
+- Bausteine: `js/fensterbank.js`, `js/drei.js` (eigener Rechner mit Tiefenspeicher, keine fremde Bibliothek).

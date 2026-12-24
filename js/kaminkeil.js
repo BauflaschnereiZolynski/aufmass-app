@@ -3,6 +3,8 @@
 // Dieselben Elemente gehen aufs Blatt, ins PDF, in die DXF und in die DWG. Rechenweg geprüft gegen die Excel "Multilang"
 // (Winkel) und ein 3D-Modell (23.12.2026). Keine Standardmaße: Jedes Maß wird bei jedem Detail abgefragt (Stefan, 23.12.2026).
 
+import { fensterbank } from './fensterbank.js';
+
 const GRAD = Math.PI / 180;
 const zahl = (w, stellen = 1) => w.toFixed(stellen).replace('.', ',');
 const cm = (mm) => zahl(mm / 10);
@@ -83,7 +85,7 @@ export function kaminkeilWinkel(w) {
   const n = [kreuz(richt[0], richt[1]), kreuz(richt[1], richt[2]), kreuz(x, u), kreuz(richt[3], richt[0])].map(v => v.map(c => c / laenge(v)));
   const kante = (a, b, l) => Math.atan2(punkt3(kreuz(a, b), l), punkt3(a, b)) / GRAD;
   const biegung = [kante(n[3], n[0], richt[0]), kante(n[0], n[1], richt[1]), kante(n[1], n[2], richt[2]), kante(n[2], n[3], richt[3])];
-  return { A, B, h, t, P, W, G, F, psi, biegung };
+  return { A, B, h, t, P, W, G, F, psi, biegung, richt, n }; // richt, n: Kantlinien und Flächennormalen im Raum (für die 3D-Ansicht)
 }
 
 const schneidet = (a, b, c, d) => {
@@ -220,10 +222,10 @@ export function kaminkeil(w) {
 }
 
 const fertig = new Map();
-/** Abwicklung zu einem Element des Blatts, gemerkt, damit das Zeichnen flüssig bleibt. */
+/** Abwicklung zu einem Element des Blatts, gemerkt, damit das Zeichnen flüssig bleibt. art: 'kaminkeil' (auch ohne Angabe) oder 'fensterbank' (v78). */
 export function verwahrungVon(el) {
-  const k = JSON.stringify(el.werte);
-  if (!fertig.has(k)) { if (fertig.size > 40) fertig.clear(); fertig.set(k, kaminkeil(el.werte)); }
+  const bank = el.art === 'fensterbank', k = (bank ? 'b' : 'k') + JSON.stringify(el.werte);
+  if (!fertig.has(k)) { if (fertig.size > 40) fertig.clear(); fertig.set(k, bank ? fensterbank(el.werte) : kaminkeil(el.werte)); }
   return fertig.get(k);
 }
 

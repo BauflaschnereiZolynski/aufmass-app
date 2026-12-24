@@ -2474,6 +2474,131 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(/ Kaminkeil 2 \d{4}-\d\d-\d\d\.dwg$/.test(r.namen[1]) && r.namen.length === 2, 'Datum am Ende: ' + r.namen);
   });
 
+  await test('Fassung 78: Kantprüfung weist nur hin (Länge, Zuschnitt, Winkel, Schenkel, Blechdicke), Umschläge zählen nicht', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const a = window.aufmassApp, e = a.editor, L = { farbe: '#111111', breite: 8, typ: 'linienzug' };
+      e.kopfSetzen({ material: 'Kupfer', blechdicke: 0.6 });
+      const gut = { ...L, punkte: [[300, 600], [900, 600], [900, 1000]], masse: { 0: 20, 1: 14 }, laenge: 6.4, teilung: { aus: true } };
+      const lang = { ...L, punkte: [[300, 1200], [900, 1200], [900, 1500]], masse: { 0: 90, 1: 40 }, laenge: 6.4, zugabe: 5, teilung: { aus: true } };
+      const geteilt = { ...L, punkte: [[1300, 600], [1900, 600], [1900, 1000]], masse: { 0: 20, 1: 0.8 }, laenge: 12 };
+      const spitz = { ...L, punkte: [[1300, 1300], [1900, 1300], [1500, 1500]], masse: { 0: 20, 1: 14 } };
+      const umschlag = { ...L, punkte: [[2200, 600], [2700, 600], [2700, 618], [2640, 618]], ohneMass: [1], masse: { 0: 20, 2: 0.8 } };
+      e.elemente.push(gut, lang, geteilt, spitz, umschlag); e._geaendert(); e.zeichnen();
+      const h = e.kantPruefung(), t = (el) => h.get(el) || [];
+      const gelb = e._pLabels.map(l => e.elemente.indexOf(l.el));
+      const dicke = [['Zink', 5], ['Ugitop', 0.7], ['Ugitop', 1.5], ['Stahl verzinkt', 2.5], ['Edelstahl', 1.5], ['Alu Anthrazit', 3]].map(([material, blechdicke]) => { e.kopfSetzen({ material, blechdicke }); return e.dickeHinweis(); });
+      e.kopfSetzen({ material: 'Kupfer', blechdicke: 0.6 });
+      return { gut: t(gut), lang: t(lang), geteilt: t(geteilt), spitz: t(spitz), umschlag: t(umschlag), gelb, dicke, text: e.materialText() };
+    });
+    gleich([r.gut, r.umschlag, r.text], [[], [], 'Kupfer 0,6 mm'], 'nichts auffällig');
+    gleich(r.lang, ['Länge 6,45 m: Die Maschine kantet höchstens 6,40 m', 'Zuschnitt 130 cm: Der Anschlag reicht bis 125 cm'], 'Länge mit Zugabe, Zuschnitt');
+    gleich(r.geteilt, ['Schenkel 0,8 cm: unter 1 cm schwer zu greifen'], 'geteilte Länge zählt je Stück');
+    wahr(r.spitz.length === 1 && /^Biegewinkel 153°/.test(r.spitz[0]), 'Winkel: ' + r.spitz);
+    gleich(r.gelb, [1, 2, 3], 'gelbe Dreiecke am Blatt');
+    gleich(r.dicke.map(t => t.split(':')[0]), ['', '', 'Edelstahl 1,5 mm', 'Stahl 2,5 mm', 'Edelstahl 1,5 mm', ''], 'Blechdicke');
+    await p.click('#btnKantliste');
+    gleich([await p.locator('#kantTabelle .kantHinweisZeile').count(), await p.locator('#kantDicke').isVisible(), await p.locator('#kantPreisKnopf').isVisible()], [4, false, false], 'Kantliste; ohne Büro-Recht kein Preis-Knopf');
+    await p.click('#kantZu');
+    // Blattkopf: Blechdicke eintragen, falsche Eingabe wird abgelehnt
+    await ed(() => window.aufmassApp.editor.hooks.onKopfAntippen());
+    gleich(await p.inputValue('#kopfDicke'), '0,6', 'Blechdicke steht da');
+    await p.fill('#kopfDicke', 'dick'); await p.click('#kopfOk');
+    wahr(await p.locator('#dlgKopf').isVisible(), 'falsche Eingabe');
+    await p.fill('#kopfDicke', '0,7 mm'); await p.click('#kopfOk');
+    gleich(await ed(() => { const e = window.aufmassApp.editor, d = JSON.parse(JSON.stringify(e.daten())); const s = e.kopf.blechdicke; delete d.kopf.blechdicke; e.laden(d); const n = e.kopf.blechdicke ?? null; e.kopfSetzen({ material: '' }); return [s, n]; }), [0.7, null], 'gemerkt, gehört zur Zeichnung');
+  });
+
+  await test('Fassung 78: Preis je Kantteil rechnet wie der Fertigungskalkulator, nur mit Preisdatei, nie im PDF', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const m = await import('./js/preis.js');
+      // Beispielwerte, keine echten Preise
+      const p = m.preiseLesen(JSON.stringify({ stand: 'Test', satz: 60, minJeMeter: 5, material: [{ name: 'Titanzink', dicke: 0.7, ek: 2, kgm2: 5, zuschlag: 1.5, passt: ['Zink'] }, { name: 'Kupfer', dicke: 0.6, ek: 10, kgm2: 5, zuschlag: 1 }, { name: 'Kupfer', dicke: 1, ek: 10, kgm2: 9, zuschlag: 1 }, { name: 'ohne Preis', dicke: 1, ek: 0, kgm2: 9, zuschlag: 1 }] }));
+      const z = m.preisZeilen([{ pos: 1, name: 'A', z: 40, stueck: 2, meter: 6 }, { pos: 2, name: '', z: null, stueck: 1, meter: 3 }, { pos: 3, name: '', z: 40, stueck: 1, meter: null }], p, p.material[0]);
+      return { anzahl: p.material.length, kaputt: [m.preiseLesen('x'), m.preiseLesen('{}')], wahl: [['Zink', null], ['zink', 0.8], ['Kupfer', 1], ['Kupfer', null], ['', 0.7]].map(([a, b]) => m.materialWaehlen(p, a, b)), z, ohne: await m.preiseLaden() };
+    });
+    gleich([r.anzahl, r.kaputt, r.wahl, r.ohne], [3, [null, null], [0, -1, 2, 1, -1], null], 'Material finden, ohne Anmeldung keine Preise');
+    // 0,40 m Zuschnitt x 15 €/m² = 6 € plus 5 Minuten zu 60 €/h = 5 € je Meter
+    gleich(r.z.map(x => [x.jeMeter, x.summe]), [[11, 66], [null, null], [11, null]], 'Rechnung');
+  });
+
+  await test('Fassung 78: Fensterbank fragt alle Maße ab, zeichnet Abwicklung und Profil, DWG und DXF in voller Länge', async () => {
+    await leeren();
+    await p.click('#btnDetails'); await p.click('#vorlageFensterbank');
+    wahr(await p.locator('#bankOk').isDisabled() && (await p.locator('#dlgBank input[data-mass]').evaluateAll(l => l.every(i => !i.value))), 'beginnt leer');
+    for (const [k, v] of Object.entries({ laenge: '126', ausladung: '21', tropfkante: '4', hinten: '2,5', seite: '1,5' })) await p.fill(`#dlgBank [data-mass=${k}]`, v);
+    wahr(/Neigung/.test(await p.textContent('#bankHinweis')) && await p.locator('#bankOk').isDisabled(), 'nennt, was fehlt');
+    await p.fill('#dlgBank [data-mass=neigung]', '40'); wahr(/30°/.test(await p.textContent('#bankHinweis')), 'unmögliche Neigung');
+    await p.fill('#dlgBank [data-mass=neigung]', '5');
+    wahr(/Zuschnitt 27,6 x 129,0 cm, Kantwinkel vorn und hinten 85,0°/.test(await p.textContent('#bankHinweis')), await p.textContent('#bankHinweis'));
+    await p.click('#bankOk');
+    const r = await ed(async () => {
+      const a = window.aufmassApp, e = a.editor, el = e.auswahl[0], k = await import('./js/kaminkeil.js'), d = k.verwahrungVon(el);
+      const umriss = (l) => l.find(x => x.typ === 'zug').punkte, breit = (u) => Math.max(...u.map(q => q[0])) - Math.min(...u.map(q => q[0]));
+      const dxf = new TextDecoder('latin1').decode(k.dxfSchreiben(d.cad));
+      return { art: el.art, kurz: d.kurz, blatt: Math.round(breit(umriss(d.elemente))), cad: Math.round(breit(umriss(d.cad))), ecken: umriss(d.cad).length, drei: !document.getElementById('auswahl3d').hidden,
+        kant: d.cad.filter(x => x.ebene === 'KANTEN').length, profilImCad: d.cad.some(x => x.text === 'Profil'), profil: d.elemente.some(x => x.text === 'Profil'), dxf: /LINE/.test(dxf) && /POLYLINE/.test(dxf), liste: e.kantliste().length };
+    });
+    gleich(r, { art: 'fensterbank', kurz: true, blatt: Math.round(2.4 * (25 + 210 / Math.cos(5 * Math.PI / 180) + 40)) + 30, cad: 1290, ecken: 12, drei: true, kant: 4, profilImCad: false, profil: true, dxf: true, liste: 0 }, 'Zeichnung');
+    // Maße ändern: ohne seitliche Aufkantung wird der Umriss ein Rechteck
+    await p.click('#auswahlVerwahrung');
+    gleich(await p.inputValue('#dlgBank [data-mass=hinten]'), '2,5', 'Maße stehen wieder da');
+    await p.fill('#dlgBank [data-mass=seite]', '0'); await p.click('#bankOk');
+    gleich(await ed(async () => { const e = window.aufmassApp.editor, d = (await import('./js/kaminkeil.js')).verwahrungVon(e.auswahl[0]); return [e.verwahrungen().length, d.cad.find(x => x.typ === 'zug').punkte.length, d.cad.filter(x => x.ebene === 'KANTEN').length]; }), [1, 4, 2], 'geändert, nicht doppelt');
+  });
+
+  await test('Fassung 78: 3D-Ansicht faltet Kaminkeil, Fensterbank und konisches Kantteil, drehbar, Bild aufs Blatt', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const m = await import('./js/drei.js'), k = await import('./js/kaminkeil.js');
+      const flaeche3 = (t) => { const u = t[1].map((x, i) => x - t[0][i]), v = t[2].map((x, i) => x - t[0][i]); return Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2; };
+      const aus = {};
+      for (const ecke of ['rechts', 'links']) {
+        const d = k.kaminkeil({ ecke, modus: 'cm', neigung: 30, breite: 40, keilhoehe: 12, keiltiefe: 30, aufkantung: 15, dachblech: 20, ueberstand: 15, frei: 4, radius: 1, blech: 0.7, zugabe: { oben: { art: 'ohne' }, seite: { art: 'Falz', mass: 3 }, dach: { art: 'Umschlag', mass: 2 }, rand: { art: 'ohne' } } });
+        const netz = m.keilNetz(d, ecke === 'links'), u = k.bogenPunkte(d.kontur);
+        let flach = 0; u.forEach((a, i) => { const b = u[(i + 1) % u.length]; flach += (a[0] * b[1] - b[0] * a[1]) / 2; });
+        // gefaltet bleibt die Fläche gleich, und der Rand ist rundum geschlossen (kein Riss an den Kantlinien)
+        const rand = netz.kanten.slice().filter(s => !(Math.hypot(...s[0]) < 1e-9)), enden = rand.flat();
+        const offen = enden.filter(q => enden.filter(o => Math.hypot(q[0] - o[0], q[1] - o[1], q[2] - o[2]) < 0.01).length < 2).length;
+        aus[ecke] = [Math.abs(netz.tri.reduce((s, t) => s + flaeche3(t), 0) / Math.abs(flach) - 1) < 1e-6, offen, Math.round(Math.max(...netz.tri.flat().map(q => q[0])) + Math.min(...netz.tri.flat().map(q => q[0])))];
+      }
+      const bank = m.bankNetz({ laenge: 60, ausladung: 20, tropfkante: 4, hinten: 2, seite: 1.5, neigung: 0 });
+      const kon = m.konischNetz([{ d: [0, 1], mass: 3, ende: 3 }, { d: [1, 0], mass: 12, ende: 12 }, { d: [0, 1], mass: 4, ende: 7 }], 200);
+      return { aus, bank: [bank.kurz, bank.tri.length, Math.round(bank.tri.reduce((s, t) => s + flaeche3(t), 0))], kon: [kon.kurz, kon.tri.length, Math.max(...kon.tri.flat().map(q => q[1])), Math.min(...kon.tri.flat().map(q => q[2]))], dreiecke: m.dreiecke([[0, 0], [4, 0], [4, 4], [2, 1], [0, 4]]).length, farbe: [m.materialFarbe('Kupfer'), m.materialFarbe('Alu Anthrazit'), m.materialFarbe('')] };
+    });
+    gleich(r.aus.rechts.slice(0, 2), [true, 0], 'Keil rechts'); gleich(r.aus.links.slice(0, 2), [true, 0], 'Keil links');
+    gleich(r.aus.rechts[2], -r.aus.links[2], 'links ist das Spiegelbild');
+    // Bank 60 x (2 + 20 + 4) cm plus zwei Seiten 20 x 1,5 cm, in mm²
+    gleich([r.bank, r.dreiecke, r.farbe], [[false, 10, 600 * 260 + 2 * 200 * 15], 3, ['#b87333', '#4a4f54', '#aab2ba']], 'Fensterbank, Dreiecke, Farben');
+    gleich(r.kon, [true, 6, 48, -10], 'konisch: gekürzt, am Ende 7 statt 4 cm');
+    // In der App: konisches Teil fragt die Maße am zweiten Ende ab, dann 3D, Drehen ändert das Bild, Bild aufs Blatt
+    await ed(() => { const e = window.aufmassApp.editor; e.kopfSetzen({ material: 'Kupfer' });
+      e.elemente.push({ typ: 'linienzug', farbe: '#111111', breite: 8, punkte: [[500, 700], [500, 1000], [1100, 1000], [1100, 1300]], masse: { 0: 3, 1: 12, 2: 4 }, laenge: 2 });
+      e._geaendert(); e.auswahl = [e.elemente[0]]; e._auswahlMelden(); });
+    wahr(await p.locator('#auswahl3d').isHidden(), 'ohne Konisch kein 3D');
+    await p.click('#auswahlKonisch');
+    await p.click('#auswahl3d');
+    wahr(await p.locator('#konischOk').isDisabled(), 'gleiche Maße sind nicht konisch');
+    await p.locator('#konischZeilen input').nth(2).fill('7');
+    await p.click('#konischOk');
+    wahr(/Anfang 3 \/ 12 \/ 4 cm, Ende 3 \/ 12 \/ 7 cm/.test(await p.textContent('#dreiInfo')), await p.textContent('#dreiInfo'));
+    const farbig = () => p.evaluate(() => { const c = document.getElementById('dreiBild'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, s = 0; for (let i = 0; i < d.length; i += 4) if (d[i] !== 255 || d[i + 1] !== 255) { n++; s += i % 9973; } return [n, s]; });
+    const vor = await farbig();
+    wahr(vor[0] > 5000, 'Bild gezeichnet: ' + vor);
+    const b = await p.locator('#dreiBild').boundingBox();
+    await p.mouse.move(b.x + 100, b.y + 100); await p.mouse.down(); await p.mouse.move(b.x + 260, b.y + 140, { steps: 3 }); await p.mouse.up();
+    wahr((await farbig())[1] !== vor[1], 'Drehen ändert das Bild');
+    await p.click('#dreiAufsBlatt');
+    gleich(await ed(() => { const e = window.aufmassApp.editor; return [e.elemente.filter(x => x.typ === 'bild').length, e.konischEnde(e.elemente[0])]; }), [1, [3, 12, 7]], 'Bild liegt auf dem Blatt');
+    await p.click('#btnKantliste');
+    gleich(await p.textContent('#kantTabelle .konischEnde'), 'Ende 2: 3 / 12 / 7', 'Kantliste');
+    await p.click('#kantZu');
+    // Konisch aus: Maße am Ende sind weg, die Verwahrung zeigt 3D ohne Rückfrage
+    await ed(() => { const e = window.aufmassApp.editor; e.auswahl = [e.elemente[0]]; e.auswahlKonischSetzen(false); });
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].konischMasse ?? null), null, 'Konisch aus');
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();

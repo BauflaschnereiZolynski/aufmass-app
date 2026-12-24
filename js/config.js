@@ -26,6 +26,9 @@ export const CONFIG = {
   // Eigene Standardprofile (für alle Geräte)
   profilDatei: '10_Vorlagen/Aufmass_App/Eigene_Profile.json',
 
+  // v78: Preise für Kantteile. Liegt in einem Ordner, den nur das Büro öffnen kann; ohne Recht erscheint kein Preis-Knopf.
+  preisDatei: '01_Verwaltung/Kantteil_Preise.json',
+
   // v67: Zurück-Knopf oben links: Adresse des Dashboards je Bibliothek ('' = Baustellen), relativ zur Zeichen-App
   dashboards: { '': 'dashboard/', gutachter: 'gutachter/' },
   // v67: PDF-Leser für "Einzeichnen" (liegt beim Dashboard, wird nur bei Bedarf geladen)

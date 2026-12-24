@@ -319,3 +319,17 @@ table.kant button.teilKnopf.an { background: #dbe8f7; border-color: var(--akzent
 #keilHinweis { min-height: 20px; margin: 10px 0 0; }
 #keilHinweis.fehler { color: #b3261e; font-weight: 600; }
 @media (max-width: 560px) { .keilRaster { grid-template-columns: 1fr; } }
+
+/* v78: Kantprüfung (nur Hinweis) und Preis (nur Büro) in der Kantliste */
+.kantHinweisZeile { display: block; width: fit-content; max-width: 340px; margin: 4px 0 0; padding: 3px 8px; font-size: 13px; line-height: 1.3; color: #3d2e00; background: #ffe89a; border-left: 4px solid #e0a800; border-radius: 4px; }
+p.kantHinweisZeile { max-width: none; margin: 8px 0; }
+.kantHinweisZeile[hidden] { display: none; }
+#kantPreis { border-top: 2px solid #1f3a5f; margin-top: 8px; padding-top: 4px; }
+#kantPreis h3 { margin: 10px 0 6px; font-size: 17px; color: var(--blau); }
+#preisTabelle { width: auto; min-width: 60%; }
+/* v78: 3D-Ansicht, Fensterbank, konische Teile */
+#dreiBild { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--rand); border-radius: 10px; background: #fff; touch-action: none; cursor: grab; }
+#dreiInfo, #bankHinweis, #konischHinweis { min-height: 20px; margin: 10px 0 0; }
+#bankHinweis.fehler { color: #b3261e; font-weight: 600; }
+#dlgKonisch .keilZeile { grid-template-columns: 1fr 110px; }
+.konischEnde { margin-top: 3px; font-size: 13px; color: #c62828; }

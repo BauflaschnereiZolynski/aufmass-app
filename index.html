@@ -107,6 +107,7 @@
     <button id="auswahlSumme" title="Gesamtlänge dieses Umrisses: Seitenmaße in Metern, Summe daneben (für die Abrechnung)" hidden>Gesamtlänge ein</button>
     <button id="auswahlWinkel" title="Längen und Winkel der Schenkel ändern, Umschlag kennzeichnen" hidden>Bemaßen</button>
     <button id="auswahlVerwahrung" title="Maße dieser Verwahrung ändern" hidden>Maße ändern</button>
+    <button id="auswahl3d" title="Das gekantete Blech im Raum zeigen, drehbar" hidden>3D</button>
     <button id="auswahlLaenge" title="Längen und Abschnitte dieses Kantteils, mit Lage (z. B. Traufe Nord)" hidden>Länge</button>
     <button id="auswahlStil" title="Aktuelle Farbe und Stärke übernehmen">Farbe/Stärke</button>
     <button id="auswahlLoeschen" class="warn" title="Markiertes löschen">Löschen</button>
@@ -165,7 +166,7 @@
     <label class="haken"><input type="checkbox" id="spPng"> Bild (PNG)</label>
     <label class="haken"><input type="checkbox" id="spZeichnung" checked> Zeichnung zum Weiterbearbeiten (.aufmass)</label>
   </details>
-  <p id="spCad" class="hinweis" hidden>Kaminkeil: DWG und DXF werden mitgespeichert.</p>
+  <p id="spCad" class="hinweis" hidden>Kaminkeil und Fensterbank: DWG und DXF werden mitgespeichert.</p>
   <p id="spHinweis" class="hinweis"></p>
   <div class="knoepfe">
     <span class="luecke"></span>
@@ -187,6 +188,7 @@
   <p id="kantHinweis" class="hinweis"></p>
   <div class="kantRollen">
   <div class="tabelleRahmen"><table id="kantTabelle" class="kant"></table></div>
+  <p id="kantDicke" class="kantHinweisZeile" hidden></p>
   <p id="kantSumme" class="hinweis"></p>
   <section id="kantZuschnitt" hidden>
     <h3>Zuschnitt</h3>
@@ -194,8 +196,15 @@
     <div class="zsZeile"><label><input type="checkbox" id="teilenAn"> Bleche teilen über</label><input id="teilenMax" inputmode="decimal" autocomplete="off" aria-label="Längstes Blech in Metern"><span>m,</span><label for="teilenUeber">Überlappung je Stoß</label><input id="teilenUeber" inputmode="decimal" autocomplete="off"><span>cm</span></div>
     <div id="zuschnittErgebnis"></div>
   </section>
+  <section id="kantPreis" hidden>
+    <h3>Preis (nur Büro, steht nicht im PDF)</h3>
+    <div class="zsZeile"><label for="preisMaterial">Material</label><select id="preisMaterial" class="filter"></select></div>
+    <div class="tabelleRahmen"><table id="preisTabelle" class="kant"></table></div>
+    <p id="preisSumme" class="hinweis"></p>
+  </section>
   </div>
   <div class="knoepfe">
+    <button id="kantPreisKnopf" class="klein" hidden>Preis</button>
     <span class="luecke"></span>
     <button id="kantZu">Schließen</button>
   </div>
@@ -330,6 +339,43 @@
   </div>
 </dialog>
 
+<!-- Dialog: Vorlage Fensterbank (v78). Alle Felder beginnen leer. -->
+<dialog id="dlgBank" class="dlg">
+  <h2 tabindex="-1" autofocus>Fensterbank</h2>
+  <div id="bankRaster" class="keilRaster"></div>
+  <p id="bankHinweis" class="hinweis"></p>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="bankAbbrechen">Abbrechen</button>
+    <button id="bankOk" class="primaer">Zeichnen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: konisches Kantteil, Maße am zweiten Ende (v78) -->
+<dialog id="dlgKonisch" class="dlg">
+  <h2 tabindex="-1" autofocus>Konisch: Maße am zweiten Ende</h2>
+  <div id="konischZeilen"></div>
+  <p id="konischHinweis" class="hinweis"></p>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="konischAbbrechen">Abbrechen</button>
+    <button id="konischOk" class="primaer">3D zeigen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: 3D-Ansicht (v78) -->
+<dialog id="dlg3d" class="dlg gross">
+  <h2 id="dreiTitel" tabindex="-1" autofocus>3D</h2>
+  <canvas id="dreiBild"></canvas>
+  <p id="dreiInfo" class="hinweis"></p>
+  <div class="knoepfe">
+    <button id="dreiMasse" hidden>Maße zweites Ende</button>
+    <button id="dreiAufsBlatt" title="Legt dieses Bild auf das Blatt, es kommt mit ins PDF">Bild aufs Blatt</button>
+    <span class="luecke"></span>
+    <button id="dreiZu" class="primaer">Schließen</button>
+  </div>
+</dialog>
+
 <!-- Dialog: Maß -->
 <dialog id="dlgMass" class="dlg">
   <h2 id="massTitel">Maß</h2>
@@ -434,6 +480,7 @@
     <option value="__frei">Anderes …</option>
   </select></label>
   <input id="kopfMaterialFrei" class="filter" autocomplete="off" placeholder="Material eingeben" hidden>
+  <label>Blechdicke (mm) <input id="kopfDicke" class="filter" inputmode="decimal" autocomplete="off" placeholder="z. B. 0,7"></label>
   <label>Datum <output id="kopfDatum"></output></label>
   <label>Erstellt von <output id="kopfErsteller"></output></label>
   <p class="hinweis">Datum und Ersteller füllt die App selbst. Kunde und Baustelle kommen aus dem Projektordner.</p>
