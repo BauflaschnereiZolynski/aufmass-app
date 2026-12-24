@@ -2653,24 +2653,28 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const f = await import('./js/falze.js'), k = await import('./js/kaminkeil.js'), v = await import('./js/pdfvektor.js'), GR = 180 / Math.PI;
       const bau = (form, neigung) => f.falzvorlage({ form, ...f.FALZE[form].standard, ...(neigung != null ? { neigung } : {}) });
       const hat = (d, x, y) => d.elemente.some(e => e.ebene === 'SCHNITT' && e.punkte?.some(q => Math.hypot(q[0] - x, q[1] - y) < 0.6));
-      // Eckpunkte der Broschüre (Dachneigung 29°), Unterfalz rechts: Kantung bei 94
-      const ecken = { vorgekantet: [[0, 60], [0, 45], [25, 45], [25, 13.9], [45, 2.9], [69, 60], [69, 13.9], [59, 13.9]], einlaufend: [[0, 45], [25, 45], [37, 25], [45, 25], [69, 43], [59, 25]] };
+      // Eckpunkte der Broschüre (Dachneigung 29°), Unterfalz rechts: Kantung bei 94. Umschläge schräg gekürzt, damit sie umgelegt vor der Aufkantung enden (24.12.)
+      const ecken = { vorgekantet: [[0, 60], [0, 45], [25, 45], [25, 13.9], [45, 2.9], [69, 60], [69, 13.9], [59, 8.3]], einlaufend: [[0, 45], [25, 45], [25, 40.3], [37, 21], [45, 21], [69, 40.3], [59, 24.2]], wand: [[45, -5], [37, -1.5], [59, 5], [59, -5], [0, 175], [94, 175]] };
       const fehlt = Object.entries(ecken).flatMap(([form, l]) => l.filter(q => !hat(bau(form, 29), ...q)).map(q => [form, ...q]));
       // Falte flach zusammengelegt: 180° minus zweimal das Stück zwischen den Linien
       const offen = [0, 10, 22, 45].map(n => { const [a, b] = f.faltWinkel(n); return [Math.round((Math.PI - 2 * (b - a)) * GR), Math.round(a * GR)]; });
       // alle Formen und Neigungen ohne ungültige Zahlen
       const kaputt = [];
       for (const form of ['wand', 'vorgekantet', 'einlaufend']) for (let n = 0; n <= 60; n += 5) {
-        try { const d = f.falzvorlage({ form, ...f.FALZE[form].standard, auf: 250, neigung: n }); if (!d.elemente.every(e => (e.punkte || [[e.x, e.y]]).flat().every(Number.isFinite)) || d.rahmen.maxY > 275) kaputt.push([form, n]); } catch (e) { kaputt.push([form, n, e.message]); }
+        try { const d = f.falzvorlage({ form, ...f.FALZE[form].standard, auf: 250, neigung: n }); if (!d.elemente.every(e => (e.punkte || [[e.x, e.y]]).flat().every(Number.isFinite)) || d.rahmen.maxY > 300) kaputt.push([form, n]); } catch (e) { kaputt.push([form, n, e.message]); }
       }
       // Kontrollmaß und Falzhöhe im PDF: Blatteinheit 0,1 mm, Umrechnung genau 72 / 25,4
       const d = bau('wand', 22), blatt = f.schabloneBlatt(d), ctx = new v.PdfKontext(() => null, blatt[1] * 72 / 25.4);
       f.schabloneZeichnen(ctx, d, blatt, k.verwahrungZeichnen);
       const mass = +ctx.ops[0].split(' ')[0], strecke = ctx.ops.map(o => /^([\d.]+) ([\d.]+) m$/.exec(o)).filter(Boolean).length;
       const linie = ctx.ops.findIndex((o, i) => / m$/.test(o) && / l$/.test(ctx.ops[i + 1] || '') && Math.abs(parseFloat(ctx.ops[i + 1]) - parseFloat(o) - 1000) < 0.01);
-      return { fehlt, offen, kaputt, faktor: Math.round(mass * 1e3) / 1e3, linie: linie > 0 && strecke > 10, gross: f.schabloneBlatt(f.falzvorlage({ form: 'wand', ...f.FALZE.wand.standard, auf: 250, neigung: 10 })) };
+      // Linienregel: nach vorne durchgezogen, nach hinten gestrichelt; Bezeichnungen nie in der Zeichnung; DXF und DWG mit einzelnen Strichen
+      const arten = Object.keys(f.FALZE).map(form => { const d = bau(form, form === 'traufe' ? null : 22), k = d.elemente.filter(e => e.ebene === 'KANTEN'); return [k.every(e => !!e.vorn !== !!e.hinten), k.filter(e => e.hinten).length, d.cad.length > d.elemente.length]; });
+      const innen = Object.keys(f.FALZE).flatMap(form => { const d = bau(form, form === 'traufe' ? null : 22), g = d.elemente.filter(e => e.ebene === 'SCHNITT' && e.punkte).flatMap(e => e.punkte), y = g.map(p => p[1]), x = g.map(p => p[0]);
+        return d.elemente.filter(e => e.typ === 'text' && e.x > Math.min(...x) && e.x < Math.max(...x) && e.y > Math.min(...y) && e.y < Math.max(...y)).map(e => form + ' ' + e.text); });
+      return { arten, innen, fehlt, offen, kaputt, faktor: Math.round(mass * 1e3) / 1e3, linie: linie > 0 && strecke > 10, gross: f.schabloneBlatt(f.falzvorlage({ form: 'wand', ...f.FALZE.wand.standard, auf: 250, neigung: 10 })) };
     });
-    gleich(r, { fehlt: [], offen: [[90, 90], [100, 100], [112, 112], [135, 135]], kaputt: [], faktor: 0.283, linie: true, gross: [297, 420] }, 'Falze');
+    gleich(r, { arten: [[true, 6, true], [true, 5, true], [true, 5, true], [true, 7, true]], innen: [], fehlt: [], offen: [[90, 90], [100, 100], [112, 112], [135, 135]], kaputt: [], faktor: 0.283, linie: true, gross: [297, 420] }, 'Falze');
   });
 
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {

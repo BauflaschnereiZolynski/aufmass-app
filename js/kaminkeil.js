@@ -231,20 +231,22 @@ export function verwahrungVon(el) {
 }
 
 const FARBEN = { SCHNITT: '#111111', KANTEN: '#c62828', ZUGABE: '#1565c0', HILFSLINIE: '#8a8f98', MASSE: '#2e7d32', TEXT: '#111111' };
+// Falze (v79): vorn = durchgezogen, hinten = gestrichelt. Ohne Angabe: Kantlinie gestrichelt, Falte durchgezogen
+const gestrichelt = (e) => e.ebene === 'KANTEN' && !e.vorn && (!e.falte || !!e.hinten);
 /** Auf Blatt oder PDF zeichnen: Mitte des Details im Ursprung, f = Blatteinheiten je mm, strich = Faktor für die Strichstärke. */
 export function verwahrungZeichnen(ctx, d, f, strich = 1) {
   const mx = (d.rahmen.minX + d.rahmen.maxX) / 2, my = (d.rahmen.minY + d.rahmen.maxY) / 2;
   const X = (x) => (x - mx) * f, Y = (y) => (my - y) * f;
   ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const e of d.elemente) {
-    ctx.strokeStyle = ctx.fillStyle = e.falte ? FARBEN.ZUGABE : FARBEN[e.ebene]; // zugedrückte Falte: blau, durchgezogen
+    ctx.strokeStyle = ctx.fillStyle = e.falte || e.zange ? FARBEN.ZUGABE : FARBEN[e.ebene]; // zugedrückte Falte: blau
     ctx.lineWidth = strich * (e.ebene === 'SCHNITT' ? 7 : e.ebene === 'KANTEN' ? 4.5 : 2.5);
     if (e.typ === 'text') {
       ctx.save(); ctx.translate(X(e.x), Y(e.y)); if (e.winkel) ctx.rotate(-e.winkel);
       ctx.font = `${e.hoehe * f * 1.3}px sans-serif`; ctx.textAlign = e.links ? 'left' : 'center'; ctx.fillText(e.text, 0, 0); ctx.restore();
       continue;
     }
-    ctx.setLineDash(e.ebene === 'KANTEN' && !e.falte ? [28, 12] : e.ebene === 'HILFSLINIE' ? [10, 12] : []);
+    ctx.setLineDash(gestrichelt(e) ? [28, 12] : e.zange ? [3, 9] : e.ebene === 'HILFSLINIE' ? [10, 12] : []);
     ctx.beginPath();
     if (e.typ === 'bogen') ctx.arc(X(e.x), Y(e.y), e.r * f, -e.von, -e.bis, true);
     else bogenPunkte(e.punkte).forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))));
