@@ -53,7 +53,7 @@ const z = (n) => { const t = (Math.round(n * 100) / 100).toFixed(2); return t.re
 const zf = (n) => (Math.round(n * 1000) / 1000).toString();
 
 export class PdfKontext {
-  constructor(bildNr) {
+  constructor(bildNr, hoehe = H) {
     this._bildNr = bildNr; // (img) => Name des Bildes im PDF, z. B. "Im3"
     this.ops = [];
     this._stapel = [];
@@ -65,7 +65,7 @@ export class PdfKontext {
     this.globalAlpha = 1; this._strich = [];
     // Blatteinheiten (0,1 mm, y nach unten) auf die PDF-Seite (Punkt, y nach oben)
     const s = B / 2970;
-    this.ops.push(`${zf(s)} 0 0 ${zf(-s)} 0 ${z(H)} cm`);
+    this.ops.push(`${zf(s)} 0 0 ${zf(-s)} 0 ${z(hoehe)} cm`);
   }
 
   // ----- Zustand -----
@@ -187,10 +187,11 @@ function titelHex(t) {
 /**
  * @param {number} anzahl Seitenzahl
  * @param {(ctx: PdfKontext, seite: number) => void} zeichne zeichnet eine Seite in Blatteinheiten (2970 x 2100)
- * @param {object} info {titel, autor}
+ * @param {object} info {titel, autor, blatt: [Breite, Höhe] in mm (ohne Angabe A4 quer)}
  * @returns {Promise<Blob>} application/pdf
  */
 export async function pdfVektor(anzahl, zeichne, info = {}) {
+  const [breit, hoch] = info.blatt ? info.blatt.map(x => Math.round(x * 72 / 25.4 * 100) / 100) : [B, H];
   // Bilder: jedes nur einmal im PDF, als JPEG, lange Seite höchstens 2000 Pixel
   const bilder = new Map();
   const bildNr = (img) => {
@@ -221,7 +222,7 @@ export async function pdfVektor(anzahl, zeichne, info = {}) {
   };
   const inhalte = [];
   for (let i = 0; i < anzahl; i++) {
-    const ctx = new PdfKontext(bildNr);
+    const ctx = new PdfKontext(bildNr, hoch);
     zeichne(ctx, i);
     while (ctx._stapel.length) ctx.restore();
     const roh = enc.encode(ctx.ops.join('\n'));
@@ -252,7 +253,7 @@ export async function pdfVektor(anzahl, zeichne, info = {}) {
   const xobj = bildListe.length ? ` /XObject << ${bildListe.map((b, i) => `/${b.name} ${ersteBildNr + i} 0 R`).join(' ')} >>` : '';
   inhalte.forEach((inh, i) => {
     const sNr = seitenNr(i);
-    obj(sNr, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${B} ${H}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >>${xobj} >> /Contents ${sNr + 1} 0 R${notizenAuf(i)} >>`);
+    obj(sNr, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${breit} ${hoch}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >>${xobj} >> /Contents ${sNr + 1} 0 R${notizenAuf(i)} >>`);
     obj(sNr + 1, `<< /Length ${inh.bytes.length}${inh.filter} >>`, inh.bytes);
   });
   const gesamt = ersteSeitenNr + anzahl * 2;

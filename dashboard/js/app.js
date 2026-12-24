@@ -1028,7 +1028,9 @@ function aktionenZeichnen(o) {
   }
   const a = o.aktionen || [];
   if (a.includes('aufmass')) knopf('Neues Aufmaß', aufmassOeffnen, true);
-  if (a.includes('foto')) knopf('Foto aufnehmen', () => $('wahlFoto').click(), !a.includes('aufmass'));
+  if (a.includes('abnahme')) knopf('Abnahme', () => formular('abnahme'), true);
+  if (a.includes('regie')) knopf('Regiebericht', () => formular('regie'), true);
+  if (a.includes('foto')) knopf('Foto aufnehmen', () => $('wahlFoto').click(), !a.includes('aufmass') && !a.includes('abnahme'));
   if (a.includes('galerie')) knopf('Aus Galerie', () => $('wahlGalerie').click());
   if (a.includes('notiz')) knopf('Neue Notiz', notizDialog, true);
   if (a.includes('datei')) knopf('Datei hinzufügen', () => $('wahlDatei').click(), a.length === 1);
@@ -1788,13 +1790,14 @@ async function dateienSpeichern(dateien, namen) {
     }
   } catch (e) {
     melden(sp.gesperrt(e) ? 'Kein Schreibrecht in diesem Ordner.' : `Speichern fehlgeschlagen: ${e.message}`, 7000);
-    return;
+    return false;
   } finally {
     wartenZeigen();
   }
   melden(fehler ? `${fehler} nicht hochgeladen. Die Datei bleibt auf dem Gerät und steht im Ordner mit "Fehler".`
     : gemerkt ? `${gemerkt} ohne Netz gemerkt, wird später hochgeladen.` : `${gespeichert} gespeichert.`, fehler ? 7000 : undefined);
   ordnerZeichnen();
+  return true; // liegt im Ordner oder wartet auf dem Gerät
 }
 
 // Fotokategorien stehen im Dateinamen, zwischen Baustelle und Uhrzeit: "Foto <Baustelle> Mangel Riss im Blech 083000 2026-12-14.jpg"
@@ -1850,6 +1853,17 @@ $('dlgNotiz').addEventListener('close', () => {
   const blob = new Blob([kopf + text + '\n'], { type: 'text/plain;charset=utf-8' });
   dateienSpeichern([blob], () => `Notiz ${zustand.baustelle} ${uhrzeit(d).slice(0, 4)} ${datumHeute(d)}.txt`);
 });
+
+/** v38: Abnahmeprotokoll oder Regiebericht mit Unterschrift; das PDF kommt in den offenen Ordner */
+async function formular(art) {
+  const d = aktDaten(), baustelle = zustand.baustelle, pfad = ordnerPfad(aktOrdner());
+  let m;
+  try { m = await import('./formulare.js'); } catch { melden('Das Formular lässt sich gerade nicht laden. Bitte mit Netz noch einmal öffnen.', 7000); return; }
+  m.formularOeffnen(art, {
+    pfad, baustelle, projektNr: aktNr(), kunde: d?.kunde || '', adresse: adresseText(d), datum: datumHeute(), monteur: graph.angemeldet()?.name || '',
+    speichern: (blob, titel, datum) => dateienSpeichern([blob], () => `${titel} ${sauber(baustelle).slice(0, 60).trim()} ${uhrzeit().slice(0, 4)} ${datum}.pdf`),
+  });
+}
 
 async function aufmassOeffnen(zeichnung, vorlage = null) {
   const ziel = new URL(CONFIG.aufmassUrl, location.href);

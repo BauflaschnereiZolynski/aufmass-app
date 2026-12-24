@@ -8,6 +8,7 @@ import { schraffurLinien, SCHRAFFUREN } from './schraffur.js';
 import { istBauteil, kannBauteil, zuschnitt, zahlText, handGueltig, schenkelListe, schenkelStrecke, bauteilForm, kantliste, ansichtenVon, istUmriss, umrissSumme, meterText, seiteText, abschnitteVon, abschnitteText, laengeText, laengeGesamt, lageZusatz } from './zuschnitt.js';
 import { einstellung, stuecke, rechnen, sofort, bericht } from './verschnitt.js';
 import { tafelGroesse, tafelTitel, tafelZeichnen } from './tafelbild.js';
+import { kantHinweise, dickeHinweis } from './kantpruefung.js';
 import { verwahrungVon, verwahrungZeichnen } from './kaminkeil.js';
 import { CONFIG } from './config.js';
 
@@ -458,8 +459,8 @@ export class Editor {
     // v52: Schreiben hat Vorrang. Mitten in einer geschriebenen Zahl zählt eine Anzeige unter der Stiftspitze nicht als Ziel,
     // und mit dem Stift im Freihand-Werkzeug wird eine Anzeige nur angetippt, nicht gezogen (Ziehen wird zum Strich).
     const stiftSchreibt = e.pointerType === 'pen' && this.werkzeug === 'stift';
-    if (ziel && stiftSchreibt && (ziel.zTipp || ziel.lTipp || ziel.sTipp) && this.hooks.schreibtBei?.(p)) ziel = null;
-    if (ziel && (ziel.infoTipp || ziel.handLabel || ziel.wTipp || ziel.zTipp || ziel.lTipp || ziel.sTipp)) {
+    if (ziel && stiftSchreibt && (ziel.pTipp || ziel.zTipp || ziel.lTipp || ziel.sTipp) && this.hooks.schreibtBei?.(p)) ziel = null;
+    if (ziel && (ziel.infoTipp || ziel.pTipp || ziel.handLabel || ziel.wTipp || ziel.zTipp || ziel.lTipp || ziel.sTipp)) {
       this.aktuell = { id: e.pointerId, ...ziel, start: p };
       // v58: Das Positionskästchen (Zeile Pos./Z und die Längenzeilen) lässt sich auch mit dem Stift verschieben.
       // Nur über der Summen-Anzeige am Grundriss bleibt Ziehen mit dem Stift Schrift.
@@ -737,7 +738,7 @@ export class Editor {
     } else if (a.mTipp) {
       // nicht gezogen: Maßfenster (v66: auch mit dem Stift im Werkzeug Auswahl)
       this._massFragen(a.mTipp);
-    } else if (a.infoTipp || a.handLabel || a.wTipp || a.zTipp || a.lTipp || a.sTipp || a.kopfTipp) {
+    } else if (a.infoTipp || a.pTipp || a.handLabel || a.wTipp || a.zTipp || a.lTipp || a.sTipp || a.kopfTipp) {
       this._tippAusfuehren(a);
     }
     this.zeichnen();
@@ -755,6 +756,8 @@ export class Editor {
     // v70: die Scheibe zählt nur auf ihrer Kreisfläche, nicht im Rechteck darum (kurze Kantungen daneben bleiben antippbar)
     const wl = (this._wLabels || []).find(l => l.el && Math.hypot(p[0] - (l.minX + l.maxX) / 2, p[1] - (l.minY + l.maxY) / 2) <= l.r + 4 / this.view.s);
     if (wl) return { wTipp: wl };
+    const pl = (this._pLabels || []).find(imRahmen);
+    if (pl) return { pTipp: pl };
     const ll = (this._lLabels || []).find(imRahmen);
     if (ll) return { lTipp: ll };
     const zl = (this._zLabels || []).find(imRahmen);
@@ -822,6 +825,8 @@ export class Editor {
       else this.laengeWaehlen(a.zTipp.el);
     } else if (a.sTipp) {
       this.hooks.onSummeAntippen?.(a.sTipp.el);
+    } else if (a.pTipp) {
+      this.hooks.onHinweisAntippen?.(a.pTipp.texte);
     } else if (a.infoTipp) {
       this.hooks.onInfoAntippen?.();
     } else if (a.kopfTipp) {
@@ -978,7 +983,7 @@ export class Editor {
       ctx.fillStyle = '#6b7380'; ctx.font = '34px sans-serif';
       ctx.fillText(ka?.felder[key] || name, x, y + 12);
       ctx.fillStyle = '#111111'; ctx.font = '44px sans-serif';
-      let t = k[key] || '';
+      let t = key === 'material' ? this.materialText() : k[key] || '';
       if (bildschirm && !t && ['kunde', 'baustelle', 'projektNr', 'material'].includes(key)) {
         // nur am Bildschirm: leeres Feld zum Ausfüllen kennzeichnen
         ctx.fillStyle = '#e8f0fb'; ctx.fillRect(x + 235, y - 2, spalte - 265, 60);
@@ -1006,6 +1011,8 @@ export class Editor {
     if (seite === 0 && (bildschirm || this.infosText())) this._infoKnopfZeichnen(ctx, !!this.infosText());
     ctx.restore();
   }
+  /** Material mit Blechdicke (v78), z. B. "Zink 0,7 mm" */
+  materialText() { return [this.kopf.material, this.kopf.blechdicke > 0 ? zahlText(this.kopf.blechdicke) + ' mm' : ''].filter(Boolean).join(' '); }
   /** Infos zur Zeichnung (Freitext hinter dem i-Knopf, nicht in der Zeichnung) */
   infosText() { return (this.kopf.infos || '').trim(); }
   _infoKnopfZeichnen(ctx, voll) {
@@ -1058,7 +1065,7 @@ export class Editor {
     if (!r) { this.hooks.onAuswahl?.(null); return; }
     const v = this.view;
     const tipp = this._tippOrt && Date.now() - this._tippOrt.t < 700 ? this._tippOrt : null;
-    this.hooks.onAuswahl?.({ tipp, x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length, verwahrung: this.auswahl.length === 1 && this.auswahl[0].typ === 'verwahrung',
+    this.hooks.onAuswahl?.({ tipp, x: r.minX * v.s + v.ox, y: r.minY * v.s + v.oy, w: (r.maxX - r.minX) * v.s, h: (r.maxY - r.minY) * v.s, anzahl: this.auswahl.length, verwahrung: this.auswahl.length === 1 && this.auswahl[0].typ === 'verwahrung', drei: this.auswahl3d(),
       kantteil: this.auswahlKantteil(), konisch: this.auswahlKonisch(), summe: this.auswahlSumme(), tabelle: this.auswahl.length === 1 && !!this.schenkelTabelle(this.auswahl[0]), ansicht: this.auswahlAnsicht(), grundriss: this.auswahlGrundriss(), verbindbar: this.auswahlVerbindbar().length >= 2 });
   }
 
@@ -1226,8 +1233,8 @@ export class Editor {
    * v77: Verwahrung (Kaminkeil) aus ihren Maßen aufs Blatt. Neu: groß in die Mitte des ersten leeren Blatts.
    * Vorhanden (alt): gleicher Platz und gleicher Maßstab, neue Maße. Ein Zurück-Schritt.
    */
-  verwahrungSetzen(werte, alt = null) {
-    const el = { typ: 'verwahrung', art: 'kaminkeil', werte: JSON.parse(JSON.stringify(werte)), winkel: 0 };
+  verwahrungSetzen(werte, alt = null, art = 'kaminkeil') {
+    const el = { typ: 'verwahrung', art: alt?.art || art, werte: JSON.parse(JSON.stringify(werte)), winkel: 0 };
     const gr = (e) => { const r = verwahrungVon(e).rahmen; return [r.maxX - r.minX, r.maxY - r.minY]; };
     const [b, h] = gr(el);
     this._sichern();
@@ -1419,6 +1426,34 @@ export class Editor {
   kantliste() { return kantliste(this.elemente); }
   /** Biegewinkel eines Kantteils als Text (z. B. ['55°', '135°']), wie sie am Blatt in den Scheiben stehen */
   biegewinkelListe(el) { return [...bauteilBiegungen(el).map(b => biegewinkelText(b.grad)), ...bauteilBiegungen(el, true).filter(b => b.plan).map(() => 'Umschlag zugedrückt')]; }
+
+  /**
+   * v78: Hinweise der Kantprüfung je Zeile der Kantliste: Map(el -> [Text]). Nur Teile, an denen etwas auffällt.
+   * Geteilte Bleche zählen mit ihren einzelnen Stücken.
+   */
+  kantPruefung() {
+    const liste = this.kantliste(), map = new Map();
+    if (!liste.length) return map;
+    const { stk } = this._verschnittAnsatz();
+    const winkelVon = (el) => bauteilBiegungen(el).map(b => b.grad);
+    const schenkelVon = (el, werte) => {
+      const f = bauteilForm(el), um = new Set();
+      for (const b of bauteilBiegungen(el, true)) if (b.umschlag) { um.add(b.i - 1); um.add(b.i + 1); }
+      return schenkelListe(el).map((i, n) => (um.has(i) || f.rund?.includes(i + 1) ? null : werte[n])).filter(w => w > 0);
+    };
+    for (const k of liste) {
+      const geteilt = stk.zeilen.filter(z => z.pos === k.pos).flatMap(z => z.stuecke);
+      const laengen = geteilt.length ? geteilt : (k.abschnitte || (k.laenge > 0 ? [k] : [])).map(laengeGesamt);
+      const h = kantHinweise({
+        laengen, z: k.z,
+        winkel: [...winkelVon(k.el), ...(k.ansicht ? winkelVon(k.ansicht.el) : [])],
+        schenkel: [...schenkelVon(k.el, k.schenkel), ...(k.ansicht ? schenkelVon(k.ansicht.el, k.ansicht.schenkel) : [])],
+      });
+      if (h.length) map.set(k.el, h);
+    }
+    return map;
+  }
+  dickeHinweis() { return dickeHinweis(this.kopf.material, this.kopf.blechdicke); }
 
   /**
    * Kleine Abbildung eines Kantteils mit den Maßen an den Schenkeln, eingepasst in das Feld
@@ -1621,7 +1656,7 @@ export class Editor {
     ctx.textBaseline = 'top'; ctx.textAlign = 'left';
     ctx.fillStyle = '#1f3a5f'; ctx.font = 'bold 64px sans-serif';
     ctx.fillText('Kantliste', X.pos, y);
-    if (this.kopf.material) { ctx.fillStyle = '#111111'; ctx.font = '44px sans-serif'; ctx.fillText('Material: ' + this.kopf.material, 520, y + 16); }
+    if (this.materialText()) { ctx.fillStyle = '#111111'; ctx.font = '44px sans-serif'; ctx.fillText('Material: ' + this.materialText(), 520, y + 16); }
     y += 120;
     const kopfzeile = (t, x, rechts) => { ctx.textAlign = rechts ? 'right' : 'left'; ctx.fillText(t, x, y); };
     ctx.fillStyle = '#6b7380'; ctx.font = 'bold 36px sans-serif';
@@ -1645,7 +1680,10 @@ export class Editor {
       ctx.fillStyle = '#111111'; ctx.textAlign = 'left';
       ctx.fillText(String(k.pos), X.pos, y);
       ctx.fillText(kuerzen(k.name || 'Kantteil', X.schenkel - X.name - 30), X.name, y);
-      if (k.el.konisch) { stempelKonisch(ctx, X.name, y + 62, 34); ctx.font = '44px sans-serif'; ctx.textBaseline = 'top'; ctx.fillStyle = '#111111'; ctx.textAlign = 'left'; }
+      if (k.el.konisch) {
+        const sb = stempelKonisch(ctx, X.name, y + 62, 34), ende = this.konischEnde(k.el);
+        if (ende) { ctx.font = '30px sans-serif'; ctx.textBaseline = 'top'; ctx.fillStyle = '#c62828'; ctx.textAlign = 'left'; ctx.fillText(kuerzen('Ende 2: ' + ende.map(zahlText).join(' / '), X.schenkel - X.name - sb - 40), X.name + sb + 14, y + 70); } // v78
+        ctx.font = '44px sans-serif'; ctx.textBaseline = 'top'; ctx.fillStyle = '#111111'; ctx.textAlign = 'left'; }
       ctx.fillText(kuerzen(k.schenkel.map(w => (w == null ? '?' : zahlText(w))).join(' / '), X.z - 330 - X.schenkel), X.schenkel, y);
       const wl = this.biegewinkelListe(k.el);
       // zweite Zeile: Biegewinkel, bei einem Blech mit zweiter Ansicht (v54) dahinter die Schenkel der Seitenansicht
@@ -1868,6 +1906,7 @@ export class Editor {
   // Eingetippte Maße an den Schenkeln und Z neben dem Bauteil
   _zuschnittZeichnen(ctx) {
     this._zLabels = [];
+    this._pLabels = [];
     this._lLabels = [];
     this._sLabels = [];
     this._mLabels = [];
@@ -2010,6 +2049,7 @@ export class Editor {
     // Positionsnummern wie in der Kantliste, sobald es mehr als ein bemaßtes Teil gibt
     const liste = kantliste(this.elemente);
     const pos = new Map(liste.length > 1 ? liste.map(k => [k.el, k.pos]) : []);
+    const auffaellig = this._amBildschirm ? this.kantPruefung() : new Map(); // v78: nur am Bildschirm, nicht im PDF
     // v54: zweite Ansicht. Die Seitenansicht trägt die Position ihres Blechs und zeigt die Zuschnittlänge.
     const paare = ansichtenVon(this.elemente), blechVon = new Map([...paare].map(([h, sa]) => [sa, h]));
     const zeileVon = new Map(liste.map(k => [k.el, k]));
@@ -2113,6 +2153,16 @@ export class Editor {
           ctx.fillText(t, zx, zy + gr + 12 + i * zh);
         });
         if (!paar) this._lLabels.push({ minX: zx - pad, maxX: zx + tw + pad, minY: zy + gr + 8, maxY: zy + th + pad, el, zx, zy });
+      }
+      // v78: gelbes Dreieck an der Ecke des Fensters, wenn die Kantprüfung etwas meldet; Antippen zeigt den Text
+      if (auffaellig.has(el)) {
+        const g = 30, mx = zx + tw + pad, my = zy - pad;
+        ctx.save();
+        ctx.fillStyle = '#ffc400'; ctx.strokeStyle = '#7a5b00'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(mx, my - g); ctx.lineTo(mx + g * 1.1, my + g * 0.8); ctx.lineTo(mx - g * 1.1, my + g * 0.8); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#3d2e00'; ctx.font = 'bold 38px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', mx, my + g * 0.2);
+        ctx.restore();
+        this._pLabels.push({ minX: mx - g * 1.1, maxX: mx + g * 1.1, minY: my - g, maxY: my + g * 0.8, el, texte: auffaellig.get(el) });
       }
       // Schenkel ohne Maß: am Bildschirm rot gestrichelt
       if (z.fehlend && this._amBildschirm) {
@@ -2252,6 +2302,40 @@ export class Editor {
     this._auswahlMelden();
     this._geaendert();
   }
+  /** v78: Lässt sich die Markierung in 3D zeigen? Eine Verwahrung oder genau ein konisches Kantteil. */
+  auswahl3d() {
+    const el = this.auswahl.length === 1 ? this.auswahl[0] : null;
+    return !!el && ((el.typ === 'verwahrung' && el.art !== 'falz') || (istBauteil(el) && !!el.konisch));
+  }
+  /**
+   * v78: Querschnitt eines Kantteils in echten Maßen: je Strecke die Richtung auf dem Blatt und die Länge in cm.
+   * schenkel = Nummer in der Schenkel-Liste (null bei Verbindern ohne Maß). null, solange ein Maß fehlt oder ein Bogen dabei ist.
+   */
+  profilEcht(el) {
+    if (!el || !istBauteil(el)) return null;
+    const f = bauteilForm(el), z = zuschnitt(el, this.elemente), mit = schenkelListe(el);
+    if (f.rund.length || z.fehlend || !mit.length || mit.some(i => !(z.werte[i] > 0))) return null;
+    const teile = [];
+    for (let i = 0; i < f.punkte.length - 1; i++) {
+      const a = f.punkte[i], b = f.punkte[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (!l) continue;
+      const nr = mit.indexOf(i);
+      teile.push({ i, schenkel: nr < 0 ? null : nr, d: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], mass: nr < 0 ? Math.min(l / 100, 0.3) : z.werte[i] });
+    }
+    return teile;
+  }
+  /** v78: Maße der Schenkel am zweiten Ende eines konischen Kantteils (cm, in der Reihenfolge der Schenkel); null, wenn sie fehlen oder nicht mehr zur Form passen */
+  konischEnde(el) {
+    const n = el && istBauteil(el) ? schenkelListe(el).length : 0, m = el?.konischMasse;
+    return el?.konisch && Array.isArray(m) && m.length === n && m.every(x => x > 0) ? m : null;
+  }
+  konischEndeSetzen(el, masse) {
+    if (!this.elemente.includes(el)) return;
+    this._sichern();
+    el.konisch = true; el.konischMasse = masse.map(Number);
+    this._auswahlMelden();
+    this._geaendert();
+  }
   /** true: alle markierten Kantteile sind konisch, false: nicht alle, null: kein Kantteil markiert */
   auswahlKonisch() {
     const k = this.auswahl.filter(istBauteil);
@@ -2261,7 +2345,7 @@ export class Editor {
     const k = this.auswahl.filter(istBauteil);
     if (!k.length) return;
     this._sichern();
-    for (const el of k) { if (ja) el.konisch = true; else delete el.konisch; }
+    for (const el of k) { if (ja) el.konisch = true; else { delete el.konisch; delete el.konischMasse; } }
     this._auswahlMelden();
     this._geaendert();
   }
@@ -2671,7 +2755,7 @@ export class Editor {
     this.elemente = Array.isArray(daten?.elemente) ? daten.elemente : [];
     // v62: versteckte Mini-Schenkel aus älteren Zeichnungen entfernen (siehe zugPutzen)
     for (const el of this.elemente) if (el.typ === 'linienzug' && !el.bogen && !el.rund?.length && el.kantteil !== false) zugPutzen(el);
-    delete this.kopf.zuschnitt; // v75: gehört zur Zeichnung, nicht zur vorigen
+    delete this.kopf.zuschnitt; delete this.kopf.blechdicke; // v75, v78: gehören zur Zeichnung, nicht zur vorigen
     if (daten?.kopf) this.kopf = { ...this.kopf, ...daten.kopf };
     this.bilder = { ...(daten?.bilder || {}) };
     this.messen = daten?.messen?.proMeter > 0 ? { proMeter: daten.messen.proMeter, text: String(daten.messen.text || '') } : null;

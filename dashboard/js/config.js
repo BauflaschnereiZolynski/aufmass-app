@@ -51,7 +51,7 @@ export const CONFIG = {
       text: 'Bestellungen, Lieferscheine, Kantlisten.' },
     { name: '07 Angebot & Rechnung', art: 'belege', nurBuero: true,
       text: 'Nur für das Büro. Ansicht auf Angebote, Auftragsbestätigungen und Rechnungen in 14_Streit_Belege.' },
-    { name: '08 Abnahme & Mängel', art: 'ordner', aktionen: ['foto', 'datei'],
+    { name: '08 Abnahme & Mängel', art: 'ordner', aktionen: ['abnahme', 'regie', 'foto', 'datei'],
       text: 'Abnahmeprotokoll, Mängelfotos, Regieberichte.' },
   ],
 

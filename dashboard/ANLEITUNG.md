@@ -52,3 +52,11 @@ Läuft die Aufmaß-App gerade auf demselben Port 8765, vorher deren Fenster schl
 - Steht "Jetzt teilen" am Knopf, sind die Dateien geladen: noch einmal tippen.
 - Kann das Gerät eine Datei nicht teilen (Dateiart oder Größe), liegt sie danach bei den Downloads.
 - Das Gutachten-Dashboard nutzt dieselbe `js/app.js` und kann es ab Fassung 26 genauso.
+
+## Fassung 38 (24.12.2026): Abnahme und Regiebericht
+- Im Ordner "08 Abnahme & Mängel" öffnen die Knöpfe "Abnahme" und "Regiebericht" ein Formular. Kunde, Baustelle, Projekt-Nr. und Datum sind vorausgefüllt.
+- **Abnahme:** ohne Mängel, mit Mängeln (Liste mit Frist und Fotos) oder verweigert (Grund). **Regiebericht:** Arbeiten, Stunden je Mitarbeiter, Material, keine Preise.
+- Kunde und Monteur unterschreiben am Tablet. Unterschreibt der Kunde nicht, steht das im PDF.
+- "Später weiter" (oder die Zurück-Taste) schließt das Formular, die Eingaben bleiben bis zum Schließen der App erhalten.
+- Das PDF kommt in den Ordner, ohne Netz wartet es auf dem Gerät. Verschickt wird nichts. Name: `Regiebericht <Baustelle> <Uhrzeit> <Datum>.pdf`.
+- Bausteine: `js/formulare.js`, `js/formularpdf.js`, `js/unterschrift.js`, `js/pdf.js`. Test: `node tests/formulare.js`.

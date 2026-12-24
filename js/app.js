@@ -8,7 +8,11 @@ import { BAENDER_STANDARD, einstellung, teilen, wunschLesen, wunschSetzen, wunsc
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, meterstabZuGrad, gradZuMeterstab, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
-import { ZUGABEN, fehlendeAngaben, kaminkeil, verwahrungVon, dxfSchreiben } from './kaminkeil.js';
+import { preiseLaden, materialWaehlen, preisZeilen } from './preis.js';
+import { ZUGABEN, fehlendeAngaben, kaminkeil, verwahrungVon, verwahrungZeichnen, dxfSchreiben } from './kaminkeil.js';
+import { BANK_MASSE, BANK_STANDARD, bankFehlt, fensterbank } from './fensterbank.js';
+import { FALZE, falzName, falzFehlt, falzvorlage, schabloneBlatt, schabloneZeichnen } from './falze.js';
+import { Ansicht3d, materialFarbe, keilNetz, bankNetz, konischNetz } from './drei.js';
 import { dwgSchreiben } from './dwg.js';
 import { pdfAusCanvas } from './pdf.js';
 import { pdfVektor } from './pdfvektor.js';
@@ -32,6 +36,7 @@ const editor = new Editor($('blatt'), {
   onStiftKnopf: (an) => toast(an ? 'Radierer an. Knopf am Stift und tippen schaltet zurück.' : 'Radierer aus.'),
   onAuswahl: auswahlLeisteZeigen,
   onKopfAntippen: kopfDialog,
+  onHinweisAntippen: (texte) => toast(texte.join('. ') + '.', null, 6000),
   onInfoAntippen: infoDialog,
   onMassAnfrage: massDialog,
   onStrichFertig: handStrich,
@@ -881,7 +886,11 @@ function detailsAufbauen() {
       b.id = 'vorlageKaminkeil'; b.title = 'Kaminkeil';
       b.innerHTML = KEIL_SYMBOL + '<small>Kaminkeil</small>';
       b.onclick = () => { $('dlgDetails').close(); keilDialog(); };
-      raster.append(b);
+      const fb = document.createElement('button'); // v78
+      fb.id = 'vorlageFensterbank'; fb.title = 'Fensterbank';
+      fb.innerHTML = BANK_SYMBOL + '<small>Fensterbank</small>';
+      fb.onclick = () => { $('dlgDetails').close(); bankDialog(); };
+      raster.append(b, fb);
     }
     for (const d of eintraege) {
       const b = document.createElement('button');
@@ -902,6 +911,17 @@ function detailsAufbauen() {
     }
     liste.append(h, raster);
   }
+  // v79: gerechnete Falz-Vorlagen
+  const h = document.createElement('h3'), raster = document.createElement('div');
+  h.textContent = 'Falze'; raster.className = 'raster';
+  for (const [form, f] of Object.entries(FALZE)) {
+    const b = document.createElement('button');
+    b.dataset.falz = form; b.title = f.name;
+    b.innerHTML = FALZ_SYMBOL[form]; const s = document.createElement('small'); s.textContent = f.name; b.append(s);
+    b.onclick = () => { $('dlgDetails').close(); falzDialog(form); };
+    raster.append(b);
+  }
+  liste.append(h, raster);
 }
 function detailEinfuegen(d) {
   const teile = detailTeile(d);
@@ -979,7 +999,21 @@ $('keilOk').onclick = () => {
   editor.verwahrungSetzen(w, keilZiel);
   toast('Kaminkeil gezeichnet. DWG und DXF entstehen beim Speichern.');
 };
-$('auswahlVerwahrung').onclick = () => { const el = editor.auswahl[0]; if (el?.typ === 'verwahrung') keilDialog(el); };
+$('auswahlVerwahrung').onclick = () => { const el = editor.auswahl[0]; if (el?.typ === 'verwahrung') { if (el.art === 'falz') falzDialog(el.werte.form, el); else (el.art === 'fensterbank' ? bankDialog : keilDialog)(el); } };
+const vorlageName = (el) => (el.art === 'falz' ? falzName(el.werte) : el.art === 'fensterbank' ? 'Fensterbank' : 'Kaminkeil');
+// v79: Zu jedem Falz eine Schablone in 1:1 als eigenes PDF
+async function schablonenDateien() {
+  const dateien = [];
+  for (const [i, el] of editor.verwahrungen().entries()) {
+    if (el.art !== 'falz') continue;
+    let d;
+    try { d = verwahrungVon(el); } catch { continue; }
+    const blatt = schabloneBlatt(d), art = `Schablone ${vorlageName(el)}${i ? ' ' + (i + 1) : ''}`;
+    const blob = await pdfVektor(1, (ctx) => schabloneZeichnen(ctx, d, blatt, verwahrungZeichnen), { titel: `${art} ${bezeichnung()}`, autor: absender(), blatt });
+    dateien.push({ name: dateiname('pdf').replace(/( \d{4}-\d\d-\d\d)?(\.pdf)$/, ` ${art}$1$2`), blob });
+  }
+  return dateien;
+}
 // Je Detail eine DWG und eine DXF. Das erste heißt wie das PDF, weitere bekommen "Kaminkeil 2" vor dem Datum.
 function cadDateien() {
   return editor.verwahrungen().flatMap((el, i) => {
@@ -987,17 +1021,180 @@ function cadDateien() {
     try { d = verwahrungVon(el); } catch { return []; }
     return [['dwg', dwgSchreiben, 'application/acad'], ['dxf', dxfSchreiben, 'application/dxf']].map(([endung, schreiben, typ]) => {
       let name = dateiname(endung);
-      if (i) name = name.replace(/( \d{4}-\d\d-\d\d)?(\.\w+)$/, ` Kaminkeil ${i + 1}$1$2`);
-      return { name, blob: new Blob([schreiben(d.elemente)], { type: typ }) };
+      if (i) name = name.replace(/( \d{4}-\d\d-\d\d)?(\.\w+)$/, ` ${vorlageName(el)} ${i + 1}$1$2`);
+      return { name, blob: new Blob([schreiben(d.cad || d.elemente)], { type: typ }) }; // Fensterbank: Abwicklung in voller Länge
     });
   });
 }
+
+// ---------- v78 (Stefan, 24.12.2026): Vorlage Fensterbank. Jedes Maß wird abgefragt, die App zeichnet Abwicklung und Profil ----------
+const BANK_SYMBOL = '<svg viewBox="0 0 100 90"><path d="M14 30L70 18L88 26L88 40L32 54L14 44Z M14 30L32 40L88 26 M32 40V54" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M14 30V20L70 8V18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>';
+let bankZiel = null;
+$('bankRaster').replaceChildren(...BANK_MASSE.map(([k, name, einheit]) => {
+  const l = document.createElement('label'), e = document.createElement('span'), i = document.createElement('input');
+  e.className = 'einheit'; e.textContent = einheit;
+  i.className = 'filter'; i.dataset.mass = k; i.inputMode = 'decimal'; i.autocomplete = 'off';
+  l.append(name + ' ', e, i);
+  return l;
+}));
+const bankFelder = () => [...$('dlgBank').querySelectorAll('input[data-mass]')];
+function bankPruefen() {
+  const w = {};
+  for (const i of bankFelder()) w[i.dataset.mass] = zahlAus(i.value, true);
+  const fehlt = bankFehlt(w), h = $('bankHinweis'), z = (x) => (x / 10).toFixed(1).replace('.', ',');
+  let text = '', gut = false;
+  if (fehlt.length) text = 'Es fehlt noch: ' + fehlt.join(', ') + '.';
+  else {
+    try { const m = fensterbank(w).masse; text = `Zuschnitt ${z(m.zuschnitt)} x ${z(m.gesamt)} cm, Kantwinkel vorn und hinten ${m.kante.toFixed(1).replace('.', ',')}°` + (m.sa > 0 ? `, Faltlinie vorn ${(m.falte * 180 / Math.PI).toFixed(1).replace('.', ',')}°.` : '.'); gut = true; } catch (e) { text = e.message; }
+  }
+  h.textContent = text; h.classList.toggle('fehler', !gut && !fehlt.length);
+  $('bankOk').disabled = !gut;
+  return gut ? w : null;
+}
+function bankDialog(el = null) {
+  bankZiel = el;
+  for (const i of bankFelder()) { const x = (el?.werte || BANK_STANDARD)[i.dataset.mass]; i.value = x == null ? '' : String(x).replace('.', ','); }
+  $('bankOk').textContent = el ? 'Übernehmen' : 'Zeichnen';
+  bankPruefen();
+  $('dlgBank').showModal();
+}
+$('dlgBank').addEventListener('input', bankPruefen);
+$('bankAbbrechen').onclick = () => $('dlgBank').close();
+$('bankOk').onclick = () => {
+  const w = bankPruefen();
+  if (!w) return;
+  $('dlgBank').close();
+  document.querySelector('.wz[data-wz="auswahl"]').click();
+  editor.verwahrungSetzen(w, bankZiel, 'fensterbank');
+  toast('Fensterbank gezeichnet. Der Knopf "3D" zeigt sie im Raum.');
+};
+
+// ---------- v79 (Stefan, 24.12.2026): Vorlagen Falze. Falzmaße vorausgefüllt, Dachneigung wird abgefragt ----------
+const falzSymbol = (d) => `<svg viewBox="0 0 100 90"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>`;
+const FALZ_SYMBOL = {
+  traufe: falzSymbol('M44 8V76H30A20 20 0 0 1 12 58L10 76H4 M56 8V74L64 76H70A20 20 0 0 0 88 58L90 76H96'),
+  wand: falzSymbol('M42 8V42L28 44V46L42 48V82 M58 8V42L68 44V46L58 48V82 M12 45L42 26 M88 45L58 26 M4 45H12 M96 45H88'),
+  vorgekantet: falzSymbol('M4 14H18V26H30V48L44 56V82 M96 14H70V46H58V82 M18 60L30 48 M84 60L70 46'),
+  einlaufend: falzSymbol('M4 14H18V26H28L36 44H44V82 M96 14H70V30L58 46V82 M18 60L44 44 M84 60L58 46'),
+};
+let falzZiel = null, falzForm = 'traufe';
+const falzFelder = () => [...$('falzRaster').querySelectorAll('input[data-mass]')];
+function falzPruefen() {
+  const w = { form: falzForm };
+  for (const i of falzFelder()) w[i.dataset.mass] = zahlAus(i.value, true);
+  const fehlt = falzFehlt(w);
+  let text = '', gut = false;
+  if (fehlt.length) text = 'Es fehlt noch: ' + fehlt.join(', ') + '.';
+  else {
+    try { falzvorlage(w); text = 'Beim Speichern entsteht dazu eine Schablone in 1:1 als PDF.'; gut = true; } catch (e) { text = e.message; }
+  }
+  $('falzHinweis').textContent = text; $('falzHinweis').classList.toggle('fehler', !gut && !fehlt.length);
+  $('falzOk').disabled = !gut;
+  return gut ? w : null;
+}
+function falzDialog(form, el = null) {
+  falzZiel = el; falzForm = form;
+  const werte = el?.werte || FALZE[form].standard;
+  $('falzTitel').textContent = FALZE[form].name;
+  $('falzRaster').replaceChildren(...FALZE[form].felder.map(([k, name, einheit]) => {
+    const l = document.createElement('label'), e = document.createElement('span'), i = document.createElement('input');
+    e.className = 'einheit'; e.textContent = einheit;
+    i.className = 'filter'; i.dataset.mass = k; i.inputMode = 'decimal'; i.autocomplete = 'off'; i.value = werte[k] == null ? '' : String(werte[k]).replace('.', ',');
+    l.append(name + ' ', e, i);
+    return l;
+  }));
+  $('falzOk').textContent = el ? 'Übernehmen' : 'Zeichnen';
+  falzPruefen();
+  $('dlgFalz').showModal();
+}
+$('dlgFalz').addEventListener('input', falzPruefen);
+$('falzAbbrechen').onclick = () => $('dlgFalz').close();
+$('falzOk').onclick = () => {
+  const w = falzPruefen();
+  if (!w) return;
+  $('dlgFalz').close();
+  document.querySelector('.wz[data-wz="auswahl"]').click();
+  editor.verwahrungSetzen(w, falzZiel, 'falz');
+  toast('Falz gezeichnet. Schablone 1:1, DWG und DXF entstehen beim Speichern.');
+};
+
+// ---------- v78: 3D-Ansicht für Kaminkeil, Fensterbank und konische Kantteile ----------
+let ansicht3d = null, dreiEl = null;
+const cmText = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
+function dreiDialog(el) {
+  let netz, titel, info = '', blick = [-35, 28];
+  try {
+    if (el.typ === 'verwahrung' && el.art === 'fensterbank') { netz = bankNetz(el.werte); titel = 'Fensterbank'; blick = [-145, 24]; }
+    else if (el.typ === 'verwahrung') { netz = keilNetz(verwahrungVon(el), el.werte.ecke === 'links'); titel = 'Kaminkeil'; info = `Kaminecke ${el.werte.ecke}. `; blick = [el.werte.ecke === 'links' ? 150 : -150, 30]; }
+    else {
+      const teile = editor.profilEcht(el), ende = editor.konischEnde(el), k = editor.kantliste().find(x => x.el === el);
+      const meter = k?.laenge ?? (k?.abschnitte?.[0] ? laengeGesamt(k.abschnitte[0]) : null);
+      netz = konischNetz(teile.map(t => ({ ...t, ende: t.schenkel == null ? t.mass : ende[t.schenkel] })), meter > 0 ? meter * 100 : 0);
+      titel = el.name || 'Konisches Kantteil';
+      info = `Anfang ${teile.filter(t => t.schenkel != null).map(t => cmText(t.mass)).join(' / ')} cm, Ende ${ende.map(cmText).join(' / ')} cm. ` + (netz.ohneLaenge ? 'Länge noch nicht eingetragen, das Bild nimmt eine an. ' : '');
+    }
+  } catch (e) { toast(e.message || 'Die 3D-Ansicht lässt sich hier nicht rechnen.'); return; }
+  dreiEl = el;
+  $('dreiTitel').textContent = '3D: ' + titel;
+  $('dreiInfo').textContent = info + (netz.kurz ? 'Länge gekürzt dargestellt. ' : '') + 'Mit dem Finger drehen.';
+  $('dreiMasse').hidden = el.typ === 'verwahrung';
+  $('dlg3d').showModal();
+  ansicht3d ||= new Ansicht3d($('dreiBild'));
+  ansicht3d.zeigen(netz, materialFarbe(editor.kopf.material), ...blick);
+}
+function konischDialog(el) {
+  const teile = editor.profilEcht(el)?.filter(t => t.schenkel != null);
+  if (!teile) { toast('Für die 3D-Ansicht braucht jeder Schenkel sein Maß. Bögen gehen nicht.'); return; }
+  dreiEl = el;
+  const ende = editor.konischEnde(el);
+  $('konischZeilen').replaceChildren(...teile.map((t, n) => {
+    const z = document.createElement('div'), s = document.createElement('span'), i = document.createElement('input');
+    z.className = 'keilZeile'; s.textContent = `Schenkel ${n + 1}: am Anfang ${cmText(t.mass)} cm, am Ende`;
+    i.className = 'filter'; i.inputMode = 'decimal'; i.autocomplete = 'off'; i.placeholder = 'cm'; i.dataset.anfang = t.mass; i.value = cmText((ende || [])[n] ?? t.mass);
+    i.setAttribute('aria-label', `Schenkel ${n + 1} am Ende in cm`);
+    z.append(s, i);
+    return z;
+  }));
+  konischPruefen();
+  $('dlgKonisch').showModal();
+}
+function konischPruefen() {
+  const felder = [...$('konischZeilen').querySelectorAll('input')], werte = felder.map(i => zahlAus(i.value, true));
+  const text = werte.some(w => !(w > 0)) ? 'Bitte jedes Maß in cm eintragen.' : werte.every((w, n) => Math.abs(w - Number(felder[n].dataset.anfang)) < 1e-9) ? 'Am Ende muss mindestens ein Schenkel ein anderes Maß haben als am Anfang.' : '';
+  $('konischHinweis').textContent = text;
+  $('konischOk').disabled = !!text;
+  return text ? null : werte;
+}
+$('dlgKonisch').addEventListener('input', konischPruefen);
+$('konischAbbrechen').onclick = () => $('dlgKonisch').close();
+$('konischOk').onclick = () => {
+  const werte = konischPruefen();
+  if (!werte || !dreiEl) return;
+  $('dlgKonisch').close();
+  editor.konischEndeSetzen(dreiEl, werte);
+  dreiDialog(dreiEl);
+};
+$('auswahl3d').onclick = () => {
+  const el = editor.auswahl[0];
+  if (!el) return;
+  if (el.typ === 'verwahrung' || editor.konischEnde(el)) dreiDialog(el); else konischDialog(el);
+};
+$('dreiMasse').onclick = () => { $('dlg3d').close(); if (dreiEl) konischDialog(dreiEl); };
+$('dreiZu').onclick = () => $('dlg3d').close();
+$('dreiAufsBlatt').onclick = () => {
+  const c = $('dreiBild');
+  $('dlg3d').close();
+  editor.bildEinfuegen(c.toDataURL('image/jpeg', 0.9), c.width, c.height);
+  document.querySelector('.wz[data-wz="auswahl"]').click();
+  editor.zeichnen();
+  toast('Das 3D-Bild liegt auf dem Blatt und kommt mit ins PDF. Es lässt sich verschieben und löschen.');
+};
 $('btnDetails').onclick = () => { detailsAufbauen(); $('dlgDetails').showModal(); };
 
 // ---------- Kantliste ----------
 // Alle bemaßten Kantteile mit Zuschnitt. Bezeichnung, Stück und Länge lassen sich hier eintragen.
 function kantlisteZeigen() {
-  const liste = editor.kantliste();
+  const liste = editor.kantliste(), pruefung = editor.kantPruefung();
   const t = $('kantTabelle');
   t.replaceChildren();
   $('kantHinweis').textContent = liste.length
@@ -1023,7 +1220,8 @@ function kantlisteZeigen() {
     if (k.ansicht) bild.append(editor.skizzeBild(k.ansicht.el)); // v54: Seitenansicht daneben
     const nameZelle = z.insertCell();
     nameZelle.append(feld(k.name, 'Kantteil', false, (v) => editor.bauteilAngabeSetzen(k.el, { name: v.slice(0, 60) })));
-    if (k.el.konisch) { const st = document.createElement('div'); st.className = 'stempelKonisch'; st.textContent = 'KONISCH'; nameZelle.append(st); }
+    if (k.el.konisch) { const st = document.createElement('div'); st.className = 'stempelKonisch'; st.textContent = 'KONISCH'; nameZelle.append(st); const ende = editor.konischEnde(k.el); if (ende) { const e2 = document.createElement('div'); e2.className = 'konischEnde'; e2.textContent = 'Ende 2: ' + ende.map(cmText).join(' / '); nameZelle.append(e2); } }
+    for (const text of pruefung.get(k.el) || []) { const h = document.createElement('div'); h.className = 'kantHinweisZeile'; h.textContent = text; nameZelle.append(h); } // v78
     const sz = z.insertCell(); sz.className = k.schenkel.length <= 9 ? 'schenkel' : '';
     sz.textContent = k.schenkel.map(w => (w == null ? '?' : String(w).replace('.', ','))).join(' / ');
     const wl = editor.biegewinkelListe(k.el);
@@ -1071,7 +1269,10 @@ function kantlisteZeigen() {
     }), teilKnopf(k));
     const f = z.insertCell(); f.className = 'z'; f.textContent = k.flaeche == null ? '' : k.flaeche.toFixed(2).replace('.', ',');
   }
+  const dicke = liste.length ? editor.dickeHinweis() : '';
+  $('kantDicke').textContent = dicke; $('kantDicke').hidden = !dicke;
   zuschnittZeigen();
+  preisZeigen();
   const mit = liste.filter(k => k.flaeche != null);
   $('kantSumme').textContent = mit.length ? `Blech gesamt: ${mit.reduce((a, k) => a + k.flaeche, 0).toFixed(2).replace('.', ',')} m²${mit.length < liste.length ? ` (ohne ${liste.length - mit.length} Position(en), bei denen Maß oder Länge fehlt)` : ''}` : '';
 }
@@ -1210,7 +1411,45 @@ $('teilenUeber').onchange = () => {
   if (z == null || z > 50) { toast('Bitte eine Überlappung von 0 bis 50 cm eingeben.'); zuschnittZeigen(); return; }
   zuschnittSetzen({ ueber: z });
 };
-$('btnKantliste').onclick = () => { kantlisteZeigen(); $('dlgKantliste').showModal(); };
+// ---------- v78 (Stefan, 24.12.2026): Preis je Kantteil, nur Büro ----------
+// Der Knopf erscheint nur, wenn SharePoint die Preisdatei hergibt (Recht nur fürs Büro) und Kantteile da sind.
+let preise = null, preisOffen = false, preisWahl = null; // preisWahl: von Hand gewähltes Material, gilt bis zum Schließen
+const euro = (w) => w.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+async function preisPruefen() {
+  preisOffen = false; preisWahl = null;
+  preisZeigen();
+  const p = await preiseLaden();
+  if (!$('dlgKantliste').open) return;
+  preise = p;
+  preisZeigen();
+}
+function preisZeigen() {
+  const liste = editor.kantliste(), knopf = $('kantPreisKnopf'), feld = $('kantPreis');
+  knopf.hidden = !preise || !liste.length;
+  knopf.textContent = preisOffen ? 'Preis ausblenden' : 'Preis';
+  feld.hidden = knopf.hidden || !preisOffen;
+  if (feld.hidden) { $('preisTabelle').replaceChildren(); return; }
+  const nr = preisWahl ?? materialWaehlen(preise, editor.kopf.material, editor.kopf.blechdicke);
+  $('preisMaterial').replaceChildren(new Option('Material wählen ...', '-1'), ...preise.material.map((m, i) => new Option(`${m.name} ${String(m.dicke).replace('.', ',')} mm`, i)));
+  $('preisMaterial').value = String(nr);
+  const t = $('preisTabelle'); t.replaceChildren();
+  if (nr < 0) { $('preisSumme').textContent = ''; return; }
+  const zeilen = preisZeilen(liste, preise, preise.material[nr]);
+  const kopf = t.insertRow();
+  for (const [text, kl] of [['Pos.', ''], ['Bezeichnung', ''], ['Stück', 'z'], ['Meter', 'z'], ['je Meter', 'z'], ['Preis', 'z']]) { const th = document.createElement('th'); th.textContent = text; th.className = kl; kopf.append(th); }
+  for (const z of zeilen) {
+    const r = t.insertRow();
+    [[z.pos, ''], [z.name || 'Kantteil', ''], [z.stueck, 'z'], [z.meter > 0 ? meterText(z.meter) : '?', 'z'], [z.jeMeter == null ? 'Maß fehlt' : euro(z.jeMeter), 'z'], [z.summe == null ? '' : euro(z.summe), 'z']]
+      .forEach(([w, kl]) => { const c = r.insertCell(); c.textContent = w; c.className = kl; });
+  }
+  const fertig = zeilen.filter(z => z.summe != null);
+  $('preisSumme').textContent = (fertig.length ? `Summe netto: ${euro(fertig.reduce((a, z) => a + z.summe, 0))}` + (fertig.length < zeilen.length ? ` (ohne ${zeilen.length - fertig.length} Position(en), bei denen Maß oder Länge fehlt)` : '') + '. ' : '')
+    + `Material ohne Verschnitt, dazu ${String(preise.minJeMeter).replace('.', ',')} Minuten je Meter.${preise.stand ? ` Preisstand ${preise.stand}.` : ''}`;
+}
+$('kantPreisKnopf').onclick = () => { preisOffen = !preisOffen; preisZeigen(); if (preisOffen) $('kantPreis').scrollIntoView({ block: 'nearest' }); };
+$('preisMaterial').onchange = () => { const n = Number($('preisMaterial').value); preisWahl = n < 0 ? null : n; preisZeigen(); };
+$('dlgKantliste').addEventListener('close', () => { preisOffen = false; preise = null; $('preisTabelle').replaceChildren(); $('preisSumme').textContent = ''; });
+$('btnKantliste').onclick = () => { kantlisteZeigen(); $('dlgKantliste').showModal(); preisPruefen(); };
 // v51: Kantteile in Reihen stellen
 $('btnOrdnen').onclick = () => {
   const r = editor.ordnen();
@@ -1596,6 +1835,7 @@ function kopfDialog() {
   $('kopfMaterial').value = bekannt ? opt.value : '__frei';
   $('kopfMaterialFrei').value = bekannt ? '' : k.material;
   $('kopfMaterialFrei').hidden = bekannt;
+  $('kopfDicke').value = k.blechdicke > 0 ? String(k.blechdicke).replace('.', ',') : '';
   $('kopfDatum').textContent = k.datum || '–';
   $('kopfErsteller').textContent = k.ersteller || '(nach Anmeldung automatisch)';
   $('dlgKopf').showModal();
@@ -1624,7 +1864,9 @@ for (const d of document.querySelectorAll('dialog.dlg')) {
   });
 }
 $('kopfOk').onclick = () => {
-  editor.kopfSetzen({ kunde: $('kopfKunde').value.trim(), baustelle: $('kopfBaustelle').value.trim(), projektNr: $('kopfProjektNr').value.trim(), material: $('kopfMaterial').value === '__frei' ? $('kopfMaterialFrei').value.trim() : $('kopfMaterial').value });
+  const dt = $('kopfDicke').value.trim().replace(/\s*mm$/i, ''), dicke = dt ? zahlAus(dt, true) : null;
+  if (dt && !(dicke >= 0.2 && dicke <= 10)) { toast('Bitte die Blechdicke in mm eingeben, z. B. 0,7.'); $('kopfDicke').focus(); return; }
+  editor.kopfSetzen({ blechdicke: dicke, kunde: $('kopfKunde').value.trim(), baustelle: $('kopfBaustelle').value.trim(), projektNr: $('kopfProjektNr').value.trim(), material: $('kopfMaterial').value === '__frei' ? $('kopfMaterialFrei').value.trim() : $('kopfMaterial').value });
   $('dlgKopf').close();
 };
 
@@ -1652,6 +1894,7 @@ function auswahlLeisteZeigen(r) {
   $('auswahlKonisch').textContent = r.konisch ? 'Konisch aus' : 'Konisch ein';
   $('auswahlWinkel').hidden = !r.tabelle;
   $('auswahlVerwahrung').hidden = !r.verwahrung;
+  $('auswahl3d').hidden = !r.drei;
   $('auswahlLaenge').hidden = !(r.anzahl === 1 && r.kantteil);
   $('auswahlSumme').hidden = r.summe == null;
   $('auswahlSumme').textContent = r.summe ? 'Gesamtlänge aus' : 'Gesamtlänge ein';
@@ -2094,6 +2337,7 @@ async function dateienErzeugen(auto = false) {
     dateien.push({ name: dateiname('pdf'), blob: pdf });
   }
   dateien.push(...cadDateien()); // v77
+  dateien.push(...await schablonenDateien()); // v79
   if (auto || $('spZeichnung').checked) dateien.push({ name: dateiname('aufmass'), blob: zeichnungsDatei(), unter: ZEICHNUNGEN });
   if (auto || !$('spPng').checked) return Promise.resolve(dateien);
   // ein PNG je Seite

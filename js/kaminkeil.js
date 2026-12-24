@@ -3,6 +3,9 @@
 // Dieselben Elemente gehen aufs Blatt, ins PDF, in die DXF und in die DWG. Rechenweg geprüft gegen die Excel "Multilang"
 // (Winkel) und ein 3D-Modell (23.12.2026). Keine Standardmaße: Jedes Maß wird bei jedem Detail abgefragt (Stefan, 23.12.2026).
 
+import { fensterbank } from './fensterbank.js';
+import { falzvorlage } from './falze.js';
+
 const GRAD = Math.PI / 180;
 const zahl = (w, stellen = 1) => w.toFixed(stellen).replace('.', ',');
 const cm = (mm) => zahl(mm / 10);
@@ -83,7 +86,7 @@ export function kaminkeilWinkel(w) {
   const n = [kreuz(richt[0], richt[1]), kreuz(richt[1], richt[2]), kreuz(x, u), kreuz(richt[3], richt[0])].map(v => v.map(c => c / laenge(v)));
   const kante = (a, b, l) => Math.atan2(punkt3(kreuz(a, b), l), punkt3(a, b)) / GRAD;
   const biegung = [kante(n[3], n[0], richt[0]), kante(n[0], n[1], richt[1]), kante(n[1], n[2], richt[2]), kante(n[2], n[3], richt[3])];
-  return { A, B, h, t, P, W, G, F, psi, biegung };
+  return { A, B, h, t, P, W, G, F, psi, biegung, richt, n }; // richt, n: Kantlinien und Flächennormalen im Raum (für die 3D-Ansicht)
 }
 
 const schneidet = (a, b, c, d) => {
@@ -220,28 +223,30 @@ export function kaminkeil(w) {
 }
 
 const fertig = new Map();
-/** Abwicklung zu einem Element des Blatts, gemerkt, damit das Zeichnen flüssig bleibt. */
+/** Abwicklung zu einem Element des Blatts, gemerkt, damit das Zeichnen flüssig bleibt. art: 'kaminkeil' (auch ohne Angabe) 'fensterbank' (v78) oder 'falz' (v79). */
 export function verwahrungVon(el) {
-  const k = JSON.stringify(el.werte);
-  if (!fertig.has(k)) { if (fertig.size > 40) fertig.clear(); fertig.set(k, kaminkeil(el.werte)); }
+  const rechnen = { fensterbank, falz: falzvorlage }[el.art] || kaminkeil, k = (el.art || '') + JSON.stringify(el.werte);
+  if (!fertig.has(k)) { if (fertig.size > 40) fertig.clear(); fertig.set(k, rechnen(el.werte)); }
   return fertig.get(k);
 }
 
 const FARBEN = { SCHNITT: '#111111', KANTEN: '#c62828', ZUGABE: '#1565c0', HILFSLINIE: '#8a8f98', MASSE: '#2e7d32', TEXT: '#111111' };
-/** Auf Blatt oder PDF zeichnen: Mitte des Details im Ursprung, f = Blatteinheiten je mm. */
-export function verwahrungZeichnen(ctx, d, f) {
+// Falze (v79): vorn = durchgezogen, hinten = gestrichelt. Ohne Angabe: Kantlinie gestrichelt, Falte durchgezogen
+const gestrichelt = (e) => e.ebene === 'KANTEN' && !e.vorn && (!e.falte || !!e.hinten);
+/** Auf Blatt oder PDF zeichnen: Mitte des Details im Ursprung, f = Blatteinheiten je mm, strich = Faktor für die Strichstärke. */
+export function verwahrungZeichnen(ctx, d, f, strich = 1) {
   const mx = (d.rahmen.minX + d.rahmen.maxX) / 2, my = (d.rahmen.minY + d.rahmen.maxY) / 2;
   const X = (x) => (x - mx) * f, Y = (y) => (my - y) * f;
   ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const e of d.elemente) {
-    ctx.strokeStyle = ctx.fillStyle = FARBEN[e.ebene];
-    ctx.lineWidth = e.ebene === 'SCHNITT' ? 7 : e.ebene === 'KANTEN' ? 4.5 : 2.5;
+    ctx.strokeStyle = ctx.fillStyle = e.falte || e.zange ? FARBEN.ZUGABE : FARBEN[e.ebene]; // zugedrückte Falte: blau
+    ctx.lineWidth = strich * (e.ebene === 'SCHNITT' ? 7 : e.ebene === 'KANTEN' ? 4.5 : 2.5);
     if (e.typ === 'text') {
       ctx.save(); ctx.translate(X(e.x), Y(e.y)); if (e.winkel) ctx.rotate(-e.winkel);
       ctx.font = `${e.hoehe * f * 1.3}px sans-serif`; ctx.textAlign = e.links ? 'left' : 'center'; ctx.fillText(e.text, 0, 0); ctx.restore();
       continue;
     }
-    ctx.setLineDash(e.ebene === 'KANTEN' ? [28, 12] : e.ebene === 'HILFSLINIE' ? [10, 12] : []);
+    ctx.setLineDash(gestrichelt(e) ? [28, 12] : e.zange ? [3, 9] : e.ebene === 'HILFSLINIE' ? [10, 12] : []);
     ctx.beginPath();
     if (e.typ === 'bogen') ctx.arc(X(e.x), Y(e.y), e.r * f, -e.von, -e.bis, true);
     else bogenPunkte(e.punkte).forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))));
