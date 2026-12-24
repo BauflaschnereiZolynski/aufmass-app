@@ -9,8 +9,9 @@ import * as hs from './handschrift.js';
 import * as profile from './profile.js';
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, meterstabZuGrad, gradZuMeterstab, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
 import { preiseLaden, materialWaehlen, preisZeilen } from './preis.js';
-import { ZUGABEN, fehlendeAngaben, kaminkeil, verwahrungVon, dxfSchreiben } from './kaminkeil.js';
+import { ZUGABEN, fehlendeAngaben, kaminkeil, verwahrungVon, verwahrungZeichnen, dxfSchreiben } from './kaminkeil.js';
 import { BANK_MASSE, BANK_STANDARD, bankFehlt, fensterbank } from './fensterbank.js';
+import { FALZE, falzName, falzFehlt, falzvorlage, schabloneBlatt, schabloneZeichnen } from './falze.js';
 import { Ansicht3d, materialFarbe, keilNetz, bankNetz, konischNetz } from './drei.js';
 import { dwgSchreiben } from './dwg.js';
 import { pdfAusCanvas } from './pdf.js';
@@ -910,6 +911,17 @@ function detailsAufbauen() {
     }
     liste.append(h, raster);
   }
+  // v79: gerechnete Falz-Vorlagen
+  const h = document.createElement('h3'), raster = document.createElement('div');
+  h.textContent = 'Falze'; raster.className = 'raster';
+  for (const [form, f] of Object.entries(FALZE)) {
+    const b = document.createElement('button');
+    b.dataset.falz = form; b.title = f.name;
+    b.innerHTML = FALZ_SYMBOL[form]; const s = document.createElement('small'); s.textContent = f.name; b.append(s);
+    b.onclick = () => { $('dlgDetails').close(); falzDialog(form); };
+    raster.append(b);
+  }
+  liste.append(h, raster);
 }
 function detailEinfuegen(d) {
   const teile = detailTeile(d);
@@ -987,7 +999,21 @@ $('keilOk').onclick = () => {
   editor.verwahrungSetzen(w, keilZiel);
   toast('Kaminkeil gezeichnet. DWG und DXF entstehen beim Speichern.');
 };
-$('auswahlVerwahrung').onclick = () => { const el = editor.auswahl[0]; if (el?.typ === 'verwahrung') (el.art === 'fensterbank' ? bankDialog : keilDialog)(el); };
+$('auswahlVerwahrung').onclick = () => { const el = editor.auswahl[0]; if (el?.typ === 'verwahrung') { if (el.art === 'falz') falzDialog(el.werte.form, el); else (el.art === 'fensterbank' ? bankDialog : keilDialog)(el); } };
+const vorlageName = (el) => (el.art === 'falz' ? falzName(el.werte) : el.art === 'fensterbank' ? 'Fensterbank' : 'Kaminkeil');
+// v79: Zu jedem Falz eine Schablone in 1:1 als eigenes PDF
+async function schablonenDateien() {
+  const dateien = [];
+  for (const [i, el] of editor.verwahrungen().entries()) {
+    if (el.art !== 'falz') continue;
+    let d;
+    try { d = verwahrungVon(el); } catch { continue; }
+    const blatt = schabloneBlatt(d), art = `Schablone ${vorlageName(el)}${i ? ' ' + (i + 1) : ''}`;
+    const blob = await pdfVektor(1, (ctx) => schabloneZeichnen(ctx, d, blatt, verwahrungZeichnen), { titel: `${art} ${bezeichnung()}`, autor: absender(), blatt });
+    dateien.push({ name: dateiname('pdf').replace(/( \d{4}-\d\d-\d\d)?(\.pdf)$/, ` ${art}$1$2`), blob });
+  }
+  return dateien;
+}
 // Je Detail eine DWG und eine DXF. Das erste heißt wie das PDF, weitere bekommen "Kaminkeil 2" vor dem Datum.
 function cadDateien() {
   return editor.verwahrungen().flatMap((el, i) => {
@@ -995,7 +1021,7 @@ function cadDateien() {
     try { d = verwahrungVon(el); } catch { return []; }
     return [['dwg', dwgSchreiben, 'application/acad'], ['dxf', dxfSchreiben, 'application/dxf']].map(([endung, schreiben, typ]) => {
       let name = dateiname(endung);
-      if (i) name = name.replace(/( \d{4}-\d\d-\d\d)?(\.\w+)$/, ` ${el.art === 'fensterbank' ? 'Fensterbank' : 'Kaminkeil'} ${i + 1}$1$2`);
+      if (i) name = name.replace(/( \d{4}-\d\d-\d\d)?(\.\w+)$/, ` ${vorlageName(el)} ${i + 1}$1$2`);
       return { name, blob: new Blob([schreiben(d.cad || d.elemente)], { type: typ }) }; // Fensterbank: Abwicklung in voller Länge
     });
   });
@@ -1041,6 +1067,55 @@ $('bankOk').onclick = () => {
   document.querySelector('.wz[data-wz="auswahl"]').click();
   editor.verwahrungSetzen(w, bankZiel, 'fensterbank');
   toast('Fensterbank gezeichnet. Der Knopf "3D" zeigt sie im Raum.');
+};
+
+// ---------- v79 (Stefan, 24.12.2026): Vorlagen Falze. Falzmaße vorausgefüllt, Dachneigung wird abgefragt ----------
+const falzSymbol = (d) => `<svg viewBox="0 0 100 90"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>`;
+const FALZ_SYMBOL = {
+  traufe: falzSymbol('M44 8V76H30A20 20 0 0 1 12 58L10 76H4 M56 8V74L64 76H70A20 20 0 0 0 88 58L90 76H96'),
+  wand: falzSymbol('M42 8V42L28 44V46L42 48V82 M58 8V42L68 44V46L58 48V82 M12 45L42 26 M88 45L58 26 M4 45H12 M96 45H88'),
+  vorgekantet: falzSymbol('M4 14H18V26H30V48L44 56V82 M96 14H70V46H58V82 M18 60L30 48 M84 60L70 46'),
+  einlaufend: falzSymbol('M4 14H18V26H28L36 44H44V82 M96 14H70V30L58 46V82 M18 60L44 44 M84 60L58 46'),
+};
+let falzZiel = null, falzForm = 'traufe';
+const falzFelder = () => [...$('falzRaster').querySelectorAll('input[data-mass]')];
+function falzPruefen() {
+  const w = { form: falzForm };
+  for (const i of falzFelder()) w[i.dataset.mass] = zahlAus(i.value, true);
+  const fehlt = falzFehlt(w);
+  let text = '', gut = false;
+  if (fehlt.length) text = 'Es fehlt noch: ' + fehlt.join(', ') + '.';
+  else {
+    try { falzvorlage(w); text = 'Beim Speichern entsteht dazu eine Schablone in 1:1 als PDF.'; gut = true; } catch (e) { text = e.message; }
+  }
+  $('falzHinweis').textContent = text; $('falzHinweis').classList.toggle('fehler', !gut && !fehlt.length);
+  $('falzOk').disabled = !gut;
+  return gut ? w : null;
+}
+function falzDialog(form, el = null) {
+  falzZiel = el; falzForm = form;
+  const werte = el?.werte || FALZE[form].standard;
+  $('falzTitel').textContent = FALZE[form].name;
+  $('falzRaster').replaceChildren(...FALZE[form].felder.map(([k, name, einheit]) => {
+    const l = document.createElement('label'), e = document.createElement('span'), i = document.createElement('input');
+    e.className = 'einheit'; e.textContent = einheit;
+    i.className = 'filter'; i.dataset.mass = k; i.inputMode = 'decimal'; i.autocomplete = 'off'; i.value = werte[k] == null ? '' : String(werte[k]).replace('.', ',');
+    l.append(name + ' ', e, i);
+    return l;
+  }));
+  $('falzOk').textContent = el ? 'Übernehmen' : 'Zeichnen';
+  falzPruefen();
+  $('dlgFalz').showModal();
+}
+$('dlgFalz').addEventListener('input', falzPruefen);
+$('falzAbbrechen').onclick = () => $('dlgFalz').close();
+$('falzOk').onclick = () => {
+  const w = falzPruefen();
+  if (!w) return;
+  $('dlgFalz').close();
+  document.querySelector('.wz[data-wz="auswahl"]').click();
+  editor.verwahrungSetzen(w, falzZiel, 'falz');
+  toast('Falz gezeichnet. Schablone 1:1, DWG und DXF entstehen beim Speichern.');
 };
 
 // ---------- v78: 3D-Ansicht für Kaminkeil, Fensterbank und konische Kantteile ----------
@@ -2262,6 +2337,7 @@ async function dateienErzeugen(auto = false) {
     dateien.push({ name: dateiname('pdf'), blob: pdf });
   }
   dateien.push(...cadDateien()); // v77
+  dateien.push(...await schablonenDateien()); // v79
   if (auto || $('spZeichnung').checked) dateien.push({ name: dateiname('aufmass'), blob: zeichnungsDatei(), unter: ZEICHNUNGEN });
   if (auto || !$('spPng').checked) return Promise.resolve(dateien);
   // ein PNG je Seite

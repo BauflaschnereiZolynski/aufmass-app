@@ -2621,6 +2621,58 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(await ed(() => window.aufmassApp.editor.elemente[0].konischMasse ?? null), null, 'Konisch aus');
   });
 
+  await test('Fassung 79: vier Falz-Vorlagen mit Maßabfrage, DWG, DXF und Schablone als PDF in 1:1', async () => {
+    await leeren();
+    const pdfs = [];
+    for (const [form, neigung, name] of [['traufe', null, 'Schwäbische Traufe'], ['wand', '22', 'Wandanschluss Bündnerfalz'], ['vorgekantet', '29', 'Falzabschluss vorgekantet'], ['einlaufend', '29', 'Falzabschluss einlaufend']]) {
+      await p.click('#btnDetails'); await p.click(`#dlgDetails [data-falz=${form}]`);
+      gleich(await p.textContent('#falzTitel'), name, 'Titel');
+      if (neigung) { wahr(/Es fehlt noch: Dachneigung/.test(await p.textContent('#falzHinweis')) && await p.locator('#falzOk').isDisabled(), 'fragt die Dachneigung ab'); await p.fill('#falzRaster [data-mass=neigung]', neigung); }
+      await p.click('#falzOk');
+      wahr(await p.locator('#auswahl3d').isHidden(), 'kein 3D-Knopf');
+      pdfs.push(name);
+    }
+    const r = await ed(async () => {
+      const d = await window.aufmassApp.dateienErzeugen(true), s = d.filter(x => /Schablone/.test(x.name));
+      const blatt = await Promise.all(s.map(async x => /MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(new TextDecoder('latin1').decode(await x.blob.arrayBuffer())).slice(1).map(Number)));
+      return { anzahl: window.aufmassApp.editor.verwahrungen().length, namen: s.map(x => x.name), cad: d.filter(x => /\.(dwg|dxf)$/.test(x.name)).length, doppelt: d.length - new Set(d.map(x => x.name)).size, blatt };
+    });
+    gleich([r.anzahl, r.cad, r.doppelt], [4, 8, 0], 'Anzahl');
+    r.namen.forEach((n, i) => wahr(n.includes(`Schablone ${pdfs[i]}`) && / \d{4}-\d\d-\d\d\.pdf$/.test(n), 'Datum am Ende: ' + n));
+    gleich(r.blatt, Array(4).fill([595.28, 841.89]), 'A4 hoch');
+    // Maße ändern: gleicher Platz, nicht doppelt; zu niedrige Aufkantung wird gemeldet
+    await p.click('#auswahlVerwahrung');
+    gleich(await p.inputValue('#falzRaster [data-mass=neigung]'), '29', 'Maße stehen wieder da');
+    await p.fill('#falzRaster [data-mass=auf]', '30'); wahr(/zu niedrig/.test(await p.textContent('#falzHinweis')) && await p.locator('#falzOk').isDisabled(), 'Aufkantung zu niedrig');
+    await p.fill('#falzRaster [data-mass=auf]', '50'); await p.click('#falzOk');
+    gleich(await ed(() => window.aufmassApp.editor.verwahrungen().map(x => x.werte.auf || 0)), [0, 150, 60, 50], 'geändert');
+  });
+
+  await test('Fassung 79: Falze: Zuschnitt wie in der Broschüre, Faltlinien schließen auf 90 + Neigung, 1:1 im PDF', async () => {
+    const r = await ed(async () => {
+      const f = await import('./js/falze.js'), k = await import('./js/kaminkeil.js'), v = await import('./js/pdfvektor.js'), GR = 180 / Math.PI;
+      const bau = (form, neigung) => f.falzvorlage({ form, ...f.FALZE[form].standard, ...(neigung != null ? { neigung } : {}) });
+      const hat = (d, x, y) => d.elemente.some(e => e.ebene === 'SCHNITT' && e.punkte?.some(q => Math.hypot(q[0] - x, q[1] - y) < 0.6));
+      // Eckpunkte der Broschüre (Dachneigung 29°), Unterfalz rechts: Kantung bei 94
+      const ecken = { vorgekantet: [[0, 60], [0, 45], [25, 45], [25, 13.9], [45, 2.9], [69, 60], [69, 13.9], [59, 13.9]], einlaufend: [[0, 45], [25, 45], [37, 25], [45, 25], [69, 43], [59, 25]] };
+      const fehlt = Object.entries(ecken).flatMap(([form, l]) => l.filter(q => !hat(bau(form, 29), ...q)).map(q => [form, ...q]));
+      // Falte flach zusammengelegt: 180° minus zweimal das Stück zwischen den Linien
+      const offen = [0, 10, 22, 45].map(n => { const [a, b] = f.faltWinkel(n); return [Math.round((Math.PI - 2 * (b - a)) * GR), Math.round(a * GR)]; });
+      // alle Formen und Neigungen ohne ungültige Zahlen
+      const kaputt = [];
+      for (const form of ['wand', 'vorgekantet', 'einlaufend']) for (let n = 0; n <= 60; n += 5) {
+        try { const d = f.falzvorlage({ form, ...f.FALZE[form].standard, auf: 250, neigung: n }); if (!d.elemente.every(e => (e.punkte || [[e.x, e.y]]).flat().every(Number.isFinite)) || d.rahmen.maxY > 275) kaputt.push([form, n]); } catch (e) { kaputt.push([form, n, e.message]); }
+      }
+      // Kontrollmaß und Falzhöhe im PDF: Blatteinheit 0,1 mm, Umrechnung genau 72 / 25,4
+      const d = bau('wand', 22), blatt = f.schabloneBlatt(d), ctx = new v.PdfKontext(() => null, blatt[1] * 72 / 25.4);
+      f.schabloneZeichnen(ctx, d, blatt, k.verwahrungZeichnen);
+      const mass = +ctx.ops[0].split(' ')[0], strecke = ctx.ops.map(o => /^([\d.]+) ([\d.]+) m$/.exec(o)).filter(Boolean).length;
+      const linie = ctx.ops.findIndex((o, i) => / m$/.test(o) && / l$/.test(ctx.ops[i + 1] || '') && Math.abs(parseFloat(ctx.ops[i + 1]) - parseFloat(o) - 1000) < 0.01);
+      return { fehlt, offen, kaputt, faktor: Math.round(mass * 1e3) / 1e3, linie: linie > 0 && strecke > 10, gross: f.schabloneBlatt(f.falzvorlage({ form: 'wand', ...f.FALZE.wand.standard, auf: 250, neigung: 10 })) };
+    });
+    gleich(r, { fehlt: [], offen: [[90, 90], [100, 100], [112, 112], [135, 135]], kaputt: [], faktor: 0.283, linie: true, gross: [297, 420] }, 'Falze');
+  });
+
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
     const r = await ed(() => {
       const e = window.aufmassApp.editor; e.leeren();

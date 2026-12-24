@@ -2305,7 +2305,7 @@ export class Editor {
   /** v78: Lässt sich die Markierung in 3D zeigen? Eine Verwahrung oder genau ein konisches Kantteil. */
   auswahl3d() {
     const el = this.auswahl.length === 1 ? this.auswahl[0] : null;
-    return !!el && (el.typ === 'verwahrung' || (istBauteil(el) && !!el.konisch));
+    return !!el && ((el.typ === 'verwahrung' && el.art !== 'falz') || (istBauteil(el) && !!el.konisch));
   }
   /**
    * v78: Querschnitt eines Kantteils in echten Maßen: je Strecke die Richtung auf dem Blatt und die Länge in cm.

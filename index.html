@@ -166,7 +166,7 @@
     <label class="haken"><input type="checkbox" id="spPng"> Bild (PNG)</label>
     <label class="haken"><input type="checkbox" id="spZeichnung" checked> Zeichnung zum Weiterbearbeiten (.aufmass)</label>
   </details>
-  <p id="spCad" class="hinweis" hidden>Kaminkeil und Fensterbank: DWG und DXF werden mitgespeichert.</p>
+  <p id="spCad" class="hinweis" hidden>Gerechnete Vorlagen: DWG und DXF werden mitgespeichert, bei Falzen auch die Schablone 1:1 als PDF.</p>
   <p id="spHinweis" class="hinweis"></p>
   <div class="knoepfe">
     <span class="luecke"></span>
@@ -348,6 +348,18 @@
     <span class="luecke"></span>
     <button id="bankAbbrechen">Abbrechen</button>
     <button id="bankOk" class="primaer">Zeichnen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Vorlagen Falze (v79). Falzmaße sind vorausgefüllt, die Dachneigung fragt die App ab. -->
+<dialog id="dlgFalz" class="dlg">
+  <h2 id="falzTitel" tabindex="-1" autofocus>Falz</h2>
+  <div id="falzRaster" class="keilRaster"></div>
+  <p id="falzHinweis" class="hinweis"></p>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="falzAbbrechen">Abbrechen</button>
+    <button id="falzOk" class="primaer">Zeichnen</button>
   </div>
 </dialog>
 
