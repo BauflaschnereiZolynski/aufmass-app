@@ -333,3 +333,36 @@ p.kantHinweisZeile { max-width: none; margin: 8px 0; }
 #bankHinweis.fehler { color: #b3261e; font-weight: 600; }
 #dlgKonisch .keilZeile { grid-template-columns: 1fr 110px; }
 .konischEnde { margin-top: 3px; font-size: 13px; color: #c62828; }
+
+/* v80: Einteilung Dach und Fassade */
+#dlgEinteilung { width: 98vw; height: 96vh; max-width: none; max-height: none; padding: 12px 16px; }
+.etKopf { display: flex; align-items: baseline; gap: 16px; }
+.etKopf h2 { margin: 0 0 6px; }
+#etArt { font-weight: 600; color: var(--akzent); }
+.etTeile { flex: 1; min-height: 0; display: grid; grid-template-columns: 390px 1fr; gap: 16px; }
+.etAngaben { overflow-y: auto; padding-right: 6px; }
+.etAngaben details, #etVorschlag { border-bottom: 1px solid var(--rand); padding: 4px 0 8px; }
+#dlgEinteilung summary { min-height: 40px; display: flex; align-items: center; font-weight: 700; color: var(--blau); cursor: pointer; }
+#dlgEinteilung summary::before { content: '▸'; width: 20px; }
+#dlgEinteilung details[open] > summary::before { content: '▾'; }
+.etRechts { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+#etBild { flex: 1; min-height: 200px; width: 100%; border: 1px solid var(--rand); border-radius: 10px; background: #fff; touch-action: none; }
+#etHinweise { max-height: 25vh; overflow-y: auto; }
+#etHinweise p { margin: 3px 0; padding: 5px 10px; border-radius: 6px; font-size: 15px; background: var(--hell); }
+#etHinweise .et-warnung { background: #ffe89a; color: #3d2e00; border-left: 4px solid #e0a800; }
+#etHinweise .et-gut { background: #dff3e4; color: #14532d; font-weight: 600; }
+#etVergleich { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+#etVergleich button { flex: 0 0 220px; align-content: flex-start; display: flex; flex-wrap: wrap; gap: 0 8px; text-align: left; padding: 6px 10px; }
+#etVergleich small { flex-basis: 100%; color: #555b66; }
+#etVergleich button.aktiv, .etBaender button.aktiv { background: #dbe8f7; border-color: var(--akzent); color: var(--blau); }
+.etName { display: block; margin-top: 4px; }
+.etBaender { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.etBaender button { flex: 1; font-weight: 600; }
+.etZeile { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.etZeile .filter { flex: 1; min-width: 0; margin: 0; }
+.etEinbau { border: 1px solid var(--rand); border-radius: 10px; padding: 6px 10px; margin: 6px 0; }
+.etKamin { border-top: 1px solid var(--rand); margin-top: 8px; padding-top: 6px; }
+.etRand { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; min-height: 48px; padding: 2px 8px; border-radius: 8px; }
+.etRand.aktiv { background: #dbe8f7; }
+.etRand .filter { margin: 0; }
+@media (max-width: 860px) { .etTeile { display: flex; flex-direction: column; overflow-y: auto; } .etAngaben, .etRechts { overflow: visible; flex: none; } #etBild { flex: none; height: 46vh; } .etRechts { order: -1; } }

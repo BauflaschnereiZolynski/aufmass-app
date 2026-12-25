@@ -10,6 +10,7 @@ import { einstellung, stuecke, rechnen, sofort, bericht } from './verschnitt.js'
 import { tafelGroesse, tafelTitel, tafelZeichnen } from './tafelbild.js';
 import { kantHinweise, dickeHinweis } from './kantpruefung.js';
 import { verwahrungVon, verwahrungZeichnen } from './kaminkeil.js';
+import { einteilungSeiten } from './einteilungsbild.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
@@ -1240,7 +1241,8 @@ export class Editor {
     this._sichern();
     const ziel = alt && this.elemente.includes(alt) ? alt : null;
     if (ziel) {
-      const f = ziel.w / gr(ziel)[0];
+      let f = ziel.w / gr(ziel)[0];
+      if (ziel.art === 'einteilung') f = Math.min((BLATT_BREITE - 160) / b, (BLATT_HOEHE - KOPF_HOEHE - 160) / h); // v80: neue Dachgröße passt wieder aufs Blatt
       Object.assign(ziel, { werte: el.werte, w: b * f, h: h * f });
     } else {
       const platz = BLATT_HOEHE - KOPF_HOEHE, f = Math.min((BLATT_BREITE - 160) / b, (platz - 160) / h);
@@ -1255,6 +1257,10 @@ export class Editor {
     this._geaendert();
     this._auswahlMelden();
     return ziel || el;
+  }
+  /** v80: Seiten, die eine Einteilung im PDF hinten anhängt (Scharenliste, Haftenplan) */
+  _einteilungSeiten() {
+    return this.verwahrungen().filter(el => el.art === 'einteilung').flatMap(el => { try { return einteilungSeiten(verwahrungVon(el)); } catch { return []; } });
   }
   verwahrungen() { return this.elemente.filter(el => el.typ === 'verwahrung'); }
 
@@ -2305,7 +2311,7 @@ export class Editor {
   /** v78: Lässt sich die Markierung in 3D zeigen? Eine Verwahrung oder genau ein konisches Kantteil. */
   auswahl3d() {
     const el = this.auswahl.length === 1 ? this.auswahl[0] : null;
-    return !!el && ((el.typ === 'verwahrung' && el.art !== 'falz') || (istBauteil(el) && !!el.konisch));
+    return !!el && ((el.typ === 'verwahrung' && el.art !== 'falz' && el.art !== 'einteilung') || (istBauteil(el) && !!el.konisch));
   }
   /**
    * v78: Querschnitt eines Kantteils in echten Maßen: je Strecke die Richtung auf dem Blatt und die Länge in cm.
@@ -3275,7 +3281,7 @@ export class Editor {
     return Array.from({ length: n }, (_, i) => this.exportCanvas(breitePx, opt, i, n));
   }
 
-  exportAnzahl(opt = {}) { return this.benutzteSeiten() + (opt.kantliste ? this.kantlisteSeiten() : 0); }
+  exportAnzahl(opt = {}) { return this.benutzteSeiten() + (opt.kantliste ? this.kantlisteSeiten() : 0) + this._einteilungSeiten().length; }
 
   /**
    * Inhalt einer Exportseite zeichnen (Blatt oder Kantliste), in Blatteinheiten ab (0, 0).
@@ -3293,7 +3299,9 @@ export class Editor {
       ctx.restore();
     } else {
       this._kopfZeichnen(ctx, seite, gesamt);
-      this._kantlisteZeichnen(ctx, seite - blaetter);
+      const liste = opt.kantliste ? this.kantlisteSeiten() : 0;
+      if (seite - blaetter < liste) this._kantlisteZeichnen(ctx, seite - blaetter);
+      else { ctx.save(); ctx.translate(0, KOPF_HOEHE); this._einteilungSeiten()[seite - blaetter - liste]?.(ctx); ctx.restore(); }
     }
     if (opt.fusszeile) {
       ctx.fillStyle = '#666666';

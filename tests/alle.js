@@ -2692,6 +2692,145 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(r.stand < 10, `Zurück-Schritt dauert ${r.stand.toFixed(1)} ms`);
   });
 
+  await test('Fassung 80: Einteilung rechnet Scharen, Randscharen, Einbauten und Grenzen nach Vorgabe', async () => {
+    const r = await ed(async () => {
+      const E = await import('./js/einteilung.js');
+      const bau = (w) => E.einteilen({ neigung: 10, b: 14420, h: 9930, ...w }), br = (e) => e.falze.slice(1).map((x, i) => Math.round(x - e.falze[i]));
+      const D = [500, 600, 650, 670].map(band => [bau({ band }).D, bau({ band, neigung: 90, h: 5000 }).D]);
+      // viele Breiten: Randschar nie unter 300, außen nie breiter als innen, symmetrisch, Summe stimmt
+      const schlecht = [];
+      for (let b = 2400; b < 21000; b += 137) for (const band of E.BAENDER) for (const lage of ['symmetrisch', 'links', 'rechts', 'gleich']) {
+        const e = bau({ b, band, lage }), x = br(e), s = [...x];
+        if (Math.min(...x) < 299 || Math.max(...x) > e.D + 1 || Math.abs(x.reduce((p, q) => p + q, 0) - b) > x.length) schlecht.push([b, band, lage]);
+        if (lage === 'symmetrisch' && (JSON.stringify(s) !== JSON.stringify(s.reverse()) && s.some((q, i) => Math.abs(q - x[i]) > 1) || x.slice(0, x.length >> 1).some((q, i, a) => i && q < a[i - 1] - 1))) schlecht.push([b, band, 'Form']);
+      }
+      // Trapez mit Kamin: Fläche aus den Scharen = Fläche der Form ohne Kamin, geteilte Schar oberhalb und unterhalb
+      const t = E.einteilen({ neigung: 22, form: 'trapez', b: 12000, oben: 6000, versatz: 3000, h: 7000, band: 600, oeffnungen: [{ art: 'kamin', x: 5000, y: 3000, b: 800, h: 600 }], details: { k0: 'traufe', k2: 'wand' } });
+      const lang = t.scharen.find(s => s.nr === '8');
+      // L-Form und Kerbe von oben
+      const frei = E.einteilen({ neigung: 30, form: 'frei', punkte: [[0, 0], [9000, 0], [9000, 6000], [6000, 6000], [6000, 3000], [3000, 3000], [3000, 6000], [0, 6000]], band: 500 });
+      const f = E.einteilen({ neigung: 90, b: 9600, h: 5800, band: 500, lage: 'laibung', oeffnungen: [{ art: 'fenster', x: 1200, y: 1000, b: 1260, h: 1400 }] });
+      const fehler = (w) => { try { bau(w); return ''; } catch (e) { return e.message; } }, warn = (w) => bau(w).hinweise.filter(h => h.art === 'warnung').map(h => h.text).join(' ');
+      return { D, schlecht: schlecht.slice(0, 5), flaeche: [t.flaeche / 1e6, frei.flaeche / 1e6], kamin: t.scharen.filter(s => s.streifen === 11).map(s => s.nr), laenge: lang.laenge, laibung: [1200, 2460].every(x => f.falze.some(y => Math.abs(x - y) < 0.01)), fassade: [E.istFassade({ neigung: 69.9 }), E.istFassade({ neigung: 70 })],
+        flach: fehler({ neigung: 2.9 }), drei: warn({ neigung: 3 }), lang: warn({ h: 10500 }), stahl: warn({ h: 10500, material: 'stahl' }), linie: bau({ lage: 'linie', linie: 4000 }).falze.includes(4000), kreuz: fehler({ form: 'frei', punkte: [[0, 0], [5000, 5000], [5000, 0], [0, 5000]] }) };
+    });
+    gleich(r.D, [[427, 420], [527, 520], [577, 570], [597, 590]], 'Scharbreiten Dach und Fassade');
+    gleich(r.schlecht, [], 'Scharen außerhalb der Vorgabe');
+    wahr(nahe(r.flaeche[0], 62.52) && nahe(r.flaeche[1], 45), 'Flächen ' + r.flaeche);
+    gleich(r.kamin, ['11a', '11b'], 'Schar am Kamin geteilt');
+    wahr(nahe(r.laenge, 7000 + 25 + 175), 'Länge mit Zugaben ' + r.laenge);
+    gleich([r.laibung, r.fassade, r.linie], [true, [false, true], true], 'Laibung, Grenze 70°, feste Linie');
+    wahr(/technisch nicht möglich/.test(r.flach) && /Falzdichtband/.test(r.drei) && /länger als 10 m/.test(r.lang) && !/länger/.test(r.stahl) && /überschneidet/.test(r.kreuz), 'Grenzen: ' + JSON.stringify(r));
+  });
+
+  await test('Fassung 80: Haften mit Schatzer, PV und Windzone nach Ort', async () => {
+    const r = await ed(async () => {
+      const E = await import('./js/einteilung.js'), H = await import('./js/haften.js'), W = await import('./js/windzonen.js');
+      const w = { neigung: 10, b: 14420, h: 9930, band: 670, zone: 1, gebHoehe: 7, gebLaenge: 14420, gebBreite: 9780, dachform: 'pult' };
+      const e = E.einteilen(w), h = H.haften(e), wenig = H.haften(E.einteilen({ ...w, haftlast: 300 })), wand = H.haften(E.einteilen({ ...w, neigung: 90, h: 5000 }));
+      const je = (x, y) => { const p = x.punkte.filter(q => q.x === x.punkte[0].x).map(q => q.y); return Math.max(...p.slice(1).map((q, i) => q - p[i])); };
+      // Schar neben dem Kamin darf nur an einer Stelle fest sein
+      const k = E.einteilen({ ...w, neigung: 22, oeffnungen: [{ art: 'kamin', x: 5000, y: 3000, b: 1400, h: 600 }] }), hk = H.haften(k), lang = k.scharen.filter(s => s.oben - s.unten > 9000);
+      const fest = lang.map(s => { const y = hk.punkte.filter(p => p.fest && (p.x === s.a || p.x === s.b)).map(p => p.y); return Math.max(...y) - Math.min(...y); });
+      return { sog: ['Fh', 'F', 'G', 'H'].map(b => h.zeilen.find(z => z.bereich === b).sog), max: [je(h), je(wand)], wind: wenig.zeilen.find(z => z.bereich === 'Fh'), summe: h.fest + h.schiebe === h.punkte.length, fest: Math.max(...fest),
+        orte: ['Schwäbisch Gmünd-Straßdorf', 'Friedrichshafen', 'Staig', 'Biberach', 'Hamburg'].map(o => W.windzoneVonOrt(o)?.zone ?? null) };
+    });
+    [2.35, 2.03, 1.62, 0.97].forEach((soll, i) => wahr(nahe(r.sog[i] / soll, 1, 0.015), 'Windsog ' + r.sog)); // Tabelle ZVSHK
+    gleich(r.max, [250, 300], 'Höchstabstand Dach und Fassade');
+    wahr(r.wind.massgebend === 'Wind' && r.wind.kraft <= 0.3 && r.wind.abstand < 250, 'schwache Haft: Wind maßgebend ' + JSON.stringify(r.wind));
+    gleich([r.summe, r.orte], [true, [1, 2, 2, 2, null]], 'Anzahl und Windzonen');
+    wahr(r.fest <= 3000, 'nur ein Festhaftbereich je Schar, ist ' + r.fest);
+  });
+
+  await test('Fassung 80: Fenster Einteilung, Detail am Rand antippen, PDF mit Liste und Haftenplan, DXF, Schablonen', async () => {
+    await leeren();
+    await p.click('#btnDetails'); await p.click('#vorlageEinteilung');
+    wahr(/Es fehlt noch: Neigung, Breite, Höhe/.test(await p.textContent('#etHinweise')) && await p.locator('#etOk').isDisabled(), 'fragt die Maße ab');
+    const f = (k, v) => p.fill(`#dlgEinteilung [data-feld=${k}]`, v);
+    await f('neigung', '22'); await f('b', '8,4'); await f('h', '6');
+    await p.click('#etEinbauDazu'); for (const [k, v] of [['x', '3'], ['y', '2,5'], ['b', '0,8'], ['h', '0,6']]) await p.fill(`[data-einbau="0"] [data-feld=${k}]`, v);
+    await p.click('text=Wind und Haften'); await f('ort', 'Göppingen'); await f('gebHoehe', '8'); await f('gebLaenge', '12'); await f('gebBreite', '10');
+    gleich(await p.inputValue('#dlgEinteilung [data-feld=zone]'), '1', 'Windzone aus dem Ort');
+    await p.waitForTimeout(150);
+    // Traufe im Plan antippen: Der Plan sitzt mittig, die Traufe liegt auf dem unteren Rand der Fläche
+    const lage = await ed(async () => {
+      const b = await import('./js/einteilungsbild.js'), E = await import('./js/einteilung.js'), r = document.getElementById('etBild').getBoundingClientRect();
+      const d = b.einteilungsplan({ ...E.STANDARD, neigung: 22, b: 8400, h: 6000, oeffnungen: [{ art: 'kamin', x: 3000, y: 2500, b: 800, h: 600 }], ort: 'x', zone: 1, gebHoehe: 8, gebLaenge: 12000, gebBreite: 10000 }).rahmen, s = Math.min((r.width - 24) / (d.maxX - d.minX), (r.height - 24) / (d.maxY - d.minY));
+      return [r.left + r.width / 2 + (4200 - (d.minX + d.maxX) / 2) * s, r.top + r.height / 2 + ((d.minY + d.maxY) / 2) * s];
+    });
+    await p.mouse.click(...lage);
+    gleich(await p.getAttribute('.etRand.aktiv', 'data-rand'), 'k0', 'Traufe gewählt');
+    await p.selectOption('[data-rand=k0] select', 'traufe'); await p.selectOption('[data-rand=k2] select', 'einlaufend');
+    wahr(await p.isVisible('#etSchablone') && /22° übernommen/.test(await p.textContent('#etSchabloneInfo')), 'Schablone mit Neigung');
+    wahr(/Kamin 1, Anschlussbleche: Es fehlt noch: Anschlusshöhe, Keilhöhe/.test(await p.textContent('#etHinweise')), 'fragt die Kaminmaße ab');
+    for (const [k, v] of [['auf', '150'], ['keilhoehe', '80'], ['keiltiefe', '200']]) await p.fill(`[data-einbau="0"] [data-feld=${k}]`, v);
+    await p.selectOption('[data-feld=lage]', 'kamin');
+    wahr(/Kamin 1: 7 Anschlussbleche, mit Gefällekeil/.test(await p.textContent('#etHinweise')), 'Kaminbleche: ' + await p.textContent('#etHinweise'));
+    await p.click('#etOk');
+    const d = await ed(async () => {
+      const l = await window.aufmassApp.dateienErzeugen(), t = async (x) => new TextDecoder('latin1').decode(await x.blob.arrayBuffer());
+      const pdf = l.find(x => /^Aufmass(?!.*Schablone).*\.pdf$/.test(x.name)), dxf = await t(l.find(x => /\.dxf$/.test(x.name)));
+      return { namen: l.map(x => x.name.replace(/^Aufmass.*?((?:Schablone|Kaminbleche).*?)? ?\d{4}-\d\d-\d\d/, '$1')), seiten: +(await t(pdf)).match(/\/Count (\d+)/)[1], haften: (dxf.match(/LINE\r\n8\r\nZUGABE/g) || []).length, falze: (dxf.match(/LINE\r\n8\r\nKANTEN/g) || []).length };
+    });
+    gleich(d.namen, ['.pdf', '.dwg', '.dxf', 'Kaminbleche 1.dwg', 'Kaminbleche 1.dxf', 'Schablone Schwäbische Traufe.pdf', 'Schablone Falzabschluss einlaufend.pdf', '.aufmass'], 'Dateien');
+    wahr(d.seiten === 7 && d.haften > 200 && d.falze > 10, 'Seiten, Haften und Falze ' + JSON.stringify(d));
+    // wieder öffnen, auf Fassade umstellen: Dachdetails fallen weg, Angaben bleiben
+    await p.click('#auswahlVerwahrung');
+    gleich(await p.inputValue('#dlgEinteilung [data-feld=b]'), '8,4', 'Maße stehen wieder da');
+    await f('neigung', '90');
+    gleich(await p.textContent('#etArt'), 'Fassade, Winkelstehfalz', 'Fassade ab 70°');
+    await p.click('#etOk');
+    gleich(await ed(() => { const v = window.aufmassApp.editor.verwahrungen(); return [v.length, Object.keys(v[0].werte.details).length]; }), [1, 0], 'geändert statt neu, ohne Dachdetails');
+  });
+
+  await test('Fassung 80: Kaminbleche: Flächen passen im Raum, Radius, Biegeabzug, Querfalz und Falze nach dem Kamin', async () => {
+    const r = await ed(async () => {
+      const B = await import('./js/kaminblech.js'), E = await import('./js/einteilung.js'), G = Math.PI / 180;
+      const p = { ...B.KAMIN_STANDARD, neigung: 15, breite: 800, tiefe: 621.17, links: 200, rechts: 200, falze: [200, 600], dicke: 1e-9, auf: 150, keilhoehe: 80, keiltiefe: 200, nacken: 300, vorne: 500 - 1e-9, umschlag: 1e-9, ueber: 1e-9 };
+      const mass = (k) => k.bleche.map(s => { const x = s.kontur.map(q => q[0]), y = s.kontur.map(q => q[1]); return [Math.round(Math.max(...x) - Math.min(...x)), Math.round(Math.max(...y) - Math.min(...y))]; });
+      const gut = B.kaminbleche(p), flach = B.kaminbleche({ ...p, hinten: 'flach' }), dick = B.kaminbleche({ ...p, dicke: 0.7, ueber: 250, umschlag: 25 }), fehler = (w) => { try { B.kaminbleche({ ...p, ...w }); return ''; } catch (e) { return e.message; } };
+      // Gefällekeil: Dreieck Ecke, Kaminmitte, Keilspitze flach so groß wie im Raum
+      const kant = gut.bleche.find(s => s.name === 'Nacken links').kant, M = kant[5].p[1], S = kant[6].p[1], l = (a, b) => Math.hypot(...a.map((x, i) => x - b[i])), M3 = [400, 0, 80], S3 = [400, 200 * Math.cos(15 * G), 200 * Math.sin(15 * G)], O3 = [0, 0, 0];
+      const raum = Math.max(Math.abs(l([0, 0], M) - l(O3, M3)), Math.abs(l([0, 0], S) - l(O3, S3)), Math.abs(l(M, S) - l(M3, S3)));
+      // viele Kamine: alles gültig, nichts überschneidet sich (das meldet kaminbleche selbst)
+      const kaputt = [];
+      for (const neigung of [3, 7, 15, 22, 30, 40]) for (const links of [200, 300]) for (const breite of [400, 800, 1200]) for (const hinten of ['keil', 'flach']) {
+        const falze = { 400: [200], 800: [200, 600], 1200: [200, 600, 1000] }[breite], f = fehler({ neigung, links, breite, falze, hinten, dicke: 0.7, vorne: null, umschlag: 25, ueber: 250 });
+        if (f) kaputt.push([neigung, links, breite, hinten, f]);
+      }
+      const kamin = (b, band = 600) => E.einteilen({ neigung: 15, b: 10000, h: 7000, band, lage: 'kamin', oeffnungen: [{ art: 'kamin', x: 4000, y: 3000, b, h: 620 }] });
+      const ab = [600, 800, 1000, 1500].map(b => { const e = kamin(b), x = e.falze; return [4000 - Math.max(...x.filter(v => v < 4000)), Math.min(...x.filter(v => v > 4000)) - 4000, e.D - Math.max(...x.slice(1).map((v, i) => v - x[i])) > -1].map(v => (typeof v === 'number' ? Math.round(v) : v)); });
+      return { mass: mass(gut), flach: mass(flach)[5], raum, kaputt, ab, ds: gut.K.ds / G, dick: mass(dick), v: dick.abzug, radius: fehler({ radius: 79 }), nah: fehler({ links: 100 }), tief: fehler({ ueber: 250, vorne: 300 }), quer: [6.9, 7, 24.9, 25].map(B.querfalz), warn: E.einteilen({ neigung: 15, b: 10000, h: 7000, lage: 'laibung', oeffnungen: [{ art: 'kamin', x: 4000, y: 3000, b: 800, h: 620 }] }).hinweise.some(h => /auf der Kante von Kamin 1/.test(h.text)) };
+    });
+    gleich(r.mass, [[480, 675], [470, 675], [480, 675], [405, 1005], [405, 1005], [709, 521], [719, 521]], 'Zuschnitte wie der freigegebene Entwurf V3');
+    gleich(r.flach, [1270, 525], 'Nacken flach');
+    wahr(r.raum < 1e-6 && nahe(r.ds, 9.5, 0.1), 'Keil im Raum ' + r.raum + ', Falzgefälle ' + r.ds);
+    gleich(r.kaputt, [], 'Kamine');
+    wahr(nahe(r.v, 1.33) && r.dick[5][1] > 760 && r.dick[1][0] === 465, 'Biegeabzug und Überlappung ' + JSON.stringify([r.v, r.dick]));
+    wahr(/mindestens 80 mm/.test(r.radius) && /zu nah am Kamin/.test(r.nah) && r.warn, 'Grenzen ' + r.radius + r.nah);
+    gleich(r.quer, ['dicht', 'zusatz', 'zusatz', 'einfach'], 'Querfalz nach Neigung');
+    wahr(/mindestens 420 mm/.test(r.tief), 'Querfalz unten: ' + r.tief);
+    wahr(r.ab.every(([a, c, d]) => a >= 200 && a <= 300 && c >= 200 && d), 'Falze am Kamin ' + JSON.stringify(r.ab));
+  });
+
+  await test('Fassung 80: Querfalz über und unter dem Kamin teilt die Scharen, Längen mit Überlappung und Umschlag', async () => {
+    const r = await ed(async () => {
+      const E = await import('./js/einteilung.js'), B = await import('./js/kaminblech.js');
+      const e = (neigung, bleche = {}, mehr = {}, o = {}) => E.einteilen({ neigung, b: 8400, h: 6000, band: 600, lage: 'kamin', oeffnungen: [{ art: 'kamin', x: 3800, y: 2500, b: 800, h: 620, bleche: { ...B.KAMIN_STANDARD, auf: 150, keilhoehe: 80, keiltiefe: 200, ...bleche }, ...o }], ...mehr });
+      const l = (x) => Object.fromEntries(x.scharen.filter(s => /^(8|9|10)/.test(s.nr)).map(s => [s.nr, Math.round(s.laenge)]));
+      const a = e(15), ohne = e(15, { hinten: 'ohne' }), x = (q) => q.falzStuecke.filter(s => Math.abs(s.x - 3500) < 1).map(s => [s.unten, s.oben]);
+      return { a: l(a), b: l(e(30)), ohne: l(ohne), falz: x(a), nr: a.kamine[0].nr, fl: a.flaeche - ohne.flaeche, warn: a.hinweise.map(h => h.text), rand: a.raender.some(q => q.oeffnung), randOhne: ohne.raender.some(q => q.oeffnung),
+        tief: e(15, {}, {}, { y: 300 }).kamine[0].fehler, hoch: e(15, {}, {}, { y: 5000 }).kamine[0].fehler, fehlt: l(e(15, { auf: null })),
+        zwei: e(15, {}, { oeffnungen: [{ ...a.w.oeffnungen[0] }, { ...a.w.oeffnungen[0], y: 3600 }] }).kamine.map(k => !!k.ergebnis) };
+    });
+    gleich(r.a, { '8a': 2380, '8b': 2605, '9a': 2380, '9b': 2605, '10a': 2380, '10b': 2605 }, 'Zusatzfalz: 420 unter, 300 über dem Kamin');
+    gleich(r.b, { '8a': 2300, '8b': 2605, '9a': 2300, '9b': 2605, '10a': 2300, '10b': 2605 }, 'Einfacher Einhangfalz');
+    gleich(r.ohne, { 8: 6000, 10: 6000, '9a': 2500, '9b': 2880 }, 'ohne Bleche wie bisher'); gleich(r.fehlt, r.ohne, 'Maße fehlen: noch nicht geteilt');
+    gleich(r.falz, [[0, 6000]], 'Längsfalz neben dem Kamin läuft durch');
+    wahr(r.nr === 1 && Math.abs(r.fl) < 1 && !r.warn.length && !r.rand && r.randOhne, 'Fläche, Hinweise, Ränder ' + JSON.stringify(r));
+    wahr(/Unter dem Kamin/.test(r.tief) && /Über dem Kamin/.test(r.hoch) && r.zwei.join() === 'false,true', 'Grenzen ' + JSON.stringify([r.tief, r.hoch, r.zwei]));
+  });
+
   await test('Start aus dem Speicher, neue Version wird gemeldet', async () => {
     await p.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active, null, { timeout: 10000 });
     await p.reload(); await p.waitForFunction(() => window.aufmassApp);
