@@ -166,7 +166,7 @@
     <label class="haken"><input type="checkbox" id="spPng"> Bild (PNG)</label>
     <label class="haken"><input type="checkbox" id="spZeichnung" checked> Zeichnung zum Weiterbearbeiten (.aufmass)</label>
   </details>
-  <p id="spCad" class="hinweis" hidden>Gerechnete Vorlagen: DWG und DXF werden mitgespeichert, bei Falzen auch die Schablone 1:1 als PDF.</p>
+  <p id="spCad" class="hinweis" hidden>Gerechnete Vorlagen: DWG und DXF werden mitgespeichert, bei Falzen auch die Schablone 1:1 als PDF. Zu einer Einteilung hängen Scharenliste und Haftenplan am PDF.</p>
   <p id="spHinweis" class="hinweis"></p>
   <div class="knoepfe">
     <span class="luecke"></span>
@@ -360,6 +360,31 @@
     <span class="luecke"></span>
     <button id="falzAbbrechen">Abbrechen</button>
     <button id="falzOk" class="primaer">Zeichnen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Einteilung Dach und Fassade (v80). Die Felder baut js/einteilungsdialog.js. -->
+<dialog id="dlgEinteilung" class="dlg gross">
+  <div class="etKopf"><h2 tabindex="-1" autofocus>Einteilung Dach und Fassade</h2><span id="etArt"></span></div>
+  <div class="etTeile">
+    <div class="etAngaben">
+      <details open><summary>Fläche</summary><div id="etFlaeche" class="keilRaster"></div><div id="etEcken"></div></details>
+      <details open><summary>Kamin, Fenster, Gaube</summary><div id="etEinbauten"></div></details>
+      <details open><summary>Scharen</summary><div id="etScharen"></div></details>
+      <details id="etRaenderTeil"><summary>Ränder und Falzdetails</summary><div id="etRaender"></div><canvas id="etSchablone" hidden></canvas><p id="etSchabloneInfo" class="hinweis"></p></details>
+      <details><summary>Material und Zugaben</summary><div id="etMaterial" class="keilRaster"></div></details>
+      <details><summary>Wind und Haften</summary><div id="etWind" class="keilRaster"></div><p id="etOrt" class="hinweis"></p></details>
+    </div>
+    <div class="etRechts">
+      <canvas id="etBild"></canvas>
+      <div id="etHinweise"></div>
+      <details id="etVorschlag" hidden><summary>Vorschläge im Vergleich</summary><div id="etVergleich"></div></details>
+    </div>
+  </div>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="etAbbrechen">Abbrechen</button>
+    <button id="etOk" class="primaer">Aufs Blatt</button>
   </div>
 </dialog>
 

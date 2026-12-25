@@ -5,6 +5,7 @@
 
 import { fensterbank } from './fensterbank.js';
 import { falzvorlage } from './falze.js';
+import { einteilungsplan } from './einteilungsbild.js';
 
 const GRAD = Math.PI / 180;
 const zahl = (w, stellen = 1) => w.toFixed(stellen).replace('.', ',');
@@ -45,7 +46,7 @@ export function fehlendeAngaben(w) {
 }
 
 // Schröder POS3000, r = s, K = 0,335. "auf" misst außen, "ab" innen.
-function biegeabzug(grad, s) {
+export function biegeabzug(grad, s) {
   const w = Math.abs(grad) * GRAD, r = s;
   const aus = Math.abs(grad) <= 90 ? 2 * (r + s) * Math.tan(w / 2) : 2 * (r + s);
   return (grad > 0 ? aus : 2 * r * Math.tan(w / 2)) - w * (r + 0.335 * s);
@@ -223,9 +224,9 @@ export function kaminkeil(w) {
 }
 
 const fertig = new Map();
-/** Abwicklung zu einem Element des Blatts, gemerkt, damit das Zeichnen flüssig bleibt. art: 'kaminkeil' (auch ohne Angabe) 'fensterbank' (v78) oder 'falz' (v79). */
+/** Abwicklung zu einem Element des Blatts, gemerkt, damit das Zeichnen flüssig bleibt. art: 'kaminkeil' (auch ohne Angabe) 'fensterbank' (v78), 'falz' (v79) oder 'einteilung' (v80). */
 export function verwahrungVon(el) {
-  const rechnen = { fensterbank, falz: falzvorlage }[el.art] || kaminkeil, k = (el.art || '') + JSON.stringify(el.werte);
+  const rechnen = { fensterbank, falz: falzvorlage, einteilung: einteilungsplan }[el.art] || kaminkeil, k = (el.art || '') + JSON.stringify(el.werte);
   if (!fertig.has(k)) { if (fertig.size > 40) fertig.clear(); fertig.set(k, rechnen(el.werte)); }
   return fertig.get(k);
 }

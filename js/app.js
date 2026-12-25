@@ -12,6 +12,9 @@ import { preiseLaden, materialWaehlen, preisZeilen } from './preis.js';
 import { ZUGABEN, fehlendeAngaben, kaminkeil, verwahrungVon, verwahrungZeichnen, dxfSchreiben } from './kaminkeil.js';
 import { BANK_MASSE, BANK_STANDARD, bankFehlt, fensterbank } from './fensterbank.js';
 import { FALZE, falzName, falzFehlt, falzvorlage, schabloneBlatt, schabloneZeichnen } from './falze.js';
+import { detailWerte } from './einteilung.js';
+import { einteilungsdialog } from './einteilungsdialog.js';
+import { kaminCad } from './kaminblech.js';
 import { Ansicht3d, materialFarbe, keilNetz, bankNetz, konischNetz } from './drei.js';
 import { dwgSchreiben } from './dwg.js';
 import { pdfAusCanvas } from './pdf.js';
@@ -911,6 +914,13 @@ function detailsAufbauen() {
     }
     liste.append(h, raster);
   }
+  // v80: Einteilung Dach und Fassade, steht ganz oben
+  const eh = document.createElement('h3'), er = document.createElement('div'), eb = document.createElement('button');
+  eh.textContent = 'Dach und Fassade'; er.className = 'raster';
+  eb.id = 'vorlageEinteilung'; eb.title = 'Scharen, Falzdetails und Haften für Dachflächen und Fassaden einteilen';
+  eb.innerHTML = EINTEILUNG_SYMBOL + '<small>Einteilung Stehfalz</small>';
+  eb.onclick = () => { $('dlgDetails').close(); einteilungDialog(); };
+  er.append(eb); liste.prepend(eh, er);
   // v79: gerechnete Falz-Vorlagen
   const h = document.createElement('h3'), raster = document.createElement('div');
   h.textContent = 'Falze'; raster.className = 'raster';
@@ -999,13 +1009,19 @@ $('keilOk').onclick = () => {
   editor.verwahrungSetzen(w, keilZiel);
   toast('Kaminkeil gezeichnet. DWG und DXF entstehen beim Speichern.');
 };
-$('auswahlVerwahrung').onclick = () => { const el = editor.auswahl[0]; if (el?.typ === 'verwahrung') { if (el.art === 'falz') falzDialog(el.werte.form, el); else (el.art === 'fensterbank' ? bankDialog : keilDialog)(el); } };
-const vorlageName = (el) => (el.art === 'falz' ? falzName(el.werte) : el.art === 'fensterbank' ? 'Fensterbank' : 'Kaminkeil');
+$('auswahlVerwahrung').onclick = () => { const el = editor.auswahl[0]; if (el?.typ === 'verwahrung') { if (el.art === 'einteilung') einteilungDialog(el); else if (el.art === 'falz') falzDialog(el.werte.form, el); else (el.art === 'fensterbank' ? bankDialog : keilDialog)(el); } };
+const vorlageName = (el) => (el.art === 'einteilung' ? 'Einteilung' : el.art === 'falz' ? falzName(el.werte) : el.art === 'fensterbank' ? 'Fensterbank' : 'Kaminkeil');
 // v79: Zu jedem Falz eine Schablone in 1:1 als eigenes PDF
 async function schablonenDateien() {
-  const dateien = [];
-  for (const [i, el] of editor.verwahrungen().entries()) {
-    if (el.art !== 'falz') continue;
+  const dateien = [], falze = editor.verwahrungen().map((el, i) => ({ el, i })).filter(({ el }) => el.art === 'falz');
+  // v80: die an den Rändern einer Einteilung gewählten Details, jedes einmal, mit der Neigung der Fläche
+  const schon = new Set();
+  for (const { werte } of editor.verwahrungen().filter(el => el.art === 'einteilung')) for (const form of new Set(Object.values(werte.details || {}))) {
+    if (schon.has(form + werte.neigung)) continue;
+    schon.add(form + werte.neigung);
+    try { falze.push({ el: { art: 'falz', werte: detailWerte(form, werte.neigung) }, i: falze.some(f => f.el.werte.form === form) ? falze.length : 0 }); } catch { /* Neigung für dieses Detail nicht möglich */ }
+  }
+  for (const { el, i } of falze) {
     let d;
     try { d = verwahrungVon(el); } catch { continue; }
     const blatt = schabloneBlatt(d), art = `Schablone ${vorlageName(el)}${i ? ' ' + (i + 1) : ''}`;
@@ -1019,11 +1035,14 @@ function cadDateien() {
   return editor.verwahrungen().flatMap((el, i) => {
     let d;
     try { d = verwahrungVon(el); } catch { return []; }
-    return [['dwg', dwgSchreiben, 'application/acad'], ['dxf', dxfSchreiben, 'application/dxf']].map(([endung, schreiben, typ]) => {
+    const paar = (elemente, zusatz) => [['dwg', dwgSchreiben, 'application/acad'], ['dxf', dxfSchreiben, 'application/dxf']].map(([endung, schreiben, typ]) => {
       let name = dateiname(endung);
-      if (i) name = name.replace(/( \d{4}-\d\d-\d\d)?(\.\w+)$/, ` ${vorlageName(el)} ${i + 1}$1$2`);
-      return { name, blob: new Blob([schreiben(d.cad || d.elemente)], { type: typ }) }; // Fensterbank: Abwicklung in voller Länge
+      if (zusatz) name = name.replace(/( \d{4}-\d\d-\d\d)?(\.\w+)$/, ` ${zusatz}$1$2`);
+      return { name, blob: new Blob([schreiben(elemente)], { type: typ }) };
     });
+    const welche = i ? `${vorlageName(el)} ${i + 1}` : '';
+    // Fensterbank: Abwicklung in voller Länge. v80: Anschlussbleche je Kamin in 1:1 als eigene Dateien
+    return [...paar(d.cad || d.elemente, welche), ...(d.kamine || []).filter(k => k.ergebnis).flatMap(k => paar(kaminCad(k.ergebnis), `${welche ? welche + ' ' : ''}Kaminbleche ${k.nr}`))];
   });
 }
 
@@ -1077,6 +1096,8 @@ const FALZ_SYMBOL = {
   vorgekantet: falzSymbol('M4 14H18V26H30V48L44 56V82 M96 14H70V46H58V82 M18 60L30 48 M84 60L70 46'),
   einlaufend: falzSymbol('M4 14H18V26H28L36 44H44V82 M96 14H70V30L58 46V82 M18 60L44 44 M84 60L58 46'),
 };
+const EINTEILUNG_SYMBOL = falzSymbol('M6 78L22 14H78L94 78Z M20 78L31 14 M35 78L41 14 M50 78V14 M65 78L59 14 M80 78L69 14');
+const einteilungDialog = einteilungsdialog({ editor, toast }); // v80
 let falzZiel = null, falzForm = 'traufe';
 const falzFelder = () => [...$('falzRaster').querySelectorAll('input[data-mass]')];
 function falzPruefen() {
