@@ -1,6 +1,8 @@
 // Verschnitt (v75, Stefan 22.12.2026): Bleche teilen und die Teile auf Tafeln vom Band verteilen.
 // Reine Rechnung ohne Bildschirm. Längen in Metern, Breiten in Zentimetern; gerechnet wird in ganzen Millimetern bzw. Zehntelmillimetern.
 
+import { posWert } from './zuschnitt.js';
+
 export const BAENDER_STANDARD = [100, 65]; // cm
 export const TEILEN_AB = 4;                // m, längstes Blech
 export const VORGABE = { baender: [100, 65], weitere: [], teilen: true, max: TEILEN_AB, ueber: 0 };
@@ -34,15 +36,16 @@ const schluessel = (m) => String(mm(m));
 
 /**
  * Eine Länge teilen. teilung: Angabe am Kantteil { aus: true } oder { wunsch: { '5700': [4, 1.7] } }.
+ * v81 (Stefan, 27.12.2026): { anzahl: { '15000': 3 } } teilt in genau so viele gleiche Stücke, 1 = nicht teilen.
  * Ohne Angabe gleich lange Stücke bis e.max, mit anzahl genau so viele. Je Stoß kommt die Überlappung einmal dazu (nicht bei der Wunschteilung).
  */
 export function teilen(laenge, e, teilung, anzahl = 0) {
   if (teilung?.aus) return [laenge];
   const w = teilung?.wunsch?.[schluessel(laenge)];
   if (Array.isArray(w) && w.length) return [...w];
-  const L = mm(laenge), max = mm(e.max), ue = Math.round(e.ueber * 10);
-  if (!e.teilen || L <= max || max <= ue) return [laenge];
-  const n = anzahl || Math.ceil((L - ue) / (max - ue));
+  const L = mm(laenge), max = mm(e.max), ue = Math.round(e.ueber * 10), fest = anzahlVon(teilung, laenge);
+  if (fest === 1 || (!fest && (!e.teilen || L <= max || max <= ue))) return [laenge];
+  const n = fest || anzahl || Math.ceil((L - ue) / (max - ue));
   // aufgerundet auf ganze Millimeter, damit zusammen nichts fehlt
   return Array.from({ length: n }, () => Math.ceil((L + (n - 1) * ue) / n) / 1000);
 }
@@ -72,8 +75,12 @@ export function wunschLesen(text, laenge) {
 export function wunschSetzen(teilung, laenge, stuecke) {
   const wunsch = { ...(teilung?.wunsch || {}) };
   if (stuecke?.length) wunsch[schluessel(laenge)] = stuecke; else delete wunsch[schluessel(laenge)];
-  return Object.keys(wunsch).length ? { wunsch } : null;
+  const t = { ...(teilung?.anzahl ? { anzahl: teilung.anzahl } : {}), ...(Object.keys(wunsch).length ? { wunsch } : {}) };
+  return Object.keys(t).length ? t : null;
 }
+/** v81: feste Stückzahl für diese Länge oder 0 */
+export function anzahlVon(teilung, laenge) { const n = teilung?.anzahl?.[schluessel(laenge)]; return Number.isInteger(n) && n > 0 && n <= 40 ? n : 0; }
+export function anzahlSetzen(teilung, laenge, n) { return { ...(teilung || {}), anzahl: { ...(teilung?.anzahl || {}), [schluessel(laenge)]: n } }; }
 export const wunschVon = (teilung, laenge) => teilung?.wunsch?.[schluessel(laenge)] || null;
 
 /** Stücke als Text: "2 × 2,85" oder "4,00 + 1,70" */
@@ -96,7 +103,7 @@ export function stuecke(liste, abschnitte, e, anzahl = {}) {
     if (!(k.z > 0) || !ab.length) { ohne.push(k.pos); continue; }
     for (const a of ab) {
       const s = teilen(a.laenge, e, k.el?.teilung, anzahl[mm(a.laenge)]);
-      zeilen.push({ pos: k.pos, z: k.z, laenge: a.laenge, stueck: a.stueck, stuecke: s, selbst: s.length > 1 && !wunschVon(k.el?.teilung, a.laenge) });
+      zeilen.push({ pos: k.pos, z: k.z, laenge: a.laenge, stueck: a.stueck, stuecke: s, selbst: s.length > 1 && !wunschVon(k.el?.teilung, a.laenge) && !anzahlVon(k.el?.teilung, a.laenge) });
       for (const l of s) {
         const da = teile.find(t => t.pos === k.pos && mm(t.laenge) === mm(l));
         if (da) da.stueck += a.stueck; else teile.push({ pos: k.pos, z: k.z, laenge: l, stueck: a.stueck });
@@ -113,7 +120,7 @@ export function stuecke(liste, abschnitte, e, anzahl = {}) {
 // Generatoren: jeder yield ist eine Pause, damit die Rechnung das Fenster nicht aufhält.
 
 function* belegen(teile, baender, max, laeufe) {
-  const arten = teile.map(t => ({ pos: t.pos, l: mm(t.laenge), z: zehntel(t.z), n: t.stueck })).sort((a, b) => b.l - a.l || b.z - a.z || a.pos - b.pos);
+  const arten = teile.map(t => ({ pos: t.pos, l: mm(t.laenge), z: zehntel(t.z), n: t.stueck })).sort((a, b) => b.l - a.l || b.z - a.z || posWert(a.pos) - posWert(b.pos));
   if (!arten.length) return null;
   const breiten = baender.map(zehntel), groesste = Math.max(...breiten);
   if (arten.some(a => a.z > groesste)) return null;
@@ -204,8 +211,8 @@ function planAus(arten, { fl, tafeln }) {
   for (const t of tafeln) {
     const bahnen = t.bahnen.map(b => ({
       z: b.z / 100,
-      teile: b.wahl.map(([i, n]) => ({ pos: arten[i].pos, z: arten[i].z / 100, laenge: arten[i].l / 1000, n })).sort((a, c) => c.laenge - a.laenge || a.pos - c.pos),
-    })).sort((a, c) => c.z - a.z || a.teile[0].pos - c.teile[0].pos);
+      teile: b.wahl.map(([i, n]) => ({ pos: arten[i].pos, z: arten[i].z / 100, laenge: arten[i].l / 1000, n })).sort((a, c) => c.laenge - a.laenge || posWert(a.pos) - posWert(c.pos)),
+    })).sort((a, c) => c.z - a.z || posWert(a.teile[0].pos) - posWert(c.teile[0].pos));
     const k = JSON.stringify([t.L, t.B, bahnen]);
     if (gleich.has(k)) gleich.get(k).anzahl++;
     else gleich.set(k, { anzahl: 1, laenge: t.L / 1000, breite: t.B / 100, rest: (t.B - t.bahnen.reduce((s, b) => s + b.z, 0)) / 100, bahnen });
@@ -224,7 +231,7 @@ function planAus(arten, { fl, tafeln }) {
 export function* optimieren(teile, baender, max = TEILEN_AB, laeufe = 200) {
   const zeilen = [];
   for (const breite of baender) {
-    const zuBreit = [...new Set(teile.filter(t => zehntel(t.z) > zehntel(breite)).map(t => t.pos))].sort((a, b) => a - b);
+    const zuBreit = [...new Set(teile.filter(t => zehntel(t.z) > zehntel(breite)).map(t => t.pos))].sort((a, b) => posWert(a) - posWert(b));
     const p = zuBreit.length ? null : yield* belegen(teile, [breite], max, laeufe);
     zeilen.push({ breite, passt: !!p, zuBreit, ...p });
   }
@@ -327,7 +334,7 @@ export function bericht({ stk, erg, hinweise, kuerzer }, e) {
   }
   if (geteilt.size) kopf.push({ art: 'text', text: 'Teilung: ' + [...geteilt].map(([k, pos]) => `${k} (Pos. ${[...pos].join(', ')})`).join('; ') });
   if (kuerzer.length) kopf.push({ art: 'klein', text: `${kuerzer.map(l => laengeMm(l) + ' m').join(' und ')} kürzer geteilt als nötig, weil das Blech dadurch besser ausgenutzt wird.` });
-  if (geteilt.size && e.teilen && e.ueber > 0) kopf.push({ art: 'klein', text: `Je Stoß ${breiteText(e.ueber)} cm Überlappung (nicht bei Wunschteilung).` });
+  if (geteilt.size && e.ueber > 0) kopf.push({ art: 'klein', text: `Je Stoß ${breiteText(e.ueber)} cm Überlappung (nicht bei eigenen Längen).` });
   const vergleich = erg.baender.map(b => (b.passt ? `nur Band ${bandText(b.breite)} ${flaecheText(b.flaeche)} m² (${prozent(b.ausnutzung)})` : `Band ${bandText(b.breite)} zu schmal für Pos. ${b.zuBreit.join(', ')}`));
   if (erg.gemischt) vergleich.push(`gemischt ${flaecheText(p.flaeche)} m² (${prozent(p.ausnutzung)})`);
   if (vergleich.length > 1 || (vergleich.length && !p)) fuss.push({ art: 'text', text: 'Blechbedarf im Vergleich: ' + vergleich.join('; ') });

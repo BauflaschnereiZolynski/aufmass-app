@@ -3,7 +3,7 @@
 import { laengeMm, breiteText, bandText } from './verschnitt.js';
 
 const FARBEN = ['#cfe3f7', '#fbdcb8', '#cdebd0', '#f6cdd3', '#ddd2f1', '#fff0ad', '#c5e9ea', '#ecd3bf', '#d9e2b4', '#f3cfe8', '#c9d3e6', '#e6dccb', '#b9e3cf'];
-const farbe = (pos) => FARBEN[(pos - 1) % FARBEN.length];
+const farbe = (pos) => FARBEN[(typeof pos === 'number' ? pos - 1 : parseInt(pos, 10) + pos.charCodeAt(pos.length - 1) - 97) % FARBEN.length]; // 3a wie 4: andere Farbe als 3
 
 /** Überschrift einer Tafel: "2 × Band 65 cm, 3,00 m ablängen" */
 export const tafelTitel = (t) => `${t.anzahl} × Band ${bandText(t.breite)}, ${laengeMm(t.laenge)} m ablängen`;

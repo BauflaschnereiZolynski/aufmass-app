@@ -213,9 +213,8 @@
 <!-- Dialog: Teilung einer Position -->
 <dialog id="dlgTeilung" class="dlg">
   <h2 id="teilTitel" tabindex="-1" autofocus>Teilen</h2>
-  <p class="hinweis">Stücke in Metern eingeben, z. B. 4 + 1,7 oder 2 x 2,85. Fehlt etwas, kommt der Rest als letztes Stück dazu. Leer: die App teilt von selbst.</p>
+  <p class="hinweis" id="teilHinweis">In wie viele Stücke? 1 = nicht teilen.</p>
   <div id="teilListe"></div>
-  <label class="teilZeile"><input type="checkbox" id="teilAus"> <span>Diese Position nicht teilen</span></label>
   <div class="knoepfe">
     <button id="teilAbbrechen">Abbrechen</button>
     <span class="luecke"></span>
@@ -427,6 +426,9 @@
     <label><input type="radio" name="massWinkelArt" id="massArtMeter"> Meterstab (cm)</label>
     <label><input type="checkbox" id="massPlan"> Umschlag zugedrückt (ohne Spalt)</label>
   </div>
+  <label id="massNameZeile" class="massName" hidden><span>Name</span><input id="massName" class="filter" autocomplete="off" maxlength="40" list="lageListe" placeholder="z. B. Traufe links"></label>
+  <div id="massNamen" class="massNamen" hidden></div>
+  <button id="massAnders" type="button" hidden>Andere Maße hier</button>
   <label class="haken" id="massAusZeile" hidden><input type="checkbox" id="massAus"> Zählt nicht zur Summe</label>
   <p id="massHinweis" class="hinweis">Maß in cm, z. B. 15 oder 2,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.</p>
   <div class="knoepfe">
@@ -438,11 +440,27 @@
   </div>
 </dialog>
 
+<!-- Dialog: andere Maße auf einer Länge (v81) -->
+<dialog id="dlgAnders" class="dlg">
+  <h2>Andere Maße auf dieser Länge</h2>
+  <p id="andersHinweis" class="hinweis"></p>
+  <label id="andersTeilZeile" class="massName" hidden><span>Kantteil</span><select id="andersTeil"></select></label>
+  <div id="andersBild" class="andersBild"></div>
+  <div id="andersListe" class="andersListe"></div>
+  <label class="massName"><span>Gilt für</span><input id="andersLaenge" class="filter" autocomplete="off" inputmode="text"><span id="andersVon"></span></label>
+  <p id="andersZ" class="andersZ"></p>
+  <div class="knoepfe">
+    <button id="andersAbbrechen">Abbrechen</button>
+    <span class="luecke"></span>
+    <button id="andersOk" class="primaer">Übernehmen</button>
+  </div>
+</dialog>
+
 <!-- Dialog: mehrere Abschnitte eines Profils (Stück und Länge) -->
 <dialog id="dlgAbschnitte" class="dlg">
   <h2>Abschnitte</h2>
   <p class="hinweis">Je Zeile ein Abschnitt dieses Profils: Stück, Länge und wo er sitzt (Lage, z. B. Traufe Nord).</p>
-  <datalist id="lageListe"><option value="Traufe Nord"><option value="Traufe Süd"><option value="Traufe Ost"><option value="Traufe West"><option value="Ortgang links"><option value="Ortgang rechts"><option value="First"><option value="Attika"><option value="Wandanschluss"><option value="Kehle"></datalist>
+  <datalist id="lageListe"><option value="OG"><option value="Traufe links"><option value="Traufe rechts"><option value="Traufe Nord"><option value="Traufe Süd"><option value="Traufe Ost"><option value="Traufe West"><option value="Ortgang links"><option value="Ortgang rechts"><option value="First"><option value="Attika"><option value="Wandanschluss"><option value="Kehle"></datalist>
   <div id="abschnittListe" class="abschnitte"></div>
   <p id="abschnittSumme" class="hinweis"></p>
   <div class="knoepfe">

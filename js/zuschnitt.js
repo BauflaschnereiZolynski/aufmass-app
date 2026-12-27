@@ -257,12 +257,31 @@ export function kantliste(elemente) {
     liste.push({
       pos: liste.length + 1, el, name: el.name || '',
       schenkel: schenkelListe(el).map(i => z.werte[i] ?? null),
-      z: summe, fehlend: z.fehlend, stueck, laenge, zugabe: !mehrere && ab[0]?.zugabe > 0 ? ab[0].zugabe : null, meter, abschnitte: mehrere ? ab : null,
+      z: summe, fehlend: z.fehlend, stueck, laenge, zugabe: !mehrere && ab[0]?.zugabe > 0 ? ab[0].zugabe : null, lage: !mehrere && ab[0]?.lage ? ab[0].lage : '', meter, abschnitte: mehrere ? ab : null,
       flaeche: summe != null && meter != null ? Math.round(summe / 100 * meter * 1000) / 1000 : null,
     });
   }
-  return liste;
+  return variantenEinreihen(liste);
 }
+/**
+ * v81 (Stefan, 27.12.2026): Teile mit abweichenden Maßen auf einer Länge (el.varianteVon = el.vid des Kantteils) stehen direkt
+ * hinter ihrem Kantteil und heißen 3a, 3b. Fehlt das Kantteil, zählen sie als eigene Position.
+ */
+function variantenEinreihen(liste) {
+  const haupt = new Map(liste.filter(k => k.el.vid).map(k => [k.el.vid, k]));
+  const zu = (k) => { const h = k.el.varianteVon && haupt.get(k.el.varianteVon); return h && h !== k && !h.el.varianteVon ? h : null; };
+  if (!liste.some(zu)) return liste;
+  const neu = [];
+  let pos = 0;
+  for (const k of liste) {
+    if (zu(k)) continue;
+    k.pos = ++pos; neu.push(k);
+    liste.filter(v => zu(v) === k).forEach((v, n) => { v.pos = pos + 'abcdefghijklmnopqrstuvwxyz'[n % 26]; neu.push(v); });
+  }
+  return neu;
+}
+/** Reihenfolge von Positionsnummern: 3 vor 3a vor 4 */
+export const posWert = (pos) => (typeof pos === 'number' ? pos : parseInt(pos, 10) + (/[a-z]$/.test(pos) ? (pos.charCodeAt(pos.length - 1) - 96) / 100 : 0));
 
 /**
  * v54: Zweite Ansicht. Das Blech (Querschnitt) trägt el.ansichtKey, seine Seitenansicht el.ansichtVon mit demselben Wert.
@@ -320,6 +339,15 @@ export function meterText(z) {
  * VERALTET: Rückfrage ab 100 (frage ist immer false). Ungültig: null.
  */
 export function meterAus(text) {
-  const l = laengeAus(text);
-  return l && !l.zugabe ? { wert: l.laenge, frage: false } : null;
+  // v81 (Stefan, 27.12.2026): Plus und Minus auch an Seiten. Jede Zahl für sich gelesen: 3,50 + 2,20 = 5,70 m, 3,0 + 5 = 3,05 m
+  const teile = String(text || '').replace(/\s/g, '').replace(/−/g, '-').split(/(?=[+-])/);
+  if (teile.length > 6 || /^[+-]/.test(teile[0])) return null;
+  let summe = 0;
+  for (const [i, t] of teile.entries()) {
+    const l = laengeAus(i ? t.slice(1) : t);
+    if (!l) return null;
+    summe += i && t[0] === '-' ? -l.laenge : l.laenge;
+  }
+  summe = Math.round(summe * 1000) / 1000;
+  return summe > 0 ? { wert: summe, frage: false } : null;
 }
