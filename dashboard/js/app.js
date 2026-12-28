@@ -145,12 +145,20 @@ const standort = () => new Promise((ok, fehler) => {
 // ---------- Daten laden ----------
 async function datenLaden() {
   if (GUT) { await gutachtenLaden(); return; }
-  const karte = new Map(); // Bereich -> Map(Ordnername -> {name, seit})
-  const dazu = (bereich, name, seit) => {
+  const neu = await listeHolen();
+  bereiche = neu.bereiche; buero = neu.buero;
+  listeStand = neu.ganz ? Date.now() : 0;
+}
+let listeStand = 0; // Zeitpunkt der letzten vollständig geladenen Liste
+/** Liest Bereiche und Mappen. ganz = false, wenn ein Bereich nicht geladen werden konnte (Netz). Mappen mit Ordner in SharePoint tragen da: true. */
+async function listeHolen() {
+  let ganz = true;
+  const karte = new Map(); // Bereich -> Map(Ordnername -> {name, seit, da})
+  const dazu = (bereich, name, seit, da) => {
     if (!karte.has(bereich)) karte.set(bereich, new Map());
     const m = karte.get(bereich);
     // Schlüssel ist der Ordnername: "Krähmer: Dach" (Liste) und "Krähmer_ Dach" (Ordner) sind dieselbe Baustelle
-    if (!m.has(sauber(name))) m.set(sauber(name), { name, seit: seit || '' });
+    if (!m.has(sauber(name))) m.set(sauber(name), { name, seit: seit || '', ...(da ? { da } : {}) });
   };
 
   // Die Ordner in SharePoint führen (der Abgleich am PC legt sie an und benennt sie um).
@@ -160,9 +168,9 @@ async function datenLaden() {
       try {
         const namen = (await sp.inhalt(`${CONFIG.wurzel}/${sauber(b)}`)).filter(o => o.ordner).map(o => o.name);
         ordnerDa.set(b, new Set(namen.map(sauber)));
-        for (const n of namen) dazu(b, n, '');
+        for (const n of namen) dazu(b, n, '', true);
       } catch (e) {
-        if (!sp.gesperrt(e)) console.warn('Bereich nicht lesbar', b, e);
+        if (!sp.gesperrt(e)) { ganz = false; console.warn('Bereich nicht lesbar', b, e); }
       }
     }));
   }
@@ -172,19 +180,69 @@ async function datenLaden() {
   const liste = await sp.eigeneJson(CONFIG.listeDatei);
   for (const p of liste?.projekte || []) {
     const da = ordnerDa.get(p.bereich);
-    if (!da || p.bereich === 'Abgeschlossene Projekte') { dazu(p.bereich, p.projekt, p.seit); continue; }
+    if (!da || p.bereich === 'Abgeschlossene Projekte') { dazu(p.bereich, p.projekt, p.seit, DEMO); continue; }
     const e = da.has(sauber(p.projekt)) && karte.get(p.bereich)?.get(sauber(p.projekt));
     if (e && !e.seit) e.seit = p.seit || '';
   }
   for (const n of liste?.abgeschlossen || []) dazu('Abgeschlossene Projekte', n, '');
 
   const reihenfolge = [...CONFIG.bereiche, ...[...karte.keys()].filter(b => !CONFIG.bereiche.includes(b))];
-  bereiche = reihenfolge.filter(b => karte.has(b)).map(b => ({
-    name: b,
-    baustellen: [...karte.get(b).values()].sort((x, y) => x.name.localeCompare(y.name, 'de')),
-  }));
-  buero = await sp.darfLesen(CONFIG.belegOrdner[CONFIG.belegOrdner.length - 1]);
+  return {
+    ganz,
+    bereiche: reihenfolge.filter(b => karte.has(b)).map(b => ({
+      name: b,
+      baustellen: [...karte.get(b).values()].sort((x, y) => x.name.localeCompare(y.name, 'de')),
+    })),
+    buero: await sp.darfLesen(CONFIG.belegOrdner[CONFIG.belegOrdner.length - 1]),
+  };
 }
+
+// ---------- v39 (Stefan, 28.12.2026): Liste aktuell halten ----------
+// Mappen wandern auch ohne das Dashboard (nach einer Rechnung schiebt der PC sie nach "Abgeschlossene Projekte").
+// Die Liste lädt deshalb nach, wenn das Dashboard wieder nach vorn kommt, und sonst alle 5 Minuten.
+const LISTE_VORN = 30000, LISTE_TAKT = 300000;
+/** Andere Bereiche, in denen es zu dieser Mappe wirklich einen Ordner gibt */
+const mappeAnderswo = (liste, bereich, ordner) => liste.filter(b => b.name !== bereich && b.baustellen.some(p => p.da && sauber(p.name) === ordner)).map(b => b.name);
+const fensterOffen = () => !!document.querySelector('dialog[open]');
+let listeLaeuft = false;
+async function listeAuffrischen(mindestAlter) {
+  if (GUT || listeLaeuft || $('app').hidden || !bereiche.length || document.hidden || !navigator.onLine || fensterOffen() || Date.now() - listeStand < mindestAlter) return;
+  listeLaeuft = true;
+  try {
+    const vorher = bereiche, neu = await listeHolen();
+    // Teilweise geladen, inzwischen anders geladen oder ein Fenster offen: alte Liste behalten, beim nächsten Mal wieder
+    if (!neu.ganz || bereiche !== vorher || fensterOffen()) return;
+    listeUebernehmen(neu);
+  } catch { /* ohne Netz: alte Liste behalten */ } finally { listeLaeuft = false; }
+}
+/** Neue Liste einsetzen und nur zeichnen, was sich geändert hat. Ist die offene Mappe gewandert, geht das Dashboard mit. */
+function listeUebernehmen(neu) {
+  const gleich = JSON.stringify(neu.bereiche) === JSON.stringify(bereiche) && neu.buero === buero;
+  listeStand = Date.now();
+  if (gleich) return;
+  bereiche = neu.bereiche; buero = neu.buero;
+  try { localStorage.setItem(`${SCHL}-liste`, JSON.stringify({ bereiche, buero })); } catch { /* Speicher voll */ }
+  const b = zustand.bereich, n = zustand.baustelle;
+  if (!n || eintragVon(b, n)) { bereicheZeichnen(); baustellenZeichnen(); return; }
+  const wo = mappeAnderswo(bereiche, b, sauber(n));
+  if (wo.length === 1) {
+    zurMappe(wo[0], sauber(n));
+    melden(`„${n}“ liegt jetzt in ${bereichLang(wo[0])}.`, 7000);
+  } else {
+    zustand.baustelle = null; zustand.ordner = null;
+    merkeZustand(); linksZu(false); listeSchmal(false); allesZeichnen(); sicht('baustellen');
+    melden(`„${n}“ liegt nicht mehr in ${bereichLang(b)}.`, 7000);
+  }
+}
+/** Dieselbe Mappe in ihrem neuen Bereich zeigen; ein geöffneter Ordner bleibt offen */
+function zurMappe(bereich, ordner) {
+  zustand.bereich = bereich;
+  zustand.baustelle = bereiche.find(x => x.name === bereich)?.baustellen.find(p => sauber(p.name) === ordner)?.name || null;
+  merkeZustand(); allesZeichnen();
+}
+document.addEventListener('visibilitychange', () => listeAuffrischen(LISTE_VORN));
+addEventListener('focus', () => listeAuffrischen(LISTE_VORN));
+setInterval(() => listeAuffrischen(LISTE_TAKT), 60000);
 
 /**
  * Gutachten: Die Fälle liegen als <wurzel>/<Art>/<Jahr>/<Fall> in der Bibliothek "Gutachter".
@@ -623,10 +681,25 @@ async function bereichWechseln(b, n, ziel) {
     merkeZustand(); allesZeichnen();
     melden(`„${n}“ liegt jetzt in ${bereichLang(ziel)}.`);
   } catch (e) {
+    if (e?.status === 404 && await mappeSuchen(b, n, ordner, ziel)) return;
     melden(e?.status === 409 ? `In ${ziel} gibt es schon eine Mappe mit diesem Namen.`
-      : e?.status === 404 ? 'Diese Mappe hat noch keinen Ordner in SharePoint.'
+      : e?.status === 404 ? `Zu „${n}“ wurde in SharePoint kein Ordner gefunden. Vermutlich ein alter Eintrag aus MemoMeister.`
         : sp.gesperrt(e) ? 'Kein Schreibrecht in diesem Bereich.' : `Verschieben fehlgeschlagen: ${e.message}`, 7000);
   }
+}
+
+/** Der Ordner fehlt am alten Platz: Liste neu laden und zeigen, wo die Mappe jetzt liegt. false = nirgends gefunden */
+async function mappeSuchen(b, n, ordner, ziel) {
+  let neu;
+  try { neu = await listeHolen(); } catch { return false; }
+  const wo = mappeAnderswo(neu.bereiche, b, ordner);
+  if (!neu.ganz || !wo.length) return false;
+  bereiche = neu.bereiche; buero = neu.buero; listeStand = Date.now();
+  const da = wo.includes(ziel) ? ziel : wo[0];
+  zurMappe(da, ordner);
+  melden(da === ziel ? `„${n}“ liegt schon in ${bereichLang(da)}.`
+    : `„${n}“ wurde schon verschoben und liegt in ${bereichLang(da)}. Zum Verschieben noch einmal „Bereich wechseln“ antippen.`, 9000);
+  return true;
 }
 
 /** 'offen' | 'erledigt' | '' (Mappe ohne Status) */
@@ -2082,11 +2155,12 @@ start();
 // Einträge entstehen erst nach der ersten Berührung, sonst überspringt Chrome sie.
 const hSoll = () => (zustand.baustelle ? 1 : 0) + (zustand.baustelle && zustand.ordner ? 1 : 0) + ($('dlgBild').open ? 1 : 0);
 var hBereit = false; // var: hSync läuft schon beim Aufbau der Seite
+var hGeht = false; // Schritt zurück läuft noch: ein zweiter würde das Dashboard verlassen
 function hSync() {
   if (!hBereit) return;
   const ist = history.state?.dash || 0, soll = hSoll();
   if (soll > ist) for (let n = ist + 1; n <= soll; n++) history.pushState({ dash: n }, '');
-  else if (soll < ist) history.go(soll - ist);
+  else if (soll < ist && !hGeht) { hGeht = true; history.go(soll - ist); }
 }
 function hSchritt() {
   if ($('dlgBild').open) { $('dlgBild').close(); return true; }
@@ -2095,6 +2169,7 @@ function hSchritt() {
   return false;
 }
 addEventListener('popstate', (e) => {
+  hGeht = false;
   const fenster = [...document.querySelectorAll('dialog[open]')].filter(d => d.id !== 'dlgBild').pop();
   if (fenster) { fenster.close(); hSync(); return; } // erst das offene Fenster schließen, die Ebene bleibt
   const ist = e.state?.dash || 0;

@@ -96,9 +96,9 @@ export async function ordnerSichern(pfad) {
 }
 export async function mappeVerschieben(pfad, zielPfad) {
   const [, bereich, name] = pfad.split('/'), ziel = zielPfad.split('/')[1];
-  if (LISTE.projekte.some(p => p.bereich === ziel && p.projekt === name)) throw Object.assign(new Error('Name vergeben'), { status: 409 });
   const e = LISTE.projekte.find(p => p.bereich === bereich && p.projekt === name);
   if (!e) throw Object.assign(new Error('Ordner fehlt'), { status: 404 });
+  if (LISTE.projekte.some(p => p.bereich === ziel && p.projekt === name)) throw Object.assign(new Error('Name vergeben'), { status: 409 });
   e.bereich = ziel;
   for (const [k, v] of [...lager]) if (k === pfad || k.startsWith(pfad + '/')) { lager.delete(k); lager.set(`${zielPfad}/${name}${k.slice(pfad.length)}`, v); }
 }
