@@ -60,3 +60,10 @@ Läuft die Aufmaß-App gerade auf demselben Port 8765, vorher deren Fenster schl
 - "Später weiter" (oder die Zurück-Taste) schließt das Formular, die Eingaben bleiben bis zum Schließen der App erhalten.
 - Das PDF kommt in den Ordner, ohne Netz wartet es auf dem Gerät. Verschickt wird nichts. Name: `Regiebericht <Baustelle> <Uhrzeit> <Datum>.pdf`.
 - Bausteine: `js/formulare.js`, `js/formularpdf.js`, `js/unterschrift.js`, `js/pdf.js`. Test: `node tests/formulare.js`.
+
+## Fassung 39 (28.12.2026): Liste bleibt aktuell
+- Die Liste der Mappen lädt nach, wenn das Dashboard wieder nach vorn kommt, und sonst alle 5 Minuten. Neu laden von Hand ist nicht mehr nötig.
+- Wandert die geöffnete Mappe in einen anderen Bereich (zum Beispiel nach einer Rechnung), geht das Dashboard mit und sagt, wo sie liegt.
+- "Bereich wechseln" bei einer schon verschobenen Mappe nennt den neuen Bereich. Alte Einträge ohne Ordner werden als solche gemeldet.
+- Solange ein Fenster offen ist (Betrachter, Formular, Daten), ändert sich nichts. Das Gutachten-Dashboard lädt wie bisher nur beim Start.
+- Test: `node tests/liste.js`.
