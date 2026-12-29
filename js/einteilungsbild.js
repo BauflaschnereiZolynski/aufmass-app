@@ -1,7 +1,7 @@
 // v80: Plan, Haftenplan und Scharenliste zur Einteilung. Der Plan liefert dieselben Elemente wie kaminkeil.js, damit gehen
 // Blatt, PDF, DWG und DXF ohne eigenen Weg. Haftenplan und Liste sind eigene Seiten im PDF.
 
-import { einteilen, meter, EINBAUTEN, MATERIAL, LAGEN } from './einteilung.js';
+import { einteilen, laibungen, meter, EINBAUTEN, MATERIAL, LAGEN } from './einteilung.js';
 import { haften, haftenFehlt, lageText } from './haften.js';
 import { FALZE } from './falze.js';
 import { QUERFALZ } from './kaminblech.js';
@@ -53,12 +53,12 @@ export function einteilungsplan(w) {
   const linie = (p, q, ebene, mehr) => el.push({ typ: 'linie', ebene, punkte: [p, q], ...mehr });
   const text = (t, x, y, mehr = {}) => el.push({ typ: 'text', ebene: 'TEXT', x, y, text: t, winkel: 0, hoehe: H, ...mehr });
   const breite = (t, h = H) => t.length * h * 0.75;
-  const mass = (a, b, fest, t, quer) => { // Maßlinie waagrecht bei y = fest oder senkrecht (quer) bei x = fest
+  const mass = (a, b, fest, t, quer, gesamt) => { // Maßlinie waagrecht bei y = fest oder senkrecht (quer) bei x = fest
     const P = (l, v = 0) => (quer ? [fest + v, l] : [l, fest + v]), z = H * 0.35;
     linie(P(a), P(b), 'MASSE');
     for (const l of [a, b]) linie(quer ? [fest - z, l - z] : [l - z, fest - z], quer ? [fest + z, l + z] : [l + z, fest + z], 'MASSE');
     const eng = !quer && breite(t) > b - a, m = (a + b) / 2;
-    text(t, quer ? fest - H * 0.9 : m, quer ? m : eng ? fest - breite(t) / 2 - H * 0.4 : fest - H, { ebene: 'MASSE', winkel: quer || eng ? Math.PI / 2 : 0 });
+    text(t, quer ? fest - H * 0.9 : m, quer ? m : eng ? fest - breite(t) / 2 - H * 0.4 : fest - H, { ebene: 'MASSE', gesamt, winkel: quer || eng ? Math.PI / 2 : 0 });
   };
   for (const f of e.falzStuecke) linie([f.x, f.unten], [f.x, f.oben], 'KANTEN', { vorn: true });
   // Kaminbleche: beide Querfalze, die Nähte an den Kaminecken und der Gefällekeil
@@ -73,7 +73,7 @@ export function einteilungsplan(w) {
   el.push({ typ: 'zug', ebene: 'SCHNITT', punkte: pts.map(p => [...p]) });
   w.oeffnungen?.forEach((o, i) => {
     el.push({ typ: 'zug', ebene: 'SCHNITT', punkte: [[o.x, o.y], [o.x + o.b, o.y], [o.x + o.b, o.y + o.h], [o.x, o.y + o.h]] });
-    const t = `${EINBAUTEN[o.art]} ${i + 1}`, h = Math.min(H, o.b / (t.length * 0.8), o.h / 2.6), gross = `${meter(o.b)} x ${meter(o.h)}`, h2 = Math.min(h, o.b / (gross.length * 0.8));
+    const t = `${EINBAUTEN[o.art]} ${o.nr ?? i + 1}`, h = Math.min(H, o.b / (t.length * 0.8), o.h / 2.6), gross = `${meter(o.b)} x ${meter(o.h)}`, h2 = Math.min(h, o.b / (gross.length * 0.8));
     text(t, o.x + o.b / 2, o.y + o.h / 2 + h * 0.7, { hoehe: h }); text(gross, o.x + o.b / 2, o.y + o.h / 2 - h * 0.7, { hoehe: h2 });
   });
   // Scharnummern in halber Höhe der größten Zelle
@@ -89,8 +89,8 @@ export function einteilungsplan(w) {
   for (const k of ketten) mass(k.von, k.bis, y1, k.n > 1 ? `${k.n} x ${k.b}` : k.b);
   const eng = ketten.map(k => [k.n > 1 ? `${k.n} x ${k.b}` : k.b, k.bis - k.von]).filter(([t, b]) => breite(t) > b).map(([t]) => breite(t));
   const y2 = y1 - Math.max(2.8 * H, ...eng.map(b => b + 1.2 * H));
-  mass(L, R, y2, `${meter(R - L)} m`);
-  mass(U, O, L - 2.2 * H, `${meter(O - U)} m`, true);
+  mass(L, R, y2, `${meter(R - L)} m`, false, 'breite'); // gesamt: Im Fenster steht dort ein Feld zum Ändern (v82)
+  mass(U, O, L - 2.2 * H, `${meter(O - U)} m`, true, 'hoehe');
   // Ränder mit Detail, außerhalb der Fläche
   const fuss = [];
   for (const r of e.raender) {
@@ -105,7 +105,7 @@ export function einteilungsplan(w) {
   const M = MATERIAL[e.w.material], h = haftenVon(e);
   // Festhaftbereich gestrichelt
   for (const f of h.festStuecke || []) for (const y of f.von) if (y > f.schar.unten + 1 && y < f.schar.oben - 1) for (const z of f.schar.zellen) { const q = imBlech(z, y); if (q) linie([q[0], y], [q[1], y], 'HILFSLINIE'); }
-  const zeilen = [`${e.fassade ? 'Fassade in Winkelstehfalz' : `Dach in Doppelstehfalz, Neigung ${zahl(e.w.neigung, 1).replace(',0', '')}°`}, ${M.name} ${zahl(e.w.dicke, 2)} mm, Band ${e.w.band} mm, Scharbreite ${zahl(e.D)} mm (Band minus ${e.abzug}). ${LAGEN[e.w.lage]}`,
+  const zeilen = [`${e.fassade ? 'Fassade in Winkelstehfalz' : `Dach in Doppelstehfalz, Neigung ${zahl(e.w.neigung, 1).replace(',0', '')}°`}, ${M.name} ${zahl(e.w.dicke, 2)} mm, Band ${e.w.band} mm, Scharbreite ${zahl(e.D)} mm (Band minus ${e.abzug}). ${LAGEN[e.w.lage]}${laibungen(e.w).length ? ', Falz auf jeder Laibung' : ''}`,
     `Fläche ${zahl(e.flaeche / 1e6, 1)} m², ${e.scharen.length} Scharen, Band ${zahl(e.bedarf.reduce((a, b) => a + b.laenge, 0) / 1000, 1)} m, Falz ${zahl(e.falzLaenge / 1000, 1)} m, Verschnitt ${zahl(e.verschnitt * 100, 1)} %. Rot = Falz. Scharbreiten in mm, in der Blechfläche gemessen`,
     ...(h.punkte ? [`Haften Schatzer, höchstens ${h.max} mm Abstand${e.fassade ? '' : ', für PV ausgelegt'}: ${h.fest} Festhaften im Festhaftbereich (gestrichelt), ${h.schiebe} Schiebehaften`] : []), ...(fuss.length ? [fuss.join(', ')] : []),
     ...felder.map(f => `Kamin ${f.nr}: Querfalz ${zahl(f.o.y - f.y)} mm unter und ${zahl(f.y + f.h - f.o.y - f.o.h)} mm über dem Kamin (${QUERFALZ[f.ergebnis.quer]}), dazwischen ${f.ergebnis.bleche.length} Anschlussbleche`)];
@@ -118,7 +118,7 @@ export function einteilungsplan(w) {
     cad.push({ typ: 'linie', ebene: 'ZUGABE', punkte: [[p.x - 30, p.y], [p.x + 30, p.y]] });
     if (p.fest) cad.push({ typ: 'linie', ebene: 'ZUGABE', punkte: [[p.x, p.y - 30], [p.x, p.y + 30]] });
   }
-  return { elemente: el, cad, rahmen, ergebnis: e, haften: h, kamine: e.kamine };
+  return { elemente: el, cad, rahmen, ergebnis: e, haften: h, kamine: e.kamine, massLage: { unten: y2, links: L - 2.2 * H } };
 }
 
 // ---------- weitere Seiten im PDF ----------

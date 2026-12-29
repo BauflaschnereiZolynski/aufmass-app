@@ -55,8 +55,10 @@
       <svg viewBox="0 0 24 24"><path d="M4 18L20 6"/><circle cx="17" cy="16" r="3.5"/><path d="M4 8h6v-4"/></svg><small>Korrigiert</small></button>
     <button class="wz" data-wz="form" id="btnFormen" title="Standardformen: Rechteck, Kreis, Halbbogen, Pfeil">
       <svg viewBox="0 0 24 24" id="formSymbol"><rect x="4" y="6" width="16" height="12"/></svg><small>Formen</small></button>
-    <button id="btnDetails" title="Vorlagen (Standarddetails, Kantteile) einfügen">
+    <button id="btnDetails" title="Einfache Kantprofile und eigene Vorlagen einfügen">
       <svg viewBox="0 0 24 24"><path d="M3.8 8.6L3.0 9.8L3.0 5.3L7.5 5.3L7.5 18.7L21.0 18.7L19.5 17.7"/></svg><small>Vorlagen</small></button>
+    <button id="btnTemplates" title="Templates: Dachfläche, Fassade und Kantschablonen">
+      <svg viewBox="0 0 24 24"><path d="M3 20L7 5h10l4 15zM9 20l1-15M15 20L14 5"/></svg><small>Templates</small></button>
     <button id="btnBild" title="Foto aufnehmen oder Bild einfügen">
       <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg><small>Bild</small></button>
     <input type="file" id="bildDatei" accept="image/*" hidden>
@@ -307,7 +309,24 @@
   </div>
 </dialog>
 
-<!-- Dialog: Verwahrung Kaminkeil (v77). Alle Felder beginnen leer, die Maße sind bei jedem Bauvorhaben andere. -->
+<!-- Dialog: Templates (v82, Stefan 29.12.2026), getrennt vom klassischen Aufmaß. Jedes Template kommt auf eine eigene Seite. -->
+<dialog id="dlgTemplates" class="dlg gross">
+  <h2 tabindex="-1" autofocus>Templates</h2>
+  <div class="detailListe">
+    <div class="tplFlaechen">
+      <button id="vorlageDach"><b>Dachfläche</b><small>Scharen, Falzdetails, Kaminbleche und Haften im Doppelstehfalz</small></button>
+      <button id="vorlageFassade"><b>Fassade</b><small>Scharen und Haften im Winkelstehfalz, Falz auf jeder Laibung</small></button>
+    </div>
+    <h3>Kantschablonen</h3>
+    <div id="schablonenListe" class="raster"></div>
+  </div>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="templatesAbbrechen">Schließen</button>
+  </div>
+</dialog>
+
+<!-- Dialog: Verwahrung Kaminkeil (v77). Baumaße beginnen leer, seit v82 mit Standardmaßen, wo es welche gibt. -->
 <dialog id="dlgKeil" class="dlg gross">
   <h2 tabindex="-1" autofocus>Kaminkeil</h2>
   <div class="keilRollen">
@@ -330,6 +349,7 @@
     <h3>Zugaben</h3>
     <div id="keilZugaben"></div>
   </div>
+  <div id="keilStandard"></div>
   <p id="keilHinweis" class="hinweis"></p>
   <div class="knoepfe">
     <span class="luecke"></span>
@@ -342,6 +362,7 @@
 <dialog id="dlgBank" class="dlg">
   <h2 tabindex="-1" autofocus>Fensterbank</h2>
   <div id="bankRaster" class="keilRaster"></div>
+  <div id="bankStandard"></div>
   <p id="bankHinweis" class="hinweis"></p>
   <div class="knoepfe">
     <span class="luecke"></span>
@@ -354,6 +375,7 @@
 <dialog id="dlgFalz" class="dlg">
   <h2 id="falzTitel" tabindex="-1" autofocus>Falz</h2>
   <div id="falzRaster" class="keilRaster"></div>
+  <div id="falzStandard"></div>
   <p id="falzHinweis" class="hinweis"></p>
   <div class="knoepfe">
     <span class="luecke"></span>
@@ -362,20 +384,21 @@
   </div>
 </dialog>
 
-<!-- Dialog: Einteilung Dach und Fassade (v80). Die Felder baut js/einteilungsdialog.js. -->
+<!-- Dialog: Einteilung Dachfläche oder Fassade (v80, getrennt seit v82). Die Felder baut js/einteilungsdialog.js. -->
 <dialog id="dlgEinteilung" class="dlg gross">
-  <div class="etKopf"><h2 tabindex="-1" autofocus>Einteilung Dach und Fassade</h2><span id="etArt"></span></div>
+  <div class="etKopf"><h2 id="etTitel" tabindex="-1" autofocus>Einteilung</h2><span id="etArt"></span></div>
   <div class="etTeile">
     <div class="etAngaben">
       <details open><summary>Fläche</summary><div id="etFlaeche" class="keilRaster"></div><div id="etEcken"></div></details>
-      <details open><summary>Kamin, Fenster, Gaube</summary><div id="etEinbauten"></div></details>
+      <details open><summary id="etEinbautenTitel">Kamin, Fenster, Gaube</summary><div id="etEinbauten"></div></details>
       <details open><summary>Scharen</summary><div id="etScharen"></div></details>
       <details id="etRaenderTeil"><summary>Ränder und Falzdetails</summary><div id="etRaender"></div><canvas id="etSchablone" hidden></canvas><p id="etSchabloneInfo" class="hinweis"></p></details>
       <details><summary>Material und Zugaben</summary><div id="etMaterial" class="keilRaster"></div></details>
       <details><summary>Wind und Haften</summary><div id="etWind" class="keilRaster"></div><p id="etOrt" class="hinweis"></p></details>
+      <div id="etStandard"></div>
     </div>
     <div class="etRechts">
-      <canvas id="etBild"></canvas>
+      <div class="etPlan"><canvas id="etBild"></canvas><div id="etMasse"></div></div>
       <div id="etHinweise"></div>
       <details id="etVorschlag" hidden><summary>Vorschläge im Vergleich</summary><div id="etVergleich"></div></details>
     </div>

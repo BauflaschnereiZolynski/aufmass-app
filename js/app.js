@@ -10,6 +10,8 @@ import * as profile from './profile.js';
 import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, UMSCHLAG_AB, WINKEL_MAX, meterstabZuGrad, gradZuMeterstab, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
 import { preiseLaden, materialWaehlen, preisZeilen } from './preis.js';
 import { ZUGABEN, fehlendeAngaben, kaminkeil, verwahrungVon, verwahrungZeichnen, dxfSchreiben } from './kaminkeil.js';
+import { standardleiste, QUELLEN } from './standardmasse.js';
+import { MATERIAL } from './einteilung.js';
 import { BANK_MASSE, BANK_STANDARD, bankFehlt, fensterbank } from './fensterbank.js';
 import { LAENGE_M } from './kantpruefung.js';
 import { FALZE, falzName, falzFehlt, falzvorlage, schabloneBlatt, schabloneZeichnen } from './falze.js';
@@ -1003,20 +1005,9 @@ function detailsAufbauen() {
   const alleVorlagen = [...DETAILS.map(d => ersatz.get(d.id) || d), ...eigene.filter(p => ersatz.get(p.standard) !== p)];
   for (const typ of alleGruppen()) {
     const eintraege = alleVorlagen.filter(d => d.typ === typ);
-    if (!eintraege.length && typ !== 'Verwahrungen') continue;
+    if (!eintraege.length) continue;
     const h = document.createElement('h3'); h.textContent = typ;
     const raster = document.createElement('div'); raster.className = 'raster';
-    if (typ === 'Verwahrungen') { // v77: gerechnetes Detail, fragt seine Maße ab
-      const b = document.createElement('button');
-      b.id = 'vorlageKaminkeil'; b.title = 'Kaminkeil';
-      b.innerHTML = KEIL_SYMBOL + '<small>Kaminkeil</small>';
-      b.onclick = () => { $('dlgDetails').close(); keilDialog(); };
-      const fb = document.createElement('button'); // v78
-      fb.id = 'vorlageFensterbank'; fb.title = 'Fensterbank';
-      fb.innerHTML = BANK_SYMBOL + '<small>Fensterbank</small>';
-      fb.onclick = () => { $('dlgDetails').close(); bankDialog(); };
-      raster.append(b, fb);
-    }
     for (const d of eintraege) {
       const b = document.createElement('button');
       b.title = d.name;
@@ -1036,25 +1027,17 @@ function detailsAufbauen() {
     }
     liste.append(h, raster);
   }
-  // v80: Einteilung Dach und Fassade, steht ganz oben
-  const eh = document.createElement('h3'), er = document.createElement('div'), eb = document.createElement('button');
-  eh.textContent = 'Dach und Fassade'; er.className = 'raster';
-  eb.id = 'vorlageEinteilung'; eb.title = 'Scharen, Falzdetails und Haften für Dachflächen und Fassaden einteilen';
-  eb.innerHTML = EINTEILUNG_SYMBOL + '<small>Einteilung Stehfalz</small>';
-  eb.onclick = () => { $('dlgDetails').close(); einteilungDialog(); };
-  er.append(eb); liste.prepend(eh, er);
-  // v79: gerechnete Falz-Vorlagen
-  const h = document.createElement('h3'), raster = document.createElement('div');
-  h.textContent = 'Falze'; raster.className = 'raster';
-  for (const [form, f] of Object.entries(FALZE)) {
-    const b = document.createElement('button');
-    b.dataset.falz = form; b.title = f.name;
-    b.innerHTML = FALZ_SYMBOL[form]; const s = document.createElement('small'); s.textContent = f.name; b.append(s);
-    b.onclick = () => { $('dlgDetails').close(); falzDialog(form); };
-    raster.append(b);
-  }
-  liste.append(h, raster);
 }
+// v82 (Stefan, 29.12.2026): Templates getrennt vom klassischen Aufmaß
+function templatesAufbauen() {
+  const knopf = (symbol, name, tun) => { const b = document.createElement('button'), t = document.createElement('small'); b.title = name; b.innerHTML = symbol; t.textContent = name; b.append(t); b.onclick = () => { $('dlgTemplates').close(); tun(); }; return b; };
+  const keil = knopf(KEIL_SYMBOL, 'Kaminkeil', () => keilDialog()), bank = knopf(BANK_SYMBOL, 'Fensterbank', () => bankDialog());
+  keil.id = 'vorlageKaminkeil'; bank.id = 'vorlageFensterbank';
+  $('schablonenListe').replaceChildren(...Object.entries(FALZE).map(([form, f]) => { const b = knopf(FALZ_SYMBOL[form], f.name, () => falzDialog(form)); b.dataset.falz = form; return b; }), keil, bank);
+}
+for (const [id, art] of [['vorlageDach', 'dach'], ['vorlageFassade', 'fassade']]) $(id).onclick = () => { $('dlgTemplates').close(); einteilungDialog(null, art); };
+$('btnTemplates').onclick = () => { templatesAufbauen(); $('dlgTemplates').showModal(); };
+$('templatesAbbrechen').onclick = () => $('dlgTemplates').close();
 function detailEinfuegen(d) {
   const teile = detailTeile(d);
   const f = vorlageFaktor(d); // eigene Vorlagen in der gezeichneten Größe, Standarddetails etwa 1:5
@@ -1090,7 +1073,17 @@ function keilWerte() {
   }
   return w;
 }
+// v82: Standardmaße. Baumaße bleiben leer, die Blechdicke folgt dem Blattkopf oder dem Material
+const materialArt = () => { const m = String(editor.kopf.material || '').toLowerCase(); return /kupfer/.test(m) ? 'kupfer' : /zink/.test(m) && !/verz/.test(m) ? 'zink' : /ugitop|edelstahl/.test(m) ? 'edelstahl' : /verz|stahl/.test(m) ? 'stahl' : 'alu'; };
+const keilStandard = () => ({ aufkantung: 15, blech: editor.kopf.blechdicke > 0 ? editor.kopf.blechdicke : MATERIAL[materialArt()].dicke });
+const leiste = (ort, alle, standard, quellen) => {
+  const l = standardleiste(() => alle().filter(i => standard()[i.dataset.mass] != null && quellen[i.dataset.mass]).map(i => { const e = i.closest('label').querySelector('.einheit'); return { input: i, name: e.previousSibling.textContent.trim(), einheit: e.textContent, standard: standard()[i.dataset.mass], quelle: quellen[i.dataset.mass] }; }));
+  $(ort).append(l.el);
+  return l;
+};
+const keilStd = leiste('keilStandard', keilFelder, keilStandard, QUELLEN.keil);
 function keilPruefen() {
+  keilStd.pruefen();
   for (const e of $('dlgKeil').querySelectorAll('[data-modus]')) e.hidden = e.dataset.modus !== $('keilModus').value;
   for (const [k] of ZUGABEN) $('dlgKeil').querySelector(`[data-zugabe-mass="${k}"]`).style.visibility = ['', 'ohne'].includes($('dlgKeil').querySelector(`[data-zugabe="${k}"]`).value) ? 'hidden' : '';
   const w = keilWerte(), fehlt = fehlendeAngaben(w), h = $('keilHinweis');
@@ -1109,7 +1102,7 @@ function keilPruefen() {
 }
 function keilDialog(el = null) {
   keilZiel = el;
-  const w = el?.werte || {}, z = (x) => (x == null ? '' : String(x).replace('.', ','));
+  const w = el?.werte || keilStandard(), z = (x) => (x == null ? '' : String(x).replace('.', ','));
   $('keilEcke').value = w.ecke || ''; $('keilModus').value = w.modus || 'cm';
   for (const i of keilFelder()) i.value = z(w[i.dataset.mass]);
   for (const [k] of ZUGABEN) {
@@ -1179,7 +1172,9 @@ $('bankRaster').replaceChildren(...BANK_MASSE.map(([k, name, einheit]) => {
   return l;
 }));
 const bankFelder = () => [...$('dlgBank').querySelectorAll('input[data-mass]')];
+const bankStd = leiste('bankStandard', bankFelder, () => BANK_STANDARD, QUELLEN.bank);
 function bankPruefen() {
+  bankStd.pruefen();
   const w = {};
   for (const i of bankFelder()) w[i.dataset.mass] = zahlAus(i.value, true);
   const fehlt = bankFehlt(w), h = $('bankHinweis'), z = (x) => (x / 10).toFixed(1).replace('.', ',');
@@ -1218,11 +1213,12 @@ const FALZ_SYMBOL = {
   vorgekantet: falzSymbol('M4 14H18V26H30V48L44 56V82 M96 14H70V46H58V82 M18 60L30 48 M84 60L70 46'),
   einlaufend: falzSymbol('M4 14H18V26H28L36 44H44V82 M96 14H70V30L58 46V82 M18 60L44 44 M84 60L58 46'),
 };
-const EINTEILUNG_SYMBOL = falzSymbol('M6 78L22 14H78L94 78Z M20 78L31 14 M35 78L41 14 M50 78V14 M65 78L59 14 M80 78L69 14');
 const einteilungDialog = einteilungsdialog({ editor, toast }); // v80
 let falzZiel = null, falzForm = 'traufe';
 const falzFelder = () => [...$('falzRaster').querySelectorAll('input[data-mass]')];
+const falzStd = leiste('falzStandard', falzFelder, () => FALZE[falzForm].standard, QUELLEN.falz);
 function falzPruefen() {
+  falzStd.pruefen();
   const w = { form: falzForm };
   for (const i of falzFelder()) w[i.dataset.mass] = zahlAus(i.value, true);
   const fehlt = falzFehlt(w);

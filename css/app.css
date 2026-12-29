@@ -347,7 +347,22 @@ p.kantHinweisZeile { max-width: none; margin: 8px 0; }
 #dlgEinteilung summary::before { content: '▸'; width: 20px; }
 #dlgEinteilung details[open] > summary::before { content: '▾'; }
 .etRechts { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
-#etBild { flex: 1; min-height: 200px; width: 100%; border: 1px solid var(--rand); border-radius: 10px; background: #fff; touch-action: none; }
+#etBild { display: block; width: 100%; height: 100%; border: 1px solid var(--rand); border-radius: 10px; background: #fff; touch-action: none; }
+/* v82: Maße im Plan, Standardmaße, Templates */
+.etPlan { position: relative; flex: 1; min-height: 200px; }
+#etMasse { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.etMass { position: absolute; width: 70px; height: 34px; min-height: 0; padding: 0 4px; margin: 0; box-sizing: border-box; pointer-events: auto; text-align: center; font-size: 16px; font-weight: 600; color: #1f3a5f; background: #fff; border: 1.5px solid #2f6fb3; border-radius: 8px; }
+.etMass.fehlt { background: #fff6d6; border-style: dashed; }
+.etMass:focus { outline: 3px solid #9cc3ee; z-index: 1; }
+.stdLeiste { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 0 0; font-size: 14px; color: #555b66; }
+.stdLeiste[hidden], .stdLeiste [hidden] { display: none; }
+.stdLeiste .stdInfo { width: 40px; min-height: 40px; padding: 0; border-radius: 50%; font-weight: 700; font-style: italic; }
+.stdLeiste ul { flex-basis: 100%; margin: 4px 0; padding-left: 18px; max-height: 26vh; overflow-y: auto; }
+.stdGeaendert { background: #ffe9d1 !important; border-color: #d9822b !important; }
+.tplFlaechen { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tplFlaechen button { padding: 18px 12px; gap: 6px; }
+.tplFlaechen b { font-size: 20px; color: var(--blau); }
+.tplFlaechen small { font-size: 14px; }
 #etHinweise { max-height: 25vh; overflow-y: auto; }
 #etHinweise p { margin: 3px 0; padding: 5px 10px; border-radius: 6px; font-size: 15px; background: var(--hell); }
 #etHinweise .et-warnung { background: #ffe89a; color: #3d2e00; border-left: 4px solid #e0a800; }
@@ -366,7 +381,7 @@ p.kantHinweisZeile { max-width: none; margin: 8px 0; }
 .etRand { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; min-height: 48px; padding: 2px 8px; border-radius: 8px; }
 .etRand.aktiv { background: #dbe8f7; }
 .etRand .filter { margin: 0; }
-@media (max-width: 860px) { .etTeile { display: flex; flex-direction: column; overflow-y: auto; } .etAngaben, .etRechts { overflow: visible; flex: none; } #etBild { flex: none; height: 46vh; } .etRechts { order: -1; } }
+@media (max-width: 860px) { .etTeile { display: flex; flex-direction: column; overflow-y: auto; } .etAngaben, .etRechts { overflow: visible; flex: none; } .etPlan { flex: none; height: 46vh; } .etRechts { order: -1; } }
 
 /* v81: Teilung als Anzahl, Namen der Grundriss-Seiten, andere Maße auf einer Länge */
 .teilBlock { border-top: 1px solid #d9dde3; padding: 6px 0; }
