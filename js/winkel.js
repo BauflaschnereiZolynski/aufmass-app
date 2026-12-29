@@ -84,6 +84,23 @@ export function knickAendern(schenkel, k, aendern) {
   return true;
 }
 
+/**
+ * v81 (Stefan, 27.12.2026): Was die Maschine nicht biegen kann. Ein Knick über UMSCHLAG_AB wird ein Umschlag, ein gezeichneter
+ * Knick zwischen WINKEL_MAX und UMSCHLAG_AB wird WINKEL_MAX. gilt(s): nur diese Zeilen der Tabelle prüfen.
+ * Ändert schenkel an Ort und Stelle. @returns {{umschlag:number, winkel:number, ankerEnde:boolean}} Anzahl der Änderungen
+ */
+export const UMSCHLAG_AB = 145, WINKEL_MAX = 135;
+export function steileKnicke(schenkel, gilt = () => true, nurUmschlag = false) {
+  const n = { umschlag: 0, winkel: 0, ankerEnde: false };
+  schenkel.forEach((s, k) => {
+    if (!k || s.umschlag || s.ohne || s.winkel == null || !gilt(s)) return;
+    const biege = Math.round((180 - s.winkel) * 10) / 10;
+    if (biege > UMSCHLAG_AB) { n.umschlag++; n.ankerEnde = knickAendern(schenkel, k, () => { s.umschlag = true; s.winkel = 0; }); }
+    else if (!nurUmschlag && biege > WINKEL_MAX + 0.5) { n.winkel++; n.ankerEnde = knickAendern(schenkel, k, () => { s.winkel = 180 - WINKEL_MAX; }); }
+  });
+  return n;
+}
+
 /** @returns {{punkte:number[][], ohneMass:number[]}} */
 export function schenkelZuZug(start, schenkel, spalt = UMSCHLAG_SPALT) {
   const punkte = [[start[0], start[1]]], ohneMass = [];

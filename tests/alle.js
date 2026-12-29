@@ -2285,13 +2285,13 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(await p.locator('#zuschnittErgebnis canvas').count() > 0, 'Tafeln sind gezeichnet');
     wahr(await ed(() => { const c = document.querySelector('#zuschnittErgebnis canvas'), d = c.getContext('2d').getImageData(c.width >> 1, c.height * 0.15 | 0, 1, 1).data; return d[3] === 255 && !(d[0] > 250 && d[1] > 250 && d[2] > 250); }), 'Tafel ist farbig');
     await p.locator('.teilKnopf:visible').first().click();
-    await p.locator('#teilListe input').fill('4 + 1,7'); await p.click('#teilOk');
+    await p.click('.teilEigen'); await p.locator('#teilListe input').nth(1).fill('4 + 1,7'); await p.click('#teilOk');
     wahr(/5,70 m in 4,00 \+ 1,70/.test(await erg()), 'Wunschteilung im Ergebnis');
     await p.locator('.teilKnopf:visible').first().click();
-    await p.check('#teilAus'); await p.click('#teilOk');
+    await p.click('.teilEigen'); await p.fill('.teilAnzahl', '1'); await p.click('#teilOk');
     wahr(!/Teilung:/.test(await erg()), 'nicht geteilt');
     await p.locator('.teilKnopf:visible').first().click();
-    await p.uncheck('#teilAus'); await p.click('#teilOk');
+    await p.fill('.teilAnzahl', ''); await p.click('#teilOk');
     await p.fill('#bandNeu', '1,25'); await p.locator('#bandNeu').press('Tab');
     wahr(/Band 1,25 m/.test(await erg()), 'weitere Bandbreite');
     const r = await ed(async () => {
@@ -2312,6 +2312,154 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(r.voll.slice(0, 2), [6, 2], 'Zuschnitt auf eigener Seite');
     await p.keyboard.press('Escape');
     await ed(() => { const e = window.aufmassApp.editor; e.zuschnittVorgabe = null; e.leeren(); });
+  });
+
+  await test('Fassung 81: über 145 Grad wird Umschlag, 136 bis 145 werden 135, alte Biegungen bleiben', async () => {
+    await leeren();
+    const r = await ed(() => {
+      const e = window.aufmassApp.editor, W = (g) => g * Math.PI / 180;
+      const teil = (biege) => { const w = W(180 - biege); return { typ: 'linienzug', punkte: [[500, 700], [1000, 700], [1000 - 300 * Math.cos(w), 700 + 300 * Math.sin(w)]], farbe: '#111111', breite: 8 }; };
+      const winkel = () => e.schenkelTabelle(e.elemente[0]).schenkel.slice(1).map(s => (s.umschlag ? 180 : Math.round(180 - s.winkel)));
+      const erg = {};
+      // zwei Striche verbinden
+      for (const g of [120, 140, 145, 150, 170]) {
+        e.leeren(); const t = teil(g).punkte;
+        e.elemente.push({ typ: 'linie', punkte: [t[0], t[1]], farbe: '#111111', breite: 8 }, { typ: 'linie', punkte: [t[1], t[2]], farbe: '#111111', breite: 8 });
+        e.auswahl = [...e.elemente]; e.auswahlVerbinden(); erg['v' + g] = winkel();
+      }
+      e.rueckgaengig(); erg.zurueck = winkel();
+      // an ein Teil mit alter 160-Grad-Biegung ansetzen: die alte bleibt, die neue wird Umschlag
+      e.leeren(); e.elemente.push(teil(160)); const p = e.elemente[0].punkte;
+      const alt = e._knickOrte(e.elemente), neu = e._ansetzen({ typ: 'linie', punkte: [p[0], [900, 760]] }); e._steileKnicke([neu], alt);
+      erg.alt = winkel().sort((a, b) => a - b);
+      // Winkel als Zahl
+      e.leeren(); e.elemente.push(teil(90)); e.biegewinkelSetzen(e.elemente[0], 1, 140); erg.z140 = winkel();
+      erg.meldet = e.biegewinkelSetzen(e.elemente[0], 1, 150); erg.z150 = winkel();
+      // Knopf am gelben Dreieck
+      e.leeren(); e.elemente.push(teil(170)); erg.offen = e.alsUmschlag(e.elemente[0]); erg.bleibt = winkel(); e.alsUmschlag(e.elemente[0], true); erg.knopf = winkel();
+      return erg;
+    });
+    gleich(r, { v120: [120], v140: [135], v145: [135], v150: [180], v170: [180], zurueck: [170], alt: [160, 180], z140: [140], meldet: 'umschlag', z150: [180], offen: 1, bleibt: [170], knopf: [180] });
+  });
+
+  await test('Fassung 81: Zeichnung folgt den Maßen auch mit stehender Handschrift, gelesene Zahl bleibt daneben', async () => {
+    await leeren(); await p.click('[data-wz=stift]');
+    await ed(() => { window.aufmassApp.druckschriftSetzen(false); window.aufmassApp.druckWartenSetzen(300); const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[500, 700], [1000, 700], [1000, 1200]], farbe: '#111111', breite: 8 }); e.schenkelMassSetzen(e.elemente[0], 1, 30); e.zeichnen(); });
+    await schreibe('15', 700, 560, 90);
+    await p.waitForTimeout(2200);
+    const r = await ed(() => { const e = window.aufmassApp.editor, el = e.elemente[0], q = el.punkte, l = (i) => Math.hypot(q[i + 1][0] - q[i][0], q[i + 1][1] - q[i][1]); e.zeichnen();
+      const s = e.elemente.filter(x => x.typ === 'strich'), m = (q[0][0] + q[1][0]) / 2, x = s.flatMap(t => t.punkte.map(z => z[0]));
+      return { m: el.masse, v: Math.round(l(1) / l(0) * 100) / 100, n: s.length, folgt: e.handFolgt, nah: Math.abs((Math.min(...x) + Math.max(...x)) / 2 - m) < 80 }; });
+    gleich([r.m, r.v, r.folgt, r.nah], [{ 0: 15, 1: 30 }, 2, true, true]);
+    wahr(r.n > 0, 'Handschrift steht noch');
+    await p.waitForTimeout(5200);
+    wahr(await ed(() => { const e = window.aufmassApp.editor; e.zeichnen(); return e._handLabels.length === 1 && !e._handLabels[0].versteckt; }), 'Kontrollwert bleibt');
+  });
+
+  await test('Fassung 81: Skizze antippen im Werkzeug Auswahl, Maße wandern beim Umwandeln, Plus und Minus an Seiten', async () => {
+    await leeren(); await p.click('[data-wz=auswahl]');
+    const r = await ed(() => { const e = window.aufmassApp.editor;
+      e.elemente.push({ typ: 'linienzug', punkte: [[500, 700], [1100, 700], [1100, 1100]], farbe: '#111111', breite: 8 }); const el = e.elemente[0]; e.schenkelMassSetzen(el, 0, 7);
+      e.auswahl = [el]; e.auswahlKantteilSetzen(false); const a = { s: el.seiten, m: el.masse }; e.auswahlKantteilSetzen(true); const b = { s: el.seiten, m: el.masse }; e.auswahlKantteilSetzen(false); e.zeichnen();
+      return { a, b, offen: e._mLabels.filter(l => l.offen && l.seite).map(l => l.i) }; });
+    gleich([r.a.s, r.a.m === undefined, r.b.m, r.b.s === undefined, r.offen], [{ 0: 0.07 }, true, { 0: 7 }, true, [1]], 'Maße und Fragezeichen');
+    await p.mouse.click(...await S(1100, 960));
+    await p.waitForSelector('#dlgMass[open]');
+    await p.fill('#massEingabe', '3,50'); await p.click('#massPlus'); await p.keyboard.type('2,20'); await p.click('#massOk');
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].seiten[1]), 5.7, 'Plus im Fenster');
+    // ziehen verschiebt weiterhin
+    const vor = await ed(() => window.aufmassApp.editor.elemente[0].punkte[0][0]);
+    await p.mouse.move(...await S(800, 900)); await p.mouse.down(); await p.mouse.move(...await S(900, 900), { steps: 5 }); await p.mouse.up();
+    wahr(Math.abs(await ed(() => window.aufmassApp.editor.elemente[0].punkte[0][0]) - vor - 100) < 3, 'Verschieben');
+    gleich(await ed(async () => { const { meterAus } = await import('./js/zuschnitt.js'); return ['3,0 + 5', '3,0 - 5', '5 - 3,0', '250', '3,0 +'].map(t => meterAus(t)?.wert ?? null); }), [3.05, 2.95, null, 2.5, null], 'jede Zahl nach ihrer Regel');
+  });
+
+  await test('Fassung 81: Plus neben eine Seite geschrieben', async () => {
+    await leeren(); await p.click('[data-wz=stift]');
+    await ed(() => { const e = window.aufmassApp.editor; e.elemente.push({ typ: 'linie', punkte: [[400, 900], [1800, 900]], farbe: '#111111', breite: 8, kantteil: false, summe: true }); e._geaendert(); });
+    await schreibe('15', 700, 740, 100);
+    await strich([[850, 790], [910, 790]]); await strich([[880, 760], [880, 820]]);
+    await schreibe('2', 960, 740, 100);
+    await p.waitForTimeout(1500);
+    gleich(await ed(() => window.aufmassApp.editor.elemente[0].seiten), { 0: 0.17 }, '15 + 2');
+  });
+
+  await test('Fassung 81: Teilung nur als Anzahl, Überlappung rechnet nach', async () => {
+    await leeren();
+    await ed(() => { const e = window.aufmassApp.editor; e.elemente.push({ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [800, 1200]], farbe: '#111111', breite: 8 }); const t = e.elemente[0]; e.schenkelMassSetzen(t, 0, 20); e.schenkelMassSetzen(t, 1, 10); e.bauteilAngabeSetzen(t, { laenge: 15 });
+      e.kopfSetzen({ zuschnitt: { baender: [100, 65], max: 4, ueber: 2 } }); });
+    await p.click('#btnKantliste'); await p.locator('.teilKnopf:visible').first().click();
+    gleich(await p.inputValue('.teilAnzahl'), '4', 'Vorschlag');
+    const text = async (n) => { await p.fill('.teilAnzahl', n); return [await p.textContent('.teilErgebnis'), await p.locator('.teilWarnung').isVisible()]; };
+    gleich([await text('3'), await text('2'), await text('8'), await text('1')], [['3 × 5,014 m', true], ['2 × 7,51 m', true], ['8 × 1,893 m', false], ['nicht geteilt', true]], 'Stücklängen');
+    await p.fill('.teilAnzahl', '3'); await p.click('#teilOk');
+    const st = () => ed(() => window.aufmassApp.editor.verschnittStand().stk.zeilen[0].stuecke);
+    gleich([await ed(() => window.aufmassApp.editor.elemente[0].teilung), await st()], [{ anzahl: { 15000: 3 } }, [5.014, 5.014, 5.014]], 'gespeichert');
+    await ed(() => { const e = window.aufmassApp.editor; e.kopfSetzen({ zuschnitt: { baender: [100, 65], max: 4, ueber: 0 } }); });
+    gleich(await st(), [5, 5, 5], 'ohne Überlappung');
+    await p.click('#kantZu').catch(() => {}); await p.keyboard.press('Escape');
+  });
+
+  await test('Fassung 81: Leiste der Auswahl passt im Hochformat, Löschen steht ganz rechts unten', async () => {
+    await p.setViewportSize({ width: 800, height: 1280 }); await p.waitForTimeout(200);
+    await leeren(); await p.click('[data-wz=auswahl]');
+    const r = await ed(() => { const e = window.aufmassApp.editor; e.elemente.push({ typ: 'linienzug', punkte: [[500, 700], [500, 500], [1000, 500], [1000, 1100]], farbe: '#111111', breite: 6 }); e.teilWaehlen(e.elemente[0]); e.zeichnen();
+      const R = (x) => x.getBoundingClientRect(), l = R(document.getElementById('auswahlLeiste')), k = [...document.querySelectorAll('#auswahlLeiste button')].filter(b => b.offsetParent).map(R), d = R(document.getElementById('auswahlLoeschen'));
+      return { passt: l.right <= innerWidth && k.every(x => x.right <= l.right && x.left >= l.left), unten: Math.abs(d.bottom - Math.max(...k.map(x => x.bottom))) < 1, rechts: l.right - d.right < 12 }; });
+    await p.setViewportSize({ width: 1280, height: 858 }); await p.waitForTimeout(200);
+    gleich(r, { passt: true, unten: true, rechts: true });
+  });
+
+  // Attika mit Umschlägen an beiden Enden und offener Grundriss mit fünf Seiten
+  const attika = () => ed(async () => {
+    const { schenkelZuZug } = await import('./js/winkel.js'), e = window.aufmassApp.editor;
+    const z = schenkelZuZug([500, 900], [{ laenge: 20, richtung: -50 }, { laenge: 40, winkel: 0, umschlag: true }, { laenge: 160, winkel: 40 }, { laenge: 400, winkel: 85 }, { laenge: 200, winkel: 95 }, { laenge: 40, winkel: 40 }, { laenge: 20, winkel: 0, umschlag: true }].map(x => ({ seite: 1, ...x })));
+    const el = { typ: 'linienzug', ...z, farbe: '#111111', breite: 6 }, g = { typ: 'linienzug', punkte: [[1300, 1500], [1300, 1000], [1850, 1000], [1850, 1270], [2120, 1270], [2120, 1570]], farbe: '#111111', breite: 8, kantteil: false, summe: true };
+    e.elemente.push(el, g);
+    [1, 2, 8, 20, 10, 2, 1].forEach((x, k) => e.schenkelMassSetzen(el, e.schenkelVon(el)[k], x));
+    [15, 30, 8, 7, 9].forEach((x, k) => e.seiteMassSetzen(g, k, x));
+    e.auswahl = [el, g]; e.auswahlGrundrissSetzen(true); e.auswahlAufheben(); e.zeichnen();
+  });
+  const ueberdeckt = () => ed(async () => {
+    const { ueberlappt, streckeTrifft } = await import('./js/beschriftung.js'), e = window.aufmassApp.editor, schlecht = [];
+    e.zeichnen();
+    const l = [...e._mLabels, ...e._wLabels.map(w => ({ ...w, minX: w.minX + 4, maxX: w.maxX - 4, minY: w.minY + 4, maxY: w.maxY - 4 }))];
+    l.forEach((a, i) => l.slice(i + 1).forEach(b => {
+      const kreis = (x) => (x.r ? Math.hypot(Math.max(Math.min((x === a ? b : a).maxX, (x.minX + x.maxX) / 2), (x === a ? b : a).minX) - (x.minX + x.maxX) / 2, Math.max(Math.min((x === a ? b : a).maxY, (x.minY + x.maxY) / 2), (x === a ? b : a).minY) - (x.minY + x.maxY) / 2) < x.r : true);
+      if (ueberlappt(a, b) && kreis(a) && kreis(b)) schlecht.push([a.i ?? 'w' + a.grad, b.i ?? 'w' + b.grad]);
+    }));
+    for (const a of e._mLabels) for (const x of e.elemente) for (let j = 1; j < x.punkte.length; j++) if (streckeTrifft(x.punkte[j - 1], x.punkte[j], a)) schlecht.push([a.i, 'Linie']);
+    return schlecht;
+  });
+
+  await test('Fassung 81: Maße, Winkelscheiben und Linien überdecken sich nicht', async () => {
+    await leeren(); await attika();
+    gleich(await ueberdeckt(), [], 'Attika und Grundriss');
+    // von Hand auf eine Linie oder aufeinander geschobene Zahlen und Scheiben weichen aus
+    await ed(() => { const e = window.aufmassApp.editor; e.elemente[1].mOff = { 2: [10, 0] }; const w = e._wLabels; const el = e.elemente[0]; el.wOff = Object.fromEntries(w.slice(0, 2).map(l => [l.ecke, [1000 - l.px, 800 - l.py]])); });
+    gleich(await ueberdeckt(), [], 'nach dem Verschieben');
+  });
+
+  await test('Fassung 81: Namen der Seiten wandern mit, andere Maße auf einer Länge werden Position 1a', async () => {
+    await leeren(); await attika();
+    const seite = (i) => ed((i) => { const e = window.aufmassApp.editor; e._massFragen({ el: e.elemente[1], i, seite: true }); }, i);
+    await seite(0); await p.fill('#massName', 'Traufe links'); await p.click('#massOk');
+    await seite(1); await p.click('#massNamen button >> text=OG'); await p.click('#massAnders');
+    await p.waitForSelector('#dlgAnders[open]');
+    await p.locator('#andersListe input').nth(3).fill('45');
+    gleich(await p.textContent('#andersZ'), 'Zuschnitt Z = 69 cm', 'Z im Fenster');
+    await p.fill('#andersLaenge', '12,0'); await p.click('#andersOk');
+    const liste = () => ed(() => window.aufmassApp.editor.kantliste().map(k => [k.pos, k.z, k.meter, (k.abschnitte || [k]).map(a => [a.laenge, a.lage || ''])]));
+    gleich(await liste(), [[1, 44, 57, [[15, 'Traufe links'], [18, 'OG'], [8, ''], [7, ''], [9, '']]], ['1a', 69, 12, [[12, 'OG']]]], 'Teil der Länge');
+    gleich(await ueberdeckt(), [], 'mit Namen und drittem Teil');
+    // ganze Seite, später anderes Maß am Grundriss: beide rechnen nach
+    await seite(1); await p.click('#massAnders'); gleich(await p.locator('#andersListe input').nth(3).inputValue(), '45', 'vorhandene Maße'); await p.fill('#andersLaenge', '30,0'); await p.click('#andersOk');
+    await ed(() => { const e = window.aufmassApp.editor; e.seiteMassSetzen(e.elemente[1], 1, 25); });
+    gleich((await liste()).map(k => [k[0], k[2]]), [[1, 39], ['1a', 25]], 'ganze Seite');
+    // gespeichert und geladen, Verschnitt rechnet mit 1a, Löschen gibt die Länge zurück
+    const r = await ed(() => { const e = window.aufmassApp.editor; e.laden(JSON.parse(JSON.stringify(e.daten()))); const v = e.verschnitt().stk.zeilen.map(z => z.pos), t = e.elemente.find(x => x.abw); e.auswahl = [t]; e.auswahlLoeschen(); return [[...new Set(v)], e.kantliste().length, e.kantliste()[0].meter]; });
+    gleich(r, [[1, '1a'], 1, 64], 'geladen und gelöscht');
   });
 
   await test('Fassung 76: Bemaßen über Auswahl setzt die echten Maße, Skizze in Metern, ein Zurück-Schritt', async () => {

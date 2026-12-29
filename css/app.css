@@ -94,8 +94,9 @@ select.filter:active { background-color: #dde7f4; }
 }
 button:disabled { opacity: 0.4; cursor: default; }
 #spName { white-space: pre-line; }
-.auswahlLeiste { position: absolute; display: flex; gap: 6px; background: #fff; border-radius: 12px; padding: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.25); z-index: 3; }
+.auswahlLeiste { position: absolute; display: flex; flex-wrap: wrap; max-width: calc(100% - 12px); gap: 6px; background: #fff; border-radius: 12px; padding: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.25); z-index: 3; }
 .auswahlLeiste[hidden] { display: none; }
+#auswahlLoeschen { margin-left: auto; } /* v81: bricht die Leiste um, steht Löschen in der letzten Zeile ganz rechts */
 .formMenu { position: fixed; left: calc(var(--leiste) + 6px); display: grid; grid-template-columns: repeat(2, 76px); gap: 6px; background: #fff; border-radius: 12px; padding: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.25); z-index: 4; }
 .formMenu[hidden] { display: none; }
 .bildMenu { grid-template-columns: repeat(2, 96px); }
@@ -307,7 +308,7 @@ table.kant td input:not(.kurz) { min-width: 210px; }
 table.kant button.teilKnopf { display: block; margin-top: 4px; min-height: 36px; padding: 2px 8px; font-size: 13px; white-space: nowrap; }
 table.kant button.teilKnopf[hidden] { display: none; }
 table.kant button.teilKnopf.an { background: #dbe8f7; border-color: var(--akzent); color: var(--blau); }
-.teilZeile { display: flex; align-items: center; gap: 10px; margin: 8px 0; min-height: 44px; }
+.dlg label.teilZeile { display: flex; align-items: center; gap: 10px; margin: 8px 0; min-height: 44px; }
 .teilZeile input:not([type=checkbox]) { flex: 1; padding: 10px; font-size: 16px; }
 
 /* v77: Verwahrung Kaminkeil */
@@ -366,3 +367,23 @@ p.kantHinweisZeile { max-width: none; margin: 8px 0; }
 .etRand.aktiv { background: #dbe8f7; }
 .etRand .filter { margin: 0; }
 @media (max-width: 860px) { .etTeile { display: flex; flex-direction: column; overflow-y: auto; } .etAngaben, .etRechts { overflow: visible; flex: none; } #etBild { flex: none; height: 46vh; } .etRechts { order: -1; } }
+
+/* v81: Teilung als Anzahl, Namen der Grundriss-Seiten, andere Maße auf einer Länge */
+.teilBlock { border-top: 1px solid #d9dde3; padding: 6px 0; }
+.dlg label.teilZeile[hidden], .teilWarnung[hidden], .dlg label.massName[hidden], .massNamen[hidden] { display: none; }
+.teilZeile input.teilAnzahl { flex: none; width: 72px; text-align: center; font-size: 20px; }
+.teilLaenge { min-width: 76px; }
+.teilErgebnis { flex: 1; text-align: right; }
+.teilWarnung { background: #fff3c4; color: #5c4400; border-radius: 8px; padding: 6px 10px; margin: 4px 0; font-size: 14px; }
+button.teilEigen { min-height: 38px; font-size: 13px; padding: 2px 10px; }
+.dlg label.massName { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.massName input, .massName select { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; }
+.massNamen { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.massNamen button { min-height: 40px; padding: 4px 12px; font-size: 14px; }
+.andersBild { text-align: center; }
+.andersListe { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 14px; margin: 8px 0; }
+.dlg .andersListe label { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.andersListe input { width: 90px; padding: 8px; font-size: 18px; text-align: right; }
+.andersListe .geaendert input { border-color: #ef6c00; background: #fff4e8; }
+.andersZ { font-weight: bold; font-size: 18px; }
+#massAnders { margin-bottom: 6px; }

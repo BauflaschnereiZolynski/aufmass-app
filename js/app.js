@@ -4,13 +4,14 @@ import { Editor, STAERKEN, INFO_KNOPF } from './editor.js';
 import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor, zugPfad } from './details.js';
 import { zahlAus, summeAus, schenkelStrecke, meterAus, meterText, seiteText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe, lageZusatz, kannBauteil, istUmriss } from './zuschnitt.js';
 import { tafelTitel, tafelGroesse, tafelZeichnen } from './tafelbild.js';
-import { BAENDER_STANDARD, einstellung, teilen, wunschLesen, wunschSetzen, wunschVon, stueckeText, laengeMm, breiteText, bandText } from './verschnitt.js';
+import { BAENDER_STANDARD, einstellung, teilen, wunschLesen, wunschSetzen, wunschVon, anzahlVon, anzahlSetzen, stueckeText, laengeMm, breiteText, bandText } from './verschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
-import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, meterstabZuGrad, gradZuMeterstab, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
+import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, UMSCHLAG_AB, WINKEL_MAX, meterstabZuGrad, gradZuMeterstab, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
 import { preiseLaden, materialWaehlen, preisZeilen } from './preis.js';
 import { ZUGABEN, fehlendeAngaben, kaminkeil, verwahrungVon, verwahrungZeichnen, dxfSchreiben } from './kaminkeil.js';
 import { BANK_MASSE, BANK_STANDARD, bankFehlt, fensterbank } from './fensterbank.js';
+import { LAENGE_M } from './kantpruefung.js';
 import { FALZE, falzName, falzFehlt, falzvorlage, schabloneBlatt, schabloneZeichnen } from './falze.js';
 import { detailWerte } from './einteilung.js';
 import { einteilungsdialog } from './einteilungsdialog.js';
@@ -39,7 +40,8 @@ const editor = new Editor($('blatt'), {
   onStiftKnopf: (an) => toast(an ? 'Radierer an. Knopf am Stift und tippen schaltet zurück.' : 'Radierer aus.'),
   onAuswahl: auswahlLeisteZeigen,
   onKopfAntippen: kopfDialog,
-  onHinweisAntippen: (texte) => toast(texte.join('. ') + '.', null, 6000),
+  onHinweisAntippen: (texte, el) => toast(texte.join('. ') + '.', editor.alsUmschlag(el) ? { text: 'Als Umschlag', aktion: () => editor.alsUmschlag(el, true) } : null, 6000),
+  onSteil: (n) => steilMelden(n),
   onInfoAntippen: infoDialog,
   onMassAnfrage: massDialog,
   onStrichFertig: handStrich,
@@ -199,6 +201,7 @@ let druckOffen = 0;
 const kuerzlichErsetzt = []; // { rahmen, el, i, zeit }: für ein nachgesetztes Meter-Zeichen
 function druckschriftSetzen(an, merken = true) {
   druckschrift = !!an;
+  editor.handFolgt = !druckschrift; // v81: die Zeichnung folgt den Maßen auch, wenn die Handschrift stehen bleibt
   if (merken) speicher.schreiben('druckschrift', druckschrift);
   knoepfeAktualisieren();
 }
@@ -227,15 +230,30 @@ function spaeterEntfernen(striche) {
   };
   setTimeout(lauf, DRUCK_WARTEN);
 }
+// v81 (Stefan, 27.12.2026): Über 145 Grad kann die Maschine nicht biegen, dann wird es ein Umschlag
+const umschlagText = `Über ${UMSCHLAG_AB}° kann die Maschine nicht biegen: als Umschlag (180°) gesetzt.`;
+function steilMelden({ umschlag, winkel }) {
+  toast([umschlag ? umschlagText : '', winkel ? `Knapper Winkel auf ${WINKEL_MAX}° gesetzt.` : ''].filter(Boolean).join(' '), { text: 'Zurück', aktion: () => editor.rueckgaengig() });
+}
 // Winkel setzen, der neben eine Biegung geschrieben wurde
 function winkelUebernehmen(ziel, grad, striche) {
   // v60: 180 Grad = Umschlag
-  if (!(grad >= 1 && grad <= 180) || !editor.biegewinkelSetzen(ziel.el, ziel.ecke, grad)) { toast('Der Winkel ließ sich hier nicht setzen. Bitte 1 bis 180 Grad.'); return false; }
-  toast(grad >= 180 ? 'Umschlag übernommen' : `Winkel ${Math.round(grad)}° übernommen`);
+  const gesetzt = grad >= 1 && grad <= 180 && editor.biegewinkelSetzen(ziel.el, ziel.ecke, grad);
+  if (!gesetzt) { toast('Der Winkel ließ sich hier nicht setzen. Bitte 1 bis 180 Grad.'); return false; }
+  toast(gesetzt === 'umschlag' ? umschlagText : grad >= 180 ? 'Umschlag übernommen' : `Winkel ${Math.round(grad)}° übernommen`);
   spaeterEntfernen(striche);
   return true;
 }
 function massErsetzenPlanen(el, i, feld, striche, immer = false) {
+  if (!druckschrift && !immer) { // v81: Handschrift bleibt, die Zeichnung passt sich nach der Schreibpause an
+    if (feld !== 'masse') return;
+    const lauf = () => {
+      if (editor.beschaeftigt || neueStriche.length) { setTimeout(lauf, 300); return; }
+      if (!druckschrift) editor.massstabHand(el);
+    };
+    setTimeout(lauf, DRUCK_WARTEN);
+    return;
+  }
   spaeterErsetzen(() => {
     const rahmen = hs.stricheRahmen(striche);
     if (editor.handErsetzen([{ el, i, feld, striche }]) && feld === 'masse') {
@@ -252,6 +270,18 @@ function alleInDruckschrift() {
 // v59 (Stefan, 18.12.2026): Geschriebene Länge ohne Komma ist in Zentimetern gemeint (20 = 0,20 m, 164 = 1,64 m),
 // mit Komma in Metern (20,0 = 20 m). Mit Meter-Zeichen dahinter bleibt die Zahl Meter. VERALTET: Regel "ab 100" (v58).
 function geschriebeneLaenge(erg) { return laengeAus(erg.text)?.laenge ?? erg.wert; }
+/** v81: Seitenmaß in Metern aus einer Strichgruppe, auch mit einem Plus oder Minus. inMeter: hinter der letzten Zahl steht ein m. */
+function seiteLesen(klein, seite, inMeter = false) {
+  const plus = plusTeilen(klein), minus = plus ? null : minusTeilen(klein), t = plus || minus;
+  if (t) {
+    const li = zahlLesen(t.links, t.links), re = zahlLesen(t.rechts, t.rechts);
+    const a = li && geschriebeneLaenge(li.erg), b = re && (inMeter ? re.erg.wert : geschriebeneLaenge(re.erg));
+    const w = li && re ? Math.round((plus ? a + b : a - b) * 1000) / 1000 : 0;
+    if (w > 0) return w;
+  }
+  const gel = zahlLesen(klein, null, seite);
+  return gel ? (inMeter ? gel.erg.wert : geschriebeneLaenge(gel.erg)) : null;
+}
 
 // Seitenmaß eines Umrisses in Metern setzen
 async function seiteSetzen(el, i, eingabe, hand = false, ohneVerlauf = false) {
@@ -442,6 +472,18 @@ async function handAuswerten(gruppe) {
     const rr = hs.stricheRahmen(rest), lr = hs.stricheRahmen([letzter]);
     const zh = rr.maxY - rr.minY;
     if (lr.minX > rr.maxX - 0.15 * (lr.maxX - lr.minX) && hs.istMeterZeichen(letzter, zh)) {
+      // v81: "3,50 + 2,20 m" neben einer Seite
+      if (!wahl && !editor.laengeGewaehlt() && (plusTeilen(rest) || minusTeilen(rest))) {
+        const ortS = zahlOrt(rest), mitteS = [(rr.minX + rr.maxX) / 2, (rr.minY + rr.maxY) / 2];
+        const se = editor.seiteNahe(mitteS, 0, ortS), sch = se ? editor.schenkelNahe(mitteS, 0, ortS) : null;
+        const w = se && (!sch || se.d <= sch.d) ? seiteLesen(rest, se, true) : null;
+        if (w != null) {
+          await seiteSetzen(se.el, se.i, { wert: w });
+          spaeterEntfernen(klein);
+          toast(`${seiteText(se.el, w, true)} übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: se.el, index: se.i, wert: se.el.seiten?.[se.i], hand: false }) });
+          return;
+        }
+      }
       const gelesen = zahlLesen(rest, klein, wahl, !!wahl);
       if (gelesen) {
         // für die Länge angetipptes Teil (dort wird angehängt), sonst das Teil des wartenden Schenkels (v76), sonst das Teil, neben dem die Zahl steht
@@ -501,10 +543,10 @@ async function handAuswerten(gruppe) {
   const seite = wahl ? null : editor.seiteNahe(mitte0, 0, ort0);
   const schenkel0 = wahl ? null : editor.schenkelNahe(mitte0, 0, ort0);
   if (seite && (!schenkel0 || seite.d <= schenkel0.d)) {
-    const gel = zahlLesen(klein, null, seite);
-    if (!gel) { nichtGelesen(klein, { ...seite, seite: true }); return; }
+    const lang = seiteLesen(klein, seite);
+    if (lang == null) { nichtGelesen(klein, { ...seite, seite: true }); return; }
     const sids = klein.map(s => (s.sid = s.sid || 'h' + Math.random().toString(36).slice(2, 9)));
-    const wert = await seiteSetzen(seite.el, seite.i, { wert: geschriebeneLaenge(gel.erg) }, sids, true);
+    const wert = await seiteSetzen(seite.el, seite.i, { wert: lang }, sids, true);
     if (wert == null) return;
     massErsetzenPlanen(seite.el, seite.i, 'seiten', klein);
     toast(`${seiteText(seite.el, wert, true)} übernommen`, { text: 'Ändern', aktion: () => massDialog({ seite: seite.el, index: seite.i, wert: seite.el.seiten?.[seite.i], hand: seite.el.seitenHand?.[seite.i] }) });
@@ -615,16 +657,30 @@ function massDialog(ziel) {
   $('massTitel').textContent = istWinkel ? 'Biegewinkel' : istLinie ? 'Maßlinie (cm)' : istLaenge ? 'Länge des Teils' : istSeite ? 'Länge dieser Seite' : 'Maß für diesen Schenkel (cm)';
   $('massHinweis').textContent = istWinkel ? 'Biegewinkel wie an der Maschine: 0 = gerade, 90 = rechter Winkel. Das Teil dreht sich ab dieser Biegung mit, die Maße bleiben.' : istLaenge
     ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (3,0 = 3 m). Zugabe mit Plus in cm: 3,0 + 5.'
-    : istSeite ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (12,5 = 12,50 m).' + (ziel.seite.summe ? ' Die Summe steht neben dem Umriss.' : '')
+    : istSeite ? 'Ohne Komma sind Zentimeter gemeint (98 = 98 cm, 164 = 1,64 m), mit Komma Meter (12,5 = 12,50 m). Plus und Minus rechnen: 3,50 + 2,20 ergibt 5,70 m.' + (ziel.seite.summe ? ' Die Summe steht neben dem Umriss.' : '')
     : 'Maß in cm, z. B. 15 oder 2,5. Plus und Minus rechnen: 15 + 2,5 ergibt 17,5, 15 - 2,5 ergibt 12,5. Der Zuschnitt Z erscheint neben dem Bauteil, sobald jeder Schenkel ein Maß hat.';
   $('massEingabe').inputMode = istSeite || istLaenge ? 'text' : 'decimal';
   // v68: Plus-Knopf (die Zifferntastatur hat kein Plus) und Winkel wahlweise als Meterstabwinkel
-  $('massPlus').hidden = !(istSchenkel && !istSeite);
+  $('massPlus').hidden = !istSchenkel; // v81: auch an Seiten
   $('massMinus').hidden = $('massPlus').hidden;
   $('massWinkelZeile').hidden = !istWinkel;
   if (istWinkel) { $('massPlan').checked = !!ziel.plan; $('massArtMeter').checked = winkelArt === 'meter' && gradZuMeterstab(180 - ziel.wert) != null; $('massArtGrad').checked = !$('massArtMeter').checked; winkelHinweis(); }
   $('massAusZeile').hidden = !istSeite || !ziel.seite.summe;
   $('massMehr').hidden = !istLaenge;
+  // v81 (Stefan, 27.12.2026): Name der Seite und andere Maße auf dieser Länge, nur am Grundriss
+  const grundriss = istSeite && !!(ziel.seite.summe || ziel.seite.grundrissKey);
+  $('massNameZeile').hidden = $('massNamen').hidden = !grundriss;
+  $('massAnders').hidden = !(grundriss && ziel.wert > 0);
+  if (grundriss) {
+    $('massName').value = ziel.seite.seitenName?.[ziel.index] || '';
+    const da = Object.values(ziel.seite.seitenName || {});
+    $('massNamen').replaceChildren(...[...new Set(['OG', 'Traufe links', 'Traufe rechts', ...da])].slice(0, 6).map(n => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = n;
+      b.onclick = () => { $('massName').value = n; };
+      return b;
+    }));
+    $('massAnders').textContent = editor.variantenAn(ziel.seite, ziel.index).length ? 'Andere Maße ändern' : 'Andere Maße hier';
+  }
   if (istSeite) $('massAus').checked = (ziel.seite.seitenAus || []).includes(ziel.index);
   $('massEingabe').value = istWinkel && $('massArtMeter').checked ? String(gradZuMeterstab(180 - ziel.wert)).replace('.', ',') : istLinie ? (ziel.element.text || '') : ziel.wert == null ? '' : istLaenge ? laengeEingabe(ziel.wert, ziel.laengeVon.zugabe) : istSeite ? laengeEingabe(ziel.wert) : String(ziel.wert).replace('.', ',');
   $('massLoeschen').style.display = !istWinkel && (istLinie || ziel.wert != null) ? '' : 'none';
@@ -689,13 +745,16 @@ function massSpeichern() {
     const e = t ? meterAus(t) : null;
     if (t && !e) { toast('Keine gültige Länge. Bitte z. B. 12,5 (Meter) oder 250 (Zentimeter) eingeben.'); $('massEingabe').select(); return false; }
     editor.seiteAusSetzen(el, i, $('massAus').checked);
+    if (!$('massNameZeile').hidden) editor.seiteNameSetzen(el, i, $('massName').value); // v81
     if (e && e.wert !== alt) seiteSetzen(el, i, e);
     return true;
   }
   if (massZiel.winkelVon) {
     const g = winkelGelesen();
     if (!(g >= 1 && g <= 180)) { toast($('massArtMeter').checked ? 'Bitte den Meterstab-Wert von 50 bis 79,75 cm eingeben.' : 'Bitte einen Winkel von 1 bis 180 Grad eingeben (180 = Umschlag).'); $('massEingabe').select(); return false; }
-    if (g !== massZiel.wert && !editor.biegewinkelSetzen(massZiel.winkelVon, massZiel.ecke, g)) { toast('Der Winkel ließ sich hier nicht setzen.'); return false; }
+    const gesetzt = g !== massZiel.wert && editor.biegewinkelSetzen(massZiel.winkelVon, massZiel.ecke, g);
+    if (g !== massZiel.wert && !gesetzt) { toast('Der Winkel ließ sich hier nicht setzen.'); return false; }
+    if (gesetzt === 'umschlag') toast(umschlagText);
     // v68: Umschlag plan aufliegend (ohne Spalt) oder offen
     if (g >= 180 && $('massPlan').checked !== !!massZiel.plan) editor.umschlagPlanSetzen(massZiel.winkelVon, massZiel.ecke, $('massPlan').checked);
     else if (g >= 180 && g !== massZiel.wert && $('massPlan').checked) editor.umschlagPlanSetzen(massZiel.winkelVon, massZiel.ecke, true);
@@ -741,6 +800,69 @@ $('massLoeschen').onclick = () => {
   else if (massZiel.seite) editor.seiteMassSetzen(massZiel.seite, massZiel.index, null);
   else editor.schenkelMassSetzen(massZiel.bauteil, massZiel.index, null);
   massZu();
+};
+
+// ---------- v81 (Stefan, 27.12.2026): Andere Maße auf einer Länge, z. B. Attika oben 45 statt 20 cm ----------
+let andersZiel = null; // { q: Skizze, i: Seite, haupt: Kantteil, felder: [{ i, feld }] }
+$('massAnders').onclick = () => {
+  const { seite: q, index: i } = massZiel;
+  if (!massSpeichern()) return;
+  geschriebenesWeg();
+  massZu();
+  const teile = editor.profileAn(q);
+  if (!teile.length) { toast('Erst das Kantteil und den Grundriss zusammen markieren und „Längen aus Skizze“ wählen. Dann weiß die App, welches Teil hier sitzt.', null, 8000); return; }
+  andersZiel = { q, i };
+  const liste = editor.kantliste(), wahl = $('andersTeil');
+  wahl.replaceChildren(...teile.map((el, n) => new Option(`Pos. ${liste.find(k => k.el === el)?.pos ?? '?'}${el.name ? ' ' + el.name : ''}`, String(n))));
+  $('andersTeilZeile').hidden = teile.length < 2;
+  wahl.onchange = () => andersZeigen(teile[+wahl.value]);
+  const schon = teile.findIndex(el => editor.variantenAn(q, i, el).length);
+  wahl.value = String(Math.max(0, schon));
+  andersZeigen(teile[Math.max(0, schon)]);
+  $('dlgAnders').showModal();
+};
+function andersZeigen(haupt) {
+  const { q, i } = andersZiel, v = editor.variantenAn(q, i, haupt)[0], w = editor.umrissSumme(q).werte[i], name = q.seitenName?.[i];
+  const zh = editor.zuschnittVon(haupt), lh = editor.schenkelVon(haupt), lv = v ? editor.schenkelVon(v) : [];
+  Object.assign(andersZiel, { haupt, w, felder: [] });
+  $('andersHinweis').textContent = `Nur ändern, was auf ${name ? `„${name}“ (${meterText(w)} m)` : `diesen ${meterText(w)} m`} anders ist. Daraus wird eine eigene Position.`;
+  $('andersBild').replaceChildren(editor.skizzeBild(v || haupt, 280, 170));
+  $('andersListe').replaceChildren(...lh.map((n, k) => {
+    const l = document.createElement('label'), s = document.createElement('span'), f = document.createElement('input'), alt = zh.werte[n];
+    s.textContent = `Schenkel ${k + 1}`;
+    f.inputMode = 'decimal'; f.autocomplete = 'off'; f.placeholder = 'cm';
+    f.value = cmFeld(v ? v.masse?.[lv[k]] ?? alt : alt);
+    f.oninput = andersRechnen; f.onfocus = () => f.select();
+    l.append(s, f);
+    andersZiel.felder.push({ n, feld: f, alt, label: l });
+    return l;
+  }));
+  $('andersLaenge').value = laengeEingabe(v?.abw.laenge > 0 ? Math.min(w, v.abw.laenge) : w);
+  $('andersVon').textContent = `von ${meterText(w)} m`;
+  andersRechnen();
+}
+const cmFeld = (x) => (x == null ? '' : String(x).replace('.', ','));
+function andersRechnen() {
+  let z = 0, fehlt = false;
+  for (const f of andersZiel.felder) { const x = summeAus(f.feld.value); if (x > 0) z += x; else fehlt = true; f.label.classList.toggle('geaendert', x !== (f.alt ?? null)); }
+  $('andersZ').textContent = fehlt ? 'Zuschnitt Z = ?' : `Zuschnitt Z = ${zahlDE(z, 2)} cm`;
+}
+$('andersAbbrechen').onclick = () => $('dlgAnders').close();
+$('andersOk').onclick = () => {
+  const { q, i, haupt, w, felder } = andersZiel, masse = {};
+  for (const f of felder) {
+    const t = f.feld.value.trim(), x = t ? summeAus(t) : null;
+    if (t && !(x > 0)) { toast('Keine gültige Zahl. Bitte z. B. 45 oder 2,5 eingeben.'); f.feld.select(); return; }
+    if (x != null) masse[f.n] = x;
+  }
+  const l = meterAus($('andersLaenge').value);
+  if (!l || l.wert > w + 0.0005) { toast(`Bitte eine Länge bis ${meterText(w)} m eingeben, z. B. ${laengeEingabe(w)}.`); $('andersLaenge').select(); return; }
+  if (felder.every(f => (masse[f.n] ?? null) === (f.alt ?? null))) { toast('Noch kein Maß geändert.'); return; }
+  const neu = !editor.variantenAn(q, i, haupt).length, v = editor.varianteSetzen(q, i, haupt, masse, l.wert < w - 0.0005 ? l.wert : null);
+  $('dlgAnders').close();
+  if (!v) return;
+  const k = editor.kantliste().find(x => x.el === v);
+  toast(`${k ? `Pos. ${k.pos}` : 'Teil'} ${neu ? 'angelegt' : 'geändert'}: ${meterText(l.wert)} m${k?.z != null ? `, Z = ${cmFeld(k.z)} cm` : ''}.`);
 };
 
 // ---------- Bild ----------
@@ -1287,7 +1409,7 @@ function kantlisteZeigen() {
       const l = laengeAus(v);
       if (!l || l.laenge > 999 || l.zugabe > 99) return false;
       editor.bauteilAngabeSetzen(k.el, { laenge: l.laenge, zugabe: l.zugabe || null });
-    }), teilKnopf(k));
+    }), ...(k.lage && k.laenge != null ? [Object.assign(document.createElement('div'), { className: 'winkelZeile', textContent: k.lage })] : []), teilKnopf(k)); // v81: Name der Seite
     const f = z.insertCell(); f.className = 'z'; f.textContent = k.flaeche == null ? '' : k.flaeche.toFixed(2).replace('.', ',');
   }
   const dicke = liste.length ? editor.dickeHinweis() : '';
@@ -1316,7 +1438,7 @@ function teilKnopf(k) {
   b.beschriften = (stk) => {
     const zeilen = stk.zeilen.filter(z => z.pos === k.pos), geteilt = zeilen.filter(z => z.stuecke.length > 1);
     b.hidden = !zeilen.length;
-    b.textContent = k.el.teilung?.aus ? 'nicht teilen' : geteilt.length ? 'geteilt: ' + [...new Set(geteilt.map(z => stueckeText(z.stuecke)))].join('; ') : 'Teilen';
+    b.textContent = k.el.teilung?.aus || (!geteilt.length && k.el.teilung?.anzahl) ? 'nicht geteilt' : geteilt.length ? 'geteilt: ' + [...new Set(geteilt.map(z => stueckeText(z.stuecke)))].join('; ') : 'Teilen';
     b.classList.toggle('an', geteilt.length > 0);
     b.onclick = () => teilungDialog(k, zeilen);
   };
@@ -1324,38 +1446,65 @@ function teilKnopf(k) {
   return b;
 }
 let teilZiel = null;
+// v81 (Stefan, 27.12.2026): Nur die Anzahl eingeben, die Stücklänge samt Überlappung steht sofort daneben
 function teilungDialog(k, zeilen) {
+  const e = editor.zuschnittEinstellung(), alt = k.el.teilung;
   teilZiel = { el: k.el, felder: [] };
-  const e = editor.zuschnittEinstellung();
   $('teilTitel').textContent = `Pos. ${k.pos}${k.name ? ' ' + k.name : ''} teilen`;
-  $('teilAus').checked = !!k.el.teilung?.aus;
-  const liste = [];
+  $('teilHinweis').textContent = 'In wie viele Stücke? 1 = nicht teilen.' + (e.ueber > 0 ? ` Je Stoß sind ${cmText(e.ueber)} cm Überlappung eingerechnet.` : '');
+  const liste = [], neu = (art, klasse, text = '') => { const d = document.createElement(art); d.className = klasse; d.textContent = text; return d; };
   for (const laenge of new Set(zeilen.map(z => z.laenge))) {
-    const d = document.createElement('label'); d.className = 'teilZeile';
-    const t = document.createElement('span'); t.textContent = `${laengeMm(laenge)} m`;
-    const i = document.createElement('input'); i.autocomplete = 'off'; i.inputMode = 'text';
-    const w = wunschVon(k.el.teilung, laenge);
-    i.value = w ? stueckeText(w).replace(/×/g, 'x') : '';
-    const selbst = zeilen.find(z => z.laenge === laenge);
-    i.placeholder = 'von selbst: ' + stueckeText(selbst?.selbst && !w ? selbst.stuecke : teilen(laenge, e));
-    d.append(t, i); liste.push(d);
-    teilZiel.felder.push({ laenge, feld: i });
+    const block = neu('div', 'teilBlock'), zeile = neu('label', 'teilZeile'), warn = neu('div', 'teilWarnung'), eigenZeile = neu('label', 'teilZeile');
+    const feld = neu('input', 'teilAnzahl'), text = neu('b', 'teilErgebnis'), eigenKnopf = neu('button', 'teilEigen', 'Eigene Längen'), eigen = neu('input', '');
+    feld.inputMode = 'numeric'; feld.autocomplete = 'off'; feld.dataset.laenge = laengeMm(laenge); feld.setAttribute('aria-label', `Stücke für ${laengeMm(laenge)} m`);
+    eigen.autocomplete = 'off'; eigen.inputMode = 'text'; eigen.placeholder = 'z. B. 4 + 1,7'; eigenKnopf.type = 'button';
+    const selbst = zeilen.find(z => z.laenge === laenge), wunsch = wunschVon(alt, laenge), fest = anzahlVon(alt, laenge);
+    const vorschlag = (selbst?.selbst ? selbst.stuecke : teilen(laenge, e)).length;
+    // früher gespeicherte Stücke: gleich lange zählen als Anzahl, verschiedene bleiben eigene Längen
+    const ungleich = !!wunsch && new Set(wunsch).size > 1;
+    feld.value = String(alt?.aus ? 1 : wunsch ? wunsch.length : fest || vorschlag);
+    eigen.value = ungleich ? stueckeText(wunsch).replace(/×/g, 'x') : '';
+    eigenZeile.hidden = !ungleich;
+    const f = { laenge, feld, eigen, eigenZeile, vorschlag, start: feld.value, alt: alt?.aus || wunsch || fest };
+    const zeigen = () => {
+      const eigene = !eigenZeile.hidden, n = Number(feld.value.trim());
+      feld.disabled = eigene;
+      let st = null;
+      if (eigene) st = eigen.value.trim() ? wunschLesen(eigen.value, laenge).stuecke || null : null;
+      else if (Number.isInteger(n) && n >= 1 && n <= 40) st = teilen(laenge, e, anzahlSetzen(null, laenge, n));
+      text.textContent = !st ? '' : st.length === 1 ? 'nicht geteilt' : `${stueckeText(st)} m`;
+      const max = st ? Math.max(...st) : 0;
+      warn.textContent = max > LAENGE_M + 1e-6 ? `Stück ${laengeMm(max)} m: Die Maschine kantet höchstens ${laengeMm(LAENGE_M)} m.` : max > e.max + 1e-6 ? `Stück ${laengeMm(max)} m ist länger als die eingestellten ${laengeMm(e.max)} m.` : '';
+      warn.hidden = !warn.textContent;
+      eigenKnopf.textContent = eigene ? 'Gleiche Stücke' : 'Eigene Längen';
+    };
+    feld.oninput = eigen.oninput = zeigen;
+    feld.onfocus = () => feld.select();
+    eigenKnopf.onclick = () => { eigenZeile.hidden = !eigenZeile.hidden; zeigen(); (eigenZeile.hidden ? feld : eigen).focus(); };
+    zeile.append(neu('span', 'teilLaenge', `${laengeMm(laenge)} m`), feld, neu('span', '', 'Stücke'), text);
+    eigenZeile.append(neu('span', '', 'Stücke in m'), eigen);
+    block.append(zeile, eigenZeile, warn, eigenKnopf); liste.push(block);
+    teilZiel.felder.push(f);
+    zeigen();
   }
   $('teilListe').replaceChildren(...liste);
-  teilAusZeigen();
   $('dlgTeilung').showModal();
 }
-const teilAusZeigen = () => { for (const f of teilZiel?.felder || []) f.feld.disabled = $('teilAus').checked; };
-$('teilAus').onchange = teilAusZeigen;
 $('teilAbbrechen').onclick = () => $('dlgTeilung').close();
 $('teilOk').onclick = () => {
   let teilung = null;
-  if ($('teilAus').checked) teilung = { aus: true };
-  else for (const { laenge, feld } of teilZiel.felder) {
-    if (!feld.value.trim()) continue;
-    const w = wunschLesen(feld.value, laenge);
-    if (w.fehler) { toast(w.fehler); feld.focus(); return; }
-    teilung = wunschSetzen(teilung, laenge, w.stuecke);
+  for (const { laenge, feld, eigen, eigenZeile, vorschlag, start, alt } of teilZiel.felder) {
+    if (!eigenZeile.hidden && eigen.value.trim()) {
+      const w = wunschLesen(eigen.value, laenge);
+      if (w.fehler) { toast(w.fehler); eigen.focus(); return; }
+      teilung = wunschSetzen(teilung, laenge, w.stuecke);
+      continue;
+    }
+    const t = feld.value.trim(), n = Number(t);
+    if (!t) continue; // leer: die App teilt wieder von selbst
+    if (!Number.isInteger(n) || n < 1 || n > 40) { toast('Bitte eine ganze Zahl von 1 bis 40 eingeben.'); feld.focus(); return; }
+    if (!alt && t === start && n === vorschlag) continue; // Vorschlag nicht angefasst: er rechnet weiter von selbst mit
+    teilung = anzahlSetzen(teilung, laenge, n);
   }
   if (editor.elemente.includes(teilZiel.el)) editor.bauteilAngabeSetzen(teilZiel.el, { teilung });
   $('dlgTeilung').close();
@@ -1718,7 +1867,7 @@ function winkelZeigen() {
       const i = eingabe(zahlDE(s.umschlag ? 180 : Math.round((180 - s.winkel) * 10) / 10), (v) => {
         if (v < 0 || v > 180) return false;
         knick(() => {
-          if (v >= 180) { s.umschlag = true; s.winkel = 0; }
+          if (v > UMSCHLAG_AB) { s.umschlag = true; s.winkel = 0; if (v < 180) toast(umschlagText); }
           else { if (s.umschlag) { s.umschlag = false; delete s.spalt; } s.winkel = 180 - v; }
         });
       });
@@ -1926,6 +2075,7 @@ function auswahlLeisteZeigen(r) {
   $('auswahlGrundriss').hidden = !r.grundriss;
   $('auswahlGrundriss').textContent = r.grundriss === 'verbunden' ? 'Skizze lösen' : 'Längen aus Skizze';
   l.hidden = false;
+  l.style.left = '6px'; // v81: volle Breite messen, sonst bricht die Leiste an der alten Stelle zu früh um
   const flaeche = $('blatt').getBoundingClientRect();
   const lw = l.offsetWidth || 300, lh = l.offsetHeight || 52;
   let x = r.x + r.w / 2 - lw / 2;
