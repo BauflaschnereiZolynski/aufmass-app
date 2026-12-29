@@ -2559,11 +2559,12 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
 
   await test('Fassung 77: Kaminkeil fragt alle Maße ab, zeichnet, lässt sich ändern und speichert DWG und DXF', async () => {
     await leeren();
-    await p.click('#btnDetails'); await p.click('#vorlageKaminkeil');
-    gleich(await p.locator('#dlgKeil input[data-mass]').evaluateAll(l => l.map(i => i.value).join('')), '', 'keine Standardmaße');
+    await p.click('#btnTemplates'); await p.click('#vorlageKaminkeil');
+    gleich(await p.locator('#dlgKeil input[data-mass]').evaluateAll(l => l.map(i => i.value).join('')), '150,7', 'nur Aufkantung und Blechdicke vorausgefüllt');
     wahr(await p.locator('#keilOk').isDisabled() && /Kaminecke.*Dachneigung.*Zugabe/.test(await p.textContent('#keilHinweis')), 'fehlende Maße werden genannt');
     await p.selectOption('#keilEcke', 'rechts');
     const werte = { neigung: '10', breite: '40', keilhoehe: '8', keiltiefe: '10', aufkantung: '15', dachblech: '25', ueberstand: '20', frei: '8', radius: '6' };
+    await p.fill('#dlgKeil [data-mass=blech]', '');
     for (const [k, v] of Object.entries(werte)) await p.fill(`[data-mass="${k}"]`, v);
     for (const [k, art] of [['oben', 'ohne'], ['seite', 'Umschlag'], ['dach', 'Falz'], ['rand', 'ohne']]) {
       await p.selectOption(`[data-zugabe="${k}"]`, art);
@@ -2673,7 +2674,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
 
   await test('Fassung 78: Fensterbank fragt alle Maße ab, zeichnet Abwicklung und Profil, DWG und DXF in voller Länge', async () => {
     await leeren();
-    await p.click('#btnDetails'); await p.click('#vorlageFensterbank');
+    await p.click('#btnTemplates'); await p.click('#vorlageFensterbank');
     gleich(await p.locator('#dlgBank input[data-mass]').evaluateAll(l => l.map(i => i.value)), ['', '', '5', '1,5', '1', '2,5', '5', '5'], 'übliche Maße vorausgefüllt'); wahr(await p.locator('#bankOk').isDisabled(), 'Länge und Ausladung fehlen');
     for (const [k, v] of Object.entries({ laenge: '126', ausladung: '21', tropfkante: '4', umschlag: '', hinten: '2,5', seite: '1,5' })) await p.fill(`#dlgBank [data-mass=${k}]`, v);
     wahr(/Es fehlt noch: Umschlag/.test(await p.textContent('#bankHinweis')) && await p.locator('#bankOk').isDisabled(), 'nennt, was fehlt');
@@ -2773,7 +2774,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await leeren();
     const pdfs = [];
     for (const [form, neigung, name] of [['traufe', null, 'Schwäbische Traufe'], ['wand', '22', 'Wandanschluss Bündnerfalz'], ['vorgekantet', '29', 'Falzabschluss vorgekantet'], ['einlaufend', '29', 'Falzabschluss einlaufend']]) {
-      await p.click('#btnDetails'); await p.click(`#dlgDetails [data-falz=${form}]`);
+      await p.click('#btnTemplates'); await p.click(`#dlgTemplates [data-falz=${form}]`);
       gleich(await p.textContent('#falzTitel'), name, 'Titel');
       if (neigung) { wahr(/Es fehlt noch: Dachneigung/.test(await p.textContent('#falzHinweis')) && await p.locator('#falzOk').isDisabled(), 'fragt die Dachneigung ab'); await p.fill('#falzRaster [data-mass=neigung]', neigung); }
       await p.click('#falzOk');
@@ -2892,7 +2893,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
 
   await test('Fassung 80: Fenster Einteilung, Detail am Rand antippen, PDF mit Liste und Haftenplan, DXF, Schablonen', async () => {
     await leeren();
-    await p.click('#btnDetails'); await p.click('#vorlageEinteilung');
+    await p.click('#btnTemplates'); await p.click('#vorlageDach');
     wahr(/Es fehlt noch: Neigung, Breite, Höhe/.test(await p.textContent('#etHinweise')) && await p.locator('#etOk').isDisabled(), 'fragt die Maße ab');
     const f = (k, v) => p.fill(`#dlgEinteilung [data-feld=${k}]`, v);
     await f('neigung', '22'); await f('b', '8,4'); await f('h', '6');
@@ -2910,7 +2911,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(await p.getAttribute('.etRand.aktiv', 'data-rand'), 'k0', 'Traufe gewählt');
     await p.selectOption('[data-rand=k0] select', 'traufe'); await p.selectOption('[data-rand=k2] select', 'einlaufend');
     wahr(await p.isVisible('#etSchablone') && /22° übernommen/.test(await p.textContent('#etSchabloneInfo')), 'Schablone mit Neigung');
-    wahr(/Kamin 1, Anschlussbleche: Es fehlt noch: Anschlusshöhe, Keilhöhe/.test(await p.textContent('#etHinweise')), 'fragt die Kaminmaße ab');
+    wahr(/Kamin 1, Anschlussbleche: Es fehlt noch: Keilhöhe/.test(await p.textContent('#etHinweise')), 'fragt die Kaminmaße ab');
     for (const [k, v] of [['auf', '150'], ['keilhoehe', '80'], ['keiltiefe', '200']]) await p.fill(`[data-einbau="0"] [data-feld=${k}]`, v);
     await p.selectOption('[data-feld=lage]', 'kamin');
     wahr(/Kamin 1: 7 Anschlussbleche, mit Gefällekeil/.test(await p.textContent('#etHinweise')), 'Kaminbleche: ' + await p.textContent('#etHinweise'));
@@ -2926,6 +2927,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.click('#auswahlVerwahrung');
     gleich(await p.inputValue('#dlgEinteilung [data-feld=b]'), '8,4', 'Maße stehen wieder da');
     await f('neigung', '90');
+    wahr(/Ab 70° ist es eine Fassade/.test(await p.textContent('#etHinweise')) && await p.locator('#etOk').isDisabled(), 'Dach-Template nimmt keine Fassade'); await p.click('#etWechsel');
     gleich(await p.textContent('#etArt'), 'Fassade, Winkelstehfalz', 'Fassade ab 70°');
     await p.click('#etOk');
     gleich(await ed(() => { const v = window.aufmassApp.editor.verwahrungen(); return [v.length, Object.keys(v[0].werte.details).length]; }), [1, 0], 'geändert statt neu, ohne Dachdetails');
@@ -2977,6 +2979,69 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(r.falz, [[0, 6000]], 'Längsfalz neben dem Kamin läuft durch');
     wahr(r.nr === 1 && Math.abs(r.fl) < 1 && !r.warn.length && !r.rand && r.randOhne, 'Fläche, Hinweise, Ränder ' + JSON.stringify(r));
     wahr(/Unter dem Kamin/.test(r.tief) && /Über dem Kamin/.test(r.hoch) && r.zwei.join() === 'false,true', 'Grenzen ' + JSON.stringify([r.tief, r.hoch, r.zwei]));
+  });
+
+  await test('Fassung 82: Falz endet an der Fassade immer auf der Laibung, bei jeder Einteilung und jedem Vorschlag', async () => {
+    const r = await ed(async () => {
+      const E = await import('./js/einteilung.js'), schlecht = [], w = { neigung: 90, b: 9600, h: 5800, laibung: true };
+      const auf = (e, o) => o.flatMap(q => [q.x, q.x + q.b]).every(k => e.falze.some(x => x === k)) && e.falze.every((x, i) => !i || x > e.falze[i - 1]) && Math.max(...e.falze.slice(1).map((x, i) => x - e.falze[i])) <= e.D + 0.6;
+      for (const band of E.BAENDER) for (const lage of ['gleich', 'symmetrisch', 'links', 'rechts', 'linie']) for (const x of [350, 1234.5, 2000]) for (const b of [440, 1010, 1260, 2510]) {
+        const o = [{ art: 'fenster', x, y: 900, b, h: 1300 }, { art: 'tuer', x: 6010, y: 0, b: 1010, h: 2100 }];
+        if (!auf(E.einteilen({ ...w, band, lage, linie: 5000, oeffnungen: o }), o)) schlecht.push([band, lage, x, b]);
+      }
+      const o = [{ art: 'fenster', x: 200, y: 900, b: 1260, h: 1300 }], e = E.einteilen({ ...w, lage: 'gleich', oeffnungen: o });
+      const v = E.vergleich({ ...E.STANDARD, ...w, lage: 'gleich', oeffnungen: o });
+      const alt = E.einteilen({ ...w, laibung: undefined, lage: 'symmetrisch', oeffnungen: o }).falze, vorher = E.einteilen({ ...w, laibung: false, lage: 'symmetrisch', oeffnungen: [] }).falze;
+      const dach = E.einteilen({ ...w, neigung: 30, lage: 'symmetrisch', oeffnungen: o }).falze.includes(200);
+      return { schlecht: schlecht.slice(0, 5), warn: e.hinweise.some(h => /Randschar nur 200 mm/.test(h.text)), lagen: [...new Set(v.map(x => x.lage))].sort(), gleich: JSON.stringify(alt) === JSON.stringify(vorher), dach };
+    });
+    gleich(r, { schlecht: [], warn: true, lagen: ['gleich', 'links', 'rechts', 'symmetrisch'], gleich: true, dach: false }, 'Laibung');
+  });
+
+  await test('Fassung 82: Fassade als Template: Plan wächst mit, Maße im Plan ändern, ",8" sind 80 cm, alte Einteilung bleibt', async () => {
+    await leeren();
+    await p.click('#btnTemplates'); await p.click('#vorlageFassade');
+    gleich([await p.textContent('#etTitel'), await p.inputValue('#etFlaeche [data-feld=neigung]'), await p.isVisible('#etRaenderTeil')], ['Einteilung Fassade', '90', false], 'nur Felder der Fassade');
+    gleich(await p.locator('.etMass').count(), 0, 'noch kein Plan');
+    const farbig = () => ed(() => { const c = document.getElementById('etBild'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i + 1] < 120 && d[i + 3] > 200) n++; return n; });
+    await p.fill('#etFlaeche [data-feld=b]', '9,6');
+    wahr(await farbig() > 200, 'Falze schon ab der ersten Breite'); gleich([await p.inputValue('[data-mass=b]'), await p.inputValue('[data-mass=h]')], ['9,6', ''], 'Maße im Plan');
+    wahr(await p.locator('#etOk').isDisabled(), 'ohne Höhe nicht aufs Blatt');
+    await p.fill('[data-mass=h]', '5,8'); gleich(await p.inputValue('#etFlaeche [data-feld=h]'), '5,8', 'links steht dasselbe');
+    await p.click('#etEinbauDazu'); await p.fill('[data-mass="0b"]', '1,26'); await p.fill('[data-mass="0h"]', '1.4'); await p.fill('[data-mass="0x"]', '1,2');
+    wahr(/Maße von Fenster 1/.test(await p.textContent('#etHinweise')), 'fragt den Rest ab');
+    await p.fill('[data-mass="0y"]', '.'); wahr(await p.locator('#etOk').isDisabled(), 'halbe Eingabe'); await p.fill('[data-mass="0y"]', '.8'); await p.fill('[data-einbau="0"] [data-feld=y]', ',8');
+    gleich(await p.inputValue('[data-mass="0y"]'), '0,8', '",8" sind 80 cm');
+    await p.fill('[data-mass=b]', '10'); await p.keyboard.press('Enter'); gleich(await p.inputValue('#etFlaeche [data-feld=b]'), '10', 'Breite im Plan geändert');
+    await p.click('#etOk');
+    const w = await ed(() => window.aufmassApp.editor.verwahrungen()[0].werte);
+    gleich([w.art, w.laibung, w.b, w.oeffnungen[0].y, w.oeffnungen[0].b], ['fassade', true, 10000, 800, 1260], 'gespeichert');
+    // zweites Template: eigene Seite. Vorher gespeicherte Fassade behält ihre Falze, bis man den Knopf drückt
+    await p.click('#btnTemplates'); await p.click('#vorlageFensterbank'); await p.fill('#dlgBank [data-mass=laenge]', '120'); await p.fill('#dlgBank [data-mass=ausladung]', '20'); await p.click('#bankOk');
+    gleich(await ed(() => window.aufmassApp.editor.benutzteSeiten()), 2, 'jedes Template auf eigener Seite');
+    await ed(() => { const e = window.aufmassApp.editor, el = e.verwahrungen()[0]; delete el.werte.laibung; delete el.werte.art; el.werte.lage = 'symmetrisch'; e.auswahl = [el]; e._auswahlMelden(); });
+    await p.click('#auswahlVerwahrung'); await p.click('#etLaibung'); await p.click('#etOk');
+    gleich(await ed(() => window.aufmassApp.editor.verwahrungen()[0].werte.laibung), true, 'Knopf für ältere Einteilungen');
+  });
+
+  await test('Fassung 82: Templates getrennt von den Vorlagen, Standardmaße mit Herkunft, Farbe und Zurück', async () => {
+    await leeren();
+    await p.click('#btnDetails');
+    gleich(await p.locator('#dlgDetails [data-falz], #dlgDetails #vorlageKaminkeil').count(), 0, 'Vorlagen nur noch mit Kantprofilen'); wahr(await p.locator('#detailListe button').count() >= 9, 'Kantprofile da');
+    await p.click('#detailsAbbrechen');
+    await p.click('#btnTemplates'); await p.click('#vorlageKaminkeil');
+    gleich([await p.inputValue('#dlgKeil [data-mass=aufkantung]'), await p.inputValue('#dlgKeil [data-mass=neigung]'), await p.inputValue('#dlgKeil [data-mass=breite]')], ['15', '', ''], 'Baumaße leer');
+    await p.fill('#dlgKeil [data-mass=aufkantung]', '12');
+    wahr(await p.locator('#dlgKeil .stdGeaendert').count() === 1 && /1 Maß weicht/.test(await p.textContent('#keilStandard')), 'geändertes Maß farbig');
+    await p.click('#keilStandard .stdInfo'); wahr(/Aufkantung am Kamin: 15 cm Vorgabe Stefan/.test(await p.textContent('#keilStandard')), 'Herkunft');
+    await p.click('#keilStandard .stdZurueck'); gleich([await p.inputValue('#dlgKeil [data-mass=aufkantung]'), await p.locator('#dlgKeil .stdGeaendert').count()], ['15', 0], 'zurück');
+    await p.click('#keilAbbrechen');
+    await p.click('#btnTemplates'); await p.click('#dlgTemplates [data-falz=wand]'); await p.fill('#falzRaster [data-mass=auf]', '180'); await p.click('#falzStandard .stdZurueck');
+    gleich(await p.inputValue('#falzRaster [data-mass=auf]'), '150', 'Falz zurück'); await p.click('#falzAbbrechen');
+    await p.click('#btnTemplates'); await p.click('#vorlageDach'); await p.fill('#etFlaeche [data-feld=b]', '8'); await p.click('#etEinbauDazu');
+    gleich([await p.inputValue('[data-einbau="0"] [data-feld=auf]'), await p.inputValue('[data-einbau="0"] [data-feld=keilhoehe]')], ['150', ''], 'Kamin: Standard und offenes Maß');
+    await p.fill('[data-einbau="0"] [data-feld=radius]', '85'); await p.click('#etStandard .stdZurueck'); gleich(await p.inputValue('[data-einbau="0"] [data-feld=radius]'), '90', 'Einteilung zurück');
+    await p.click('#etAbbrechen');
   });
 
   await test('Start aus dem Speicher, neue Version wird gemeldet', async () => {

@@ -23,7 +23,7 @@ export const KAMIN_MASSE = [
   ['auf', 'Anschlusshöhe'], ['keilhoehe', 'Keilhöhe in Kaminmitte', 'keil'], ['keiltiefe', 'Keiltiefe auf dem Dach', 'keil'], ['nacken', 'Kamin bis Querfalz oben'], ['vorne', 'Kamin bis Querfalz unten'], ['ueber', 'Überlappung am Querfalz', 'zusatz'],
   ['abfall', 'Abfall der Naht vorne'], ['wasserfalz', 'Wasserfalz oben'], ['einhang', 'Umschlag nach vorne am Querfalz'], ['umschlag', 'Umschlag nach hinten am Querfalz'], ['radius', 'Radius am Falz'],
 ];
-export const KAMIN_STANDARD = { hinten: 'keil', auf: null, keilhoehe: null, keiltiefe: null, nacken: null, vorne: null, ueber: 250, abfall: 150, wasserfalz: 20, einhang: 50, umschlag: FALZE.traufe.standard.traufe, radius: 90 };
+export const KAMIN_STANDARD = { hinten: 'keil', auf: 150, keilhoehe: null, keiltiefe: null, nacken: null, vorne: null, ueber: 250, abfall: 150, wasserfalz: 20, einhang: 50, umschlag: FALZE.traufe.standard.traufe, radius: 90 };
 const LUFT = 20; // so weit enden die unteren Scharen vor der Naht zur Seite
 const F = FALZE.wand.standard, UNTER = F.falz + F.unter, OBER = F.falz + F.um1 + F.um2, U_KNICK = [F.falz], O_KNICK = [F.falz, F.falz + F.um1];
 

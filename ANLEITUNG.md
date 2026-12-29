@@ -161,3 +161,13 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - **Beim Speichern:** Der Plan steht auf dem Blatt, im PDF folgen Scharenliste mit Bandbedarf und Haftenplan. DWG und DXF enthalten Plan und Haften (Ebene ZUGABE).
 - Verschnitt: Reste schräg geschnittener Scharen zählen voll als Verschnitt.
 - Bausteine: `js/einteilung.js` (Scharen), `js/haften.js` (Wind und Haften), `js/windzonen.js` (Orte), `js/einteilungsbild.js` (Plan, Liste, Haftenplan), `js/einteilungsdialog.js` (Fenster), `js/kaminblech.js` (Abwicklungen am Kamin), `js/kaminblechbild.js` (deren PDF-Seiten).
+
+## Fassung 82 (29.12.2026)
+- **Templates getrennt:** Der Knopf "Templates" neben "Vorlagen" führt zu Dachfläche, Fassade und Kantschablonen (Falze, Kaminkeil, Fensterbank). Unter "Vorlagen" stehen nur noch einfache Kantprofile und eigene Vorlagen. Jedes Template kommt auf eine eigene Seite im selben Aufmaß. VERALTET sind die Hinweise oben, dass diese Punkte unter "Vorlagen" liegen.
+- **Dachfläche und Fassade** zeigen nur ihre Felder. Passt die Neigung nicht (Grenze 70°), bietet die App den Wechsel an. Bei der Fassade sind 90° voreingestellt.
+- **Plan wächst mit:** Ab der ersten Breite steht rechts ein Plan. Fehlende Maße sind angenommen und stehen dort als "?", Einbauten ohne alle Maße sind gestrichelt. Aufs Blatt geht es erst, wenn alle Maße da sind.
+- **Maße im Plan:** Zahl im Plan antippen und überschreiben, links steht sofort dasselbe und umgekehrt. Bei Fenstern, Türen und anderen Einbauten erst den Einbau antippen.
+- **",8" und ".8"** gelten als 0,8, also 80 cm.
+- **Falz auf der Laibung:** An der Fassade endet der Falz bei jeder Einteilung und jedem Vorschlag genau auf der Laibung von Fenstern und Türen, ohne Zuschlag. Dazwischen sind die Scharen gleich breit. Wird eine Schar zu schmal, warnt die App, der Falz bleibt. Vorher gespeicherte Fassaden bleiben, der Knopf "Falze auf die Laibungen legen" stellt sie um. Am Dach gilt weiter der Abstand zum Einbau.
+- **Standardmaße:** Zugaben, Umschläge und Aufkantungen sind vorausgefüllt, wo es eine Vorgabe von Stefan oder ein Regelwerk gibt. Baumaße bleiben leer. Geänderte Standardmaße sind orange, "Standardmaße zurück" setzt sie zurück, der i-Knopf nennt die Herkunft.
+- Bausteine: `js/standardmasse.js` (Herkunft und Leiste).

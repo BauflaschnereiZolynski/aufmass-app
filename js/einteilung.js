@@ -23,12 +23,15 @@ export const MATERIAL = {
 export const STANDARD = {
   neigung: null, form: 'rechteck', b: null, h: null, oben: null, versatz: 0, spitze: null, punkte: [[0, 0], [8000, 0], [8000, 5000], [0, 5000]],
   oeffnungen: [], band: 600, baender: [...BAENDER], randBand: false, lage: 'symmetrisch', linie: null, minRand: 300, falzAbstand: null,
-  zugUnten: 0, zugOben: 0, material: 'alu', dicke: 0.7, details: {},
+  zugUnten: 0, zugOben: 0, material: 'alu', dicke: 0.7, details: {}, laibung: false,
   ort: '', zone: null, gebHoehe: null, gebLaenge: null, gebBreite: null, dachform: 'sattel', untergrund: 'holz', haftlast: 1600, haftMax: null, fest: 3000,
 };
 // Abstand Falz zu Einbau. Dach: mindestens 20 cm, lieber 30 (Stefan, 24.12.2026; Fachregel rund 200)
 export const falzAbstand = (w) => w.falzAbstand ?? (istFassade(w) ? 100 : 200);
 const WUNSCH = 300;
+// v82 (Stefan, 27.12.2026): An der Fassade endet der Falz immer auf der Laibung von Fenstern und Türen, bei jeder Einteilung.
+// Schalter laibung, damit vorher gespeicherte Einteilungen bleiben, wie sie sind.
+export const laibungen = (w) => (w.laibung && istFassade(w) ? w.oeffnungen.filter(o => o.art === 'fenster' || o.art === 'tuer').flatMap(o => [o.x, o.x + o.b]) : []);
 export const istFassade = (w) => w.neigung >= EBEN_AB;
 export const scharbreite = (w, band = w.band) => band - ABZUG[istFassade(w) ? 'fassade' : 'dach'];
 const zahl = (x, n = 0) => x.toFixed(n).replace('.', ',');
@@ -145,12 +148,22 @@ export function falzlagen(w) {
   const xs = umriss(w).map(p => p[0]), L = Math.min(...xs), R = Math.max(...xs), W = R - L, D = scharbreite(w), min = Math.min(w.minRand, D);
   const summe = (ab, breiten) => breiten.reduce((a, b) => [...a, a[a.length - 1] + b], [ab]);
   const gleich = (von, bis) => { const n = Math.max(1, Math.ceil((bis - von - EPS) / D)); return Array(n).fill((bis - von) / n); };
+  const ecken = (l) => [...new Set(l.map(v => Math.round(v * 10) / 10))].filter(v => v > L + 1 && v < R - 1).sort((a, b) => a - b);
   let x;
-  if (w.lage === 'links') x = summe(L, nachAussen(W, D, min));
+  const kanten = w.lage === 'laibung' ? [] : ecken([...laibungen(w), ...(w.lage === 'linie' && laibungen(w).length ? [w.linie] : [])]);
+  if (kanten.length) { // zwischen den Laibungen gleich breit, links und rechts davon nach der gewählten Einteilung
+    const seite = (breite, links) => { const voll = nachAussen(breite, D, min); return w.lage === 'links' ? voll : w.lage === 'rechts' ? voll.reverse() : links ? voll.reverse() : voll; };
+    const n = kanten.length - 1, rand = (von, bis, links) => (w.lage === 'gleich' ? gleich(von, bis) : seite(bis - von, links));
+    x = summe(L, rand(L, kanten[0], true));
+    for (let i = 1; i <= n; i++) x.push(...summe(kanten[i - 1], gleich(kanten[i - 1], kanten[i])).slice(1));
+    x.push(...summe(kanten[n], rand(kanten[n], R, false)).slice(1));
+    // genau auf der Kante, ohne Rundungsrest
+    x = x.map(v => kanten.find(k => Math.abs(k - v) < 1e-6) ?? v);
+  } else if (w.lage === 'links') x = summe(L, nachAussen(W, D, min));
   else if (w.lage === 'rechts') x = summe(L, nachAussen(W, D, min).reverse());
   else if (w.lage === 'gleich') x = summe(L, gleich(L, R));
   else if (w.lage === 'laibung' || w.lage === 'linie') {
-    const fest = [...new Set((w.lage === 'linie' ? [w.linie] : w.oeffnungen.flatMap(o => [o.x, o.x + o.b])).map(v => Math.round(v * 10) / 10))].filter(v => v > L + 1 && v < R - 1).sort((a, b) => a - b);
+    const fest = ecken(w.lage === 'linie' ? [w.linie] : w.oeffnungen.flatMap(o => [o.x, o.x + o.b]));
     if (!fest.length) x = summe(L, symmetrisch(W, D, min));
     else {
       x = summe(L, nachAussen(fest[0] - L, D, min).reverse());
@@ -283,12 +296,13 @@ function hinweise(e) {
 /** Alle Bänder und Lagen im Vergleich, beste zuerst. Damit schlägt die App Lösungen vor. */
 export function vergleich(w0, baender = w0.baender || BAENDER) {
   const w = { ...STANDARD, ...w0 }, liste = [];
-  const lagen = ['symmetrisch', 'links', 'rechts', ...(w.oeffnungen.length ? ['laibung'] : []), ...(!istFassade(w) && w.oeffnungen.some(o => o.art === 'kamin') ? ['kamin'] : []), ...(w.lage === 'linie' ? ['linie'] : [])];
+  const fest = laibungen(w).length > 0;
+  const lagen = ['symmetrisch', 'links', 'rechts', ...(fest ? ['gleich'] : w.oeffnungen.length ? ['laibung'] : []), ...(!istFassade(w) && w.oeffnungen.some(o => o.art === 'kamin') ? ['kamin'] : []), ...(w.lage === 'linie' ? ['linie'] : [])];
   for (const band of new Set([...baender, w.band])) for (const lage of new Set([...lagen, w.lage])) {
     let e;
     try { e = einteilen({ ...w, band, lage }); } catch { continue; }
     const rand = Math.min(e.falze[1] - e.falze[0], e.falze[e.falze.length - 1] - e.falze[e.falze.length - 2]), warn = e.hinweise.filter(h => h.art === 'warnung').length;
-    liste.push({ band, lage, scharen: e.scharen.length, rand, warn, verschnitt: e.verschnitt, note: warn * 10 + (rand < Math.min(400, e.D) - 1 ? 1 : 0) + (['symmetrisch', 'laibung', 'kamin'].includes(lage) ? 0 : 0.5) + e.hinweise.filter(h => h.knapp).length * 0.3 + e.verschnitt * 10 });
+    liste.push({ band, lage, scharen: e.scharen.length, rand, warn, verschnitt: e.verschnitt, note: warn * 10 + (rand < Math.min(400, e.D) - 1 ? 1 : 0) + (['symmetrisch', 'laibung', 'kamin', ...(fest ? ['gleich'] : [])].includes(lage) ? 0 : 0.5) + e.hinweise.filter(h => h.knapp).length * 0.3 + e.verschnitt * 10 });
   }
   return liste.sort((a, b) => a.note - b.note);
 }
