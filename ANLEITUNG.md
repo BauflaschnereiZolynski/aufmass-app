@@ -135,7 +135,7 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - Bausteine: `js/kaminkeil.js` (Rechnung, Zeichnung, DXF), `js/dwg.js` (DWG-Schreiber, AutoCAD 2000).
 
 ## Fassung 78 (24.12.2026)
-- **Kantprüfung:** Ein gelbes Dreieck am Z-Kästchen weist auf ein Teil hin, das die Maschine so nicht kantet: Stück über 6,40 m, Zuschnitt über 1,25 m, Biegewinkel über 135°, Schenkel unter 1 cm. Umschläge zählen nicht. Antippen zeigt den Grund, die Kantliste auch. Gesperrt wird nichts, im PDF steht es nicht. Eine Kollision mit der Maschine prüft die App nicht.
+- **Kantprüfung:** Ein gelbes Dreieck am Z-Kästchen weist auf ein Teil hin, das die Maschine so nicht kantet: Stück über 6,40 m, Zuschnitt über 1,25 m, Biegewinkel über 140° (bis Fassung 82: 135°), Schenkel unter 1 cm. Umschläge zählen nicht. Antippen zeigt den Grund, die Kantliste auch. Gesperrt wird nichts, im PDF steht es nicht. Eine Kollision mit der Maschine prüft die App nicht.
 - **Blechdicke:** Neues Feld im Blattkopf. Hinweis bei Stahl über 2, Edelstahl über 1, Alu und Kupfer über 3 mm. Für Zink gibt es keinen Maschinenwert.
 - **Preis:** Knopf in der Kantliste, nur wenn das Konto die Preisdatei im Büro-Ordner lesen darf (`preisDatei` in `js/config.js`) und Kantteile da sind. Rechnung je Meter: Zuschnitt x €/m² plus Kantzeit. Steht nie auf Blatt oder PDF. Preise nur in SharePoint pflegen, nie in diesem Ordner.
 - Bausteine: `js/kantpruefung.js`, `js/preis.js`.
@@ -171,3 +171,12 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - **Falz auf der Laibung:** An der Fassade endet der Falz bei jeder Einteilung und jedem Vorschlag genau auf der Laibung von Fenstern und Türen, ohne Zuschlag. Dazwischen sind die Scharen gleich breit. Wird eine Schar zu schmal, warnt die App, der Falz bleibt. Vorher gespeicherte Fassaden bleiben, der Knopf "Falze auf die Laibungen legen" stellt sie um. Am Dach gilt weiter der Abstand zum Einbau.
 - **Standardmaße:** Zugaben, Umschläge und Aufkantungen sind vorausgefüllt, wo es eine Vorgabe von Stefan oder ein Regelwerk gibt. Baumaße bleiben leer. Geänderte Standardmaße sind orange, "Standardmaße zurück" setzt sie zurück, der i-Knopf nennt die Herkunft.
 - Bausteine: `js/standardmasse.js` (Herkunft und Leiste).
+
+## Fassung 83 (30.12.2026)
+- **Biegegrenze 140°:** Die Variobend kantet bis 140°. Was darüber gezeichnet oder eingegeben wird, wird ein Umschlag. VERALTET ist die Regel aus Fassung 81 (136 bis 145° werden 135°). Die Vorlagen Ortgang, Kehle und Seitenbleche haben jetzt 140 statt 145°. Vorhandene Zeichnungen bleiben, wie sie sind.
+- **Attika / Mauerabdeckung:** Neues Template unter "Templates". Mauerdicke eingeben, dann Wand für Wand im Uhrzeigersinn (außen links), der Grundriss wächst mit. Wandlängen lassen sich im Plan antippen und ändern. Nach jeder Wand kommt eine Außen- oder Innenecke, am Schluss ein Endstück, eine Wand oder der geschlossene Umlauf.
+- **Bleche:** Am Eck höchstens 4 m, dazwischen höchstens 5,5 m, beides änderbar. Umschlag 25 mit 15 zurück an beiden Schenkeln, Gehrung bis auf den Punkt außen, Laschen 20 an einem Arm jeder Ecke. Warnung, wenn die Ausdehnung größer ist als die Luft am Stoß.
+- **Schiebleisten:** Am Eck 60 breit (nur 90°, andere Winkel von Hand), am geraden Stoß 70 (2 x 25 + 10 Luft + 10 Toleranz).
+- **Halter:** Durchgehendes Einhangblech (Auslastung in Prozent) oder Stahl 70 x 2 mit Langlöchern (Abstand und Stückzahl, je Stoß und Ecke ein Halter). Gerechnet aus Windsog, Zuschnitt und Haltekraft, die Haltekraft lässt sich überschreiben. Vorbemessung, ersetzt keinen Standsicherheitsnachweis.
+- **Ergebnis:** Plan auf dem Blatt, Abdeckung und Leisten als Kantteile auf der nächsten Seite und in der Kantliste. Dort ist die Länge das Maß über alles, auf ganze cm aufgerundet. Im PDF folgen Blechliste und Abwicklungen in mm, ohne Biegekorrektur. DWG und DXF: Plan und eine eigene Datei mit allen Blechen in voller Länge. Wird die Attika geändert, ersetzt die App ihre Kantteile.
+- Bausteine: `js/attika.js` (Rechnung), `js/attikabild.js` (Plan, Liste, Abwicklungen), `js/attikadialog.js` (Fenster).

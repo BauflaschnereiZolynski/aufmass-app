@@ -85,17 +85,17 @@ export function knickAendern(schenkel, k, aendern) {
 }
 
 /**
- * v81 (Stefan, 27.12.2026): Was die Maschine nicht biegen kann. Ein Knick über UMSCHLAG_AB wird ein Umschlag, ein gezeichneter
+ * v81 (Stefan, 27.12.2026), v83 (30.12.2026): Die Variobend kantet bis 140 Grad, danach beginnt der Bereich zum Zudrücken von Umschlägen. Ein Knick über UMSCHLAG_AB wird ein Umschlag, ein gezeichneter
  * Knick zwischen WINKEL_MAX und UMSCHLAG_AB wird WINKEL_MAX. gilt(s): nur diese Zeilen der Tabelle prüfen.
  * Ändert schenkel an Ort und Stelle. @returns {{umschlag:number, winkel:number, ankerEnde:boolean}} Anzahl der Änderungen
  */
-export const UMSCHLAG_AB = 145, WINKEL_MAX = 135;
+export const UMSCHLAG_AB = 140, WINKEL_MAX = 140;
 export function steileKnicke(schenkel, gilt = () => true, nurUmschlag = false) {
   const n = { umschlag: 0, winkel: 0, ankerEnde: false };
   schenkel.forEach((s, k) => {
     if (!k || s.umschlag || s.ohne || s.winkel == null || !gilt(s)) return;
     const biege = Math.round((180 - s.winkel) * 10) / 10;
-    if (biege > UMSCHLAG_AB) { n.umschlag++; n.ankerEnde = knickAendern(schenkel, k, () => { s.umschlag = true; s.winkel = 0; }); }
+    if (biege > UMSCHLAG_AB + 0.5) { n.umschlag++; n.ankerEnde = knickAendern(schenkel, k, () => { s.umschlag = true; s.winkel = 0; }); }
     else if (!nurUmschlag && biege > WINKEL_MAX + 0.5) { n.winkel++; n.ankerEnde = knickAendern(schenkel, k, () => { s.winkel = 180 - WINKEL_MAX; }); }
   });
   return n;
@@ -246,7 +246,7 @@ export function zugPutzen(z) {
 // Biegewinkel = wie weit das Blech aus der Geraden gebogen wird: 0 = gerade, 90 = rechter Winkel, 180 = Umschlag.
 // Angezeigt wird er in ganzen Grad, aufgerundet (Stefan 16.12.2026). Rechte Winkel, Umschläge und
 // gerundete Ecken bekommen keine Zahl, sie sind in der Zeichnung klar.
-export function biegewinkelText(grad) { return `${Math.ceil(grad - 0.05)}°`; }
+export function biegewinkelText(grad) { return `${Math.ceil(grad - 0.15)}°`; }
 
 /**
  * @param punkte Ecken des Linienzugs

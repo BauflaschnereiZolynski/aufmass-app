@@ -11,14 +11,14 @@ export const DETAIL_TYPEN = ['Traufe', 'Wandanschluss', 'Ortgang', 'Seitenbleche
 // Buchstabe = Schnitt in der PDF; drehung in Grad, + = im Uhrzeigersinn
 export const DETAILS = [
   { id: 'A', typ: 'Traufe', name: 'Traufstreifen', start: 30, kanten: [[140, 60], [50, 140], [20, 0]] },
-  { id: 'E', typ: 'Seitenbleche', name: 'Seitenblech vertieft', drehung: 270, start: 180, kanten: [[150, -90], [60, -90], [40, 90], [150, -145], [20, 0]] },
+  { id: 'E', typ: 'Seitenbleche', name: 'Seitenblech vertieft', drehung: 270, start: 180, kanten: [[150, -90], [60, -90], [40, 90], [150, -140], [20, 0]] },
   { id: 'H', typ: 'Wandanschluss', name: 'Kappleiste', start: 315, kanten: [[10, 90], [4, 90], [10, -35], [25, -90], [15, 80], [150, 90], [5, 90], [20, 0]] },
   { id: 'B', typ: 'Ortgang', name: 'Ortgangbekleidung', start: 0, kanten: [[20, 90], [100, 90], [20, 90], [20, 0]] },
-  { id: 'F', typ: 'Ortgang', name: 'Ortgangblech', drehung: 270, start: 215, kanten: [[15, 145], [50, 90], [50, 90], [150, -90], [150, -145], [20, 0]] },
-  { id: 'D', typ: 'Seitenbleche', name: 'Seitenblech', drehung: 270, start: 125, kanten: [[20, 145], [150, 90], [150, 0]] },
-  { id: 'C', typ: 'Seitenbleche', name: 'Seitenblech mit Umschlag', drehung: 270, start: 125, kanten: [[20, 145], [150, 90], [150, 145], [20, 0]] },
+  { id: 'F', typ: 'Ortgang', name: 'Ortgangblech', drehung: 270, start: 215, kanten: [[15, 140], [50, 90], [50, 90], [150, -90], [150, -140], [20, 0]] },
+  { id: 'D', typ: 'Seitenbleche', name: 'Seitenblech', drehung: 270, start: 125, kanten: [[20, 140], [150, 90], [150, 0]] },
+  { id: 'C', typ: 'Seitenbleche', name: 'Seitenblech mit Umschlag', drehung: 270, start: 125, kanten: [[20, 140], [150, 90], [150, 140], [20, 0]] },
   { id: 'I', typ: 'Mauerabdeckung', name: 'Mauerabdeckung', drehung: 275, start: 210, kanten: [[20, 140], [80, 100], [300, 80], [80, 140], [20, 0]] },
-  { id: 'G', typ: 'Kehle', name: 'Kehlblech', drehung: -70, start: 235, kanten: [[20, -145], [250, -110], [60, 90], [4, 90], [60, -110], [250, -145], [20, 0]] },
+  { id: 'G', typ: 'Kehle', name: 'Kehlblech', drehung: -70, start: 235, kanten: [[20, -140], [250, -110], [60, 90], [4, 90], [60, -110], [250, -140], [20, 0]] },
 ];
 
 // Punkte in mm, linke obere Ecke bei (0, 0)

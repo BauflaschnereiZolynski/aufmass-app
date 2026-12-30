@@ -17,6 +17,7 @@ import { LAENGE_M } from './kantpruefung.js';
 import { FALZE, falzName, falzFehlt, falzvorlage, schabloneBlatt, schabloneZeichnen } from './falze.js';
 import { detailWerte } from './einteilung.js';
 import { einteilungsdialog } from './einteilungsdialog.js';
+import { attikadialog } from './attikadialog.js';
 import { kaminCad } from './kaminblech.js';
 import { Ansicht3d, materialFarbe, keilNetz, bankNetz, konischNetz } from './drei.js';
 import { dwgSchreiben } from './dwg.js';
@@ -232,7 +233,7 @@ function spaeterEntfernen(striche) {
   };
   setTimeout(lauf, DRUCK_WARTEN);
 }
-// v81 (Stefan, 27.12.2026): Über 145 Grad kann die Maschine nicht biegen, dann wird es ein Umschlag
+// v81 (Stefan, 27.12.2026), v83: Über 140 Grad kann die Maschine nicht biegen, dann wird es ein Umschlag
 const umschlagText = `Über ${UMSCHLAG_AB}° kann die Maschine nicht biegen: als Umschlag (180°) gesetzt.`;
 function steilMelden({ umschlag, winkel }) {
   toast([umschlag ? umschlagText : '', winkel ? `Knapper Winkel auf ${WINKEL_MAX}° gesetzt.` : ''].filter(Boolean).join(' '), { text: 'Zurück', aktion: () => editor.rueckgaengig() });
@@ -1032,8 +1033,9 @@ function detailsAufbauen() {
 function templatesAufbauen() {
   const knopf = (symbol, name, tun) => { const b = document.createElement('button'), t = document.createElement('small'); b.title = name; b.innerHTML = symbol; t.textContent = name; b.append(t); b.onclick = () => { $('dlgTemplates').close(); tun(); }; return b; };
   const keil = knopf(KEIL_SYMBOL, 'Kaminkeil', () => keilDialog()), bank = knopf(BANK_SYMBOL, 'Fensterbank', () => bankDialog());
+  const attika = knopf(ATTIKA_SYMBOL, 'Attika / Mauerabdeckung', () => attikaDialog()); attika.id = 'vorlageAttika';
   keil.id = 'vorlageKaminkeil'; bank.id = 'vorlageFensterbank';
-  $('schablonenListe').replaceChildren(...Object.entries(FALZE).map(([form, f]) => { const b = knopf(FALZ_SYMBOL[form], f.name, () => falzDialog(form)); b.dataset.falz = form; return b; }), keil, bank);
+  $('schablonenListe').replaceChildren(...Object.entries(FALZE).map(([form, f]) => { const b = knopf(FALZ_SYMBOL[form], f.name, () => falzDialog(form)); b.dataset.falz = form; return b; }), attika, keil, bank);
 }
 for (const [id, art] of [['vorlageDach', 'dach'], ['vorlageFassade', 'fassade']]) $(id).onclick = () => { $('dlgTemplates').close(); einteilungDialog(null, art); };
 $('btnTemplates').onclick = () => { templatesAufbauen(); $('dlgTemplates').showModal(); };
@@ -1124,8 +1126,8 @@ $('keilOk').onclick = () => {
   editor.verwahrungSetzen(w, keilZiel);
   toast('Kaminkeil gezeichnet. DWG und DXF entstehen beim Speichern.');
 };
-$('auswahlVerwahrung').onclick = () => { const el = editor.auswahl[0]; if (el?.typ === 'verwahrung') { if (el.art === 'einteilung') einteilungDialog(el); else if (el.art === 'falz') falzDialog(el.werte.form, el); else (el.art === 'fensterbank' ? bankDialog : keilDialog)(el); } };
-const vorlageName = (el) => (el.art === 'einteilung' ? 'Einteilung' : el.art === 'falz' ? falzName(el.werte) : el.art === 'fensterbank' ? 'Fensterbank' : 'Kaminkeil');
+$('auswahlVerwahrung').onclick = () => { const el = editor.auswahl[0]; if (el?.typ === 'verwahrung') { if (el.art === 'einteilung') einteilungDialog(el); else if (el.art === 'attika') attikaDialog(el); else if (el.art === 'falz') falzDialog(el.werte.form, el); else (el.art === 'fensterbank' ? bankDialog : keilDialog)(el); } };
+const vorlageName = (el) => (el.art === 'einteilung' ? 'Einteilung' : el.art === 'attika' ? 'Attika' : el.art === 'falz' ? falzName(el.werte) : el.art === 'fensterbank' ? 'Fensterbank' : 'Kaminkeil');
 // v79: Zu jedem Falz eine Schablone in 1:1 als eigenes PDF
 async function schablonenDateien() {
   const dateien = [], falze = editor.verwahrungen().map((el, i) => ({ el, i })).filter(({ el }) => el.art === 'falz');
@@ -1157,7 +1159,7 @@ function cadDateien() {
     });
     const welche = i ? `${vorlageName(el)} ${i + 1}` : '';
     // Fensterbank: Abwicklung in voller Länge. v80: Anschlussbleche je Kamin in 1:1 als eigene Dateien
-    return [...paar(d.cad || d.elemente, welche), ...(d.kamine || []).filter(k => k.ergebnis).flatMap(k => paar(kaminCad(k.ergebnis), `${welche ? welche + ' ' : ''}Kaminbleche ${k.nr}`))];
+    return [...paar(d.cad || d.elemente, welche), ...(d.cadBleche ? paar(d.cadBleche, `${welche ? welche + ' ' : ''}Attika Bleche`) : []), ...(d.kamine || []).filter(k => k.ergebnis).flatMap(k => paar(kaminCad(k.ergebnis), `${welche ? welche + ' ' : ''}Kaminbleche ${k.nr}`))];
   });
 }
 
@@ -1214,6 +1216,8 @@ const FALZ_SYMBOL = {
   einlaufend: falzSymbol('M4 14H18V26H28L36 44H44V82 M96 14H70V30L58 46V82 M18 60L44 44 M84 60L58 46'),
 };
 const einteilungDialog = einteilungsdialog({ editor, toast }); // v80
+const ATTIKA_SYMBOL = '<svg viewBox="0 0 100 90"><path d="M26 46L14 60V22L86 28V66L74 52" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M28 84V34H72V84" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="5 3"/></svg>';
+const attikaDialog = attikadialog({ editor, toast, material: () => materialArt() }); // v83
 let falzZiel = null, falzForm = 'traufe';
 const falzFelder = () => [...$('falzRaster').querySelectorAll('input[data-mass]')];
 const falzStd = leiste('falzStandard', falzFelder, () => FALZE[falzForm].standard, QUELLEN.falz);

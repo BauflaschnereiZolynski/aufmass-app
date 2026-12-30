@@ -12,6 +12,7 @@ import { tafelGroesse, tafelTitel, tafelZeichnen } from './tafelbild.js';
 import { kantHinweise, dickeHinweis } from './kantpruefung.js';
 import { verwahrungVon, verwahrungZeichnen } from './kaminkeil.js';
 import { einteilungSeiten } from './einteilungsbild.js';
+import { attikaSeiten } from './attikabild.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
@@ -1266,7 +1267,7 @@ export class Editor {
    * v77: Verwahrung (Kaminkeil) aus ihren Maßen aufs Blatt. Neu: groß in die Mitte des ersten leeren Blatts.
    * Vorhanden (alt): gleicher Platz und gleicher Maßstab, neue Maße. Ein Zurück-Schritt.
    */
-  verwahrungSetzen(werte, alt = null, art = 'kaminkeil') {
+  verwahrungSetzen(werte, alt = null, art = 'kaminkeil', teile = null) {
     const el = { typ: 'verwahrung', art: alt?.art || art, werte: JSON.parse(JSON.stringify(werte)), winkel: 0 };
     const gr = (e) => { const r = verwahrungVon(e).rahmen; return [r.maxX - r.minX, r.maxY - r.minY]; };
     const [b, h] = gr(el);
@@ -1274,7 +1275,7 @@ export class Editor {
     const ziel = alt && this.elemente.includes(alt) ? alt : null;
     if (ziel) {
       let f = ziel.w / gr(ziel)[0];
-      if (ziel.art === 'einteilung') f = Math.min((BLATT_BREITE - 160) / b, (BLATT_HOEHE - KOPF_HOEHE - 160) / h); // v80: neue Dachgröße passt wieder aufs Blatt
+      if (ziel.art === 'einteilung' || ziel.art === 'attika') f = Math.min((BLATT_BREITE - 160) / b, (BLATT_HOEHE - KOPF_HOEHE - 160) / h); // v80: neue Dachgröße passt wieder aufs Blatt
       Object.assign(ziel, { werte: el.werte, w: b * f, h: h * f });
     } else {
       const platz = BLATT_HOEHE - KOPF_HOEHE, f = Math.min((BLATT_BREITE - 160) / b, (platz - 160) / h);
@@ -1285,14 +1286,34 @@ export class Editor {
       const v = this.view, r = this.canvas.getBoundingClientRect();
       v.ox = r.width / 2 - el.cx * v.s; v.oy = r.height / 2 - el.cy * v.s;
     }
+    if (teile) this._kantteileZu(ziel || el, teile);
     this.auswahl = [ziel || el];
     this._geaendert();
     this._auswahlMelden();
     return ziel || el;
   }
+  /** v83: Kantteile einer Vorlage auf die nächste freie Seite, damit sie in der Kantliste stehen. Beim Ändern werden sie ersetzt und bleiben an ihrem Platz. */
+  _kantteileZu(el, teile) {
+    el.teileKey ||= 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    const mitte = (r) => [(r.minX + r.maxX) / 2, (r.minY + r.maxY) / 2], alt = new Map(this.elemente.filter(x => x.teilVon === el.teileKey).map(x => [x.teilRolle, x]));
+    const orte = new Map([...alt].map(([k, x]) => [k, mitte(this._rahmen(x))]));
+    this.elemente = this.elemente.filter(x => x.teilVon !== el.teileKey);
+    let nr = 0;
+    while (this.elemente.some(x => { const r = this._rahmen(x); return r.maxY > nr * SEITE && r.minY < nr * SEITE + BLATT_HOEHE; })) nr++;
+    const kopf = teile[0].schenkel.reduce((a, s) => Math.max(a, s[0]), 0), f = Math.min(2.4, 1000 / kopf);
+    teile.forEach((t, i) => {
+      const schenkel = t.schenkel.map(([l, biege, umschlag], k) => ({ laenge: l * f, umschlag: !!umschlag, ohne: false, seite: 1, ...(k ? { winkel: umschlag ? 0 : 180 - biege } : { richtung: t.richtung }) })), seg = schenkelSegmente(schenkel), z = schenkelZuZug([0, 0], schenkel);
+      const neu = { typ: 'linienzug', punkte: z.punkte, ohneMass: z.ohneMass, masse: Object.fromEntries(t.schenkel.map(([l], k) => [seg[k], Math.round(l) / 10])), farbe: this.farbe, breite: STAERKEN[this.staerke], name: t.name, teilVon: el.teileKey, teilRolle: t.rolle };
+      if (t.abschnitte.length > 1) neu.abschnitte = t.abschnitte; else { const a = t.abschnitte[0]; neu.laenge = a.laenge; if (a.stueck > 1) neu.stueck = a.stueck; if (a.lage) neu.lage = a.lage; }
+      this._umschlagSpalt(neu);
+      const m = mitte(rahmenVon(neu, this)), ziel = orte.get(t.rolle) || (i ? [BLATT_BREITE * 0.78, nr * SEITE + KOPF_HOEHE + 330 + (i - 1) * 420] : [BLATT_BREITE * 0.3, nr * SEITE + KOPF_HOEHE + 700]);
+      verschieben(neu, ziel[0] - m[0], ziel[1] - m[1]);
+      this.elemente.push(neu);
+    });
+  }
   /** v80: Seiten, die eine Einteilung im PDF hinten anhängt (Scharenliste, Haftenplan) */
   _einteilungSeiten() {
-    return this.verwahrungen().filter(el => el.art === 'einteilung').flatMap(el => { try { return einteilungSeiten(verwahrungVon(el)); } catch { return []; } });
+    return this.verwahrungen().filter(el => el.art === 'einteilung' || el.art === 'attika').flatMap(el => { try { const d = verwahrungVon(el); return el.art === 'attika' ? attikaSeiten(d, verwahrungZeichnen) : einteilungSeiten(d); } catch { return []; } });
   }
   verwahrungen() { return this.elemente.filter(el => el.typ === 'verwahrung'); }
 
@@ -2342,7 +2363,7 @@ export class Editor {
   /** v78: Lässt sich die Markierung in 3D zeigen? Eine Verwahrung oder genau ein konisches Kantteil. */
   auswahl3d() {
     const el = this.auswahl.length === 1 ? this.auswahl[0] : null;
-    return !!el && ((el.typ === 'verwahrung' && el.art !== 'falz' && el.art !== 'einteilung') || (istBauteil(el) && !!el.konisch));
+    return !!el && ((el.typ === 'verwahrung' && el.art !== 'falz' && el.art !== 'einteilung' && el.art !== 'attika') || (istBauteil(el) && !!el.konisch));
   }
   /**
    * v78: Querschnitt eines Kantteils in echten Maßen: je Strecke die Richtung auf dem Blatt und die Länge in cm.
@@ -2862,8 +2883,8 @@ export class Editor {
     return elemente.filter(el => kannBauteil(el) && el.typ !== 'strich').flatMap(el => el.punkte.slice(1, -1));
   }
   /**
-   * v81 (Stefan, 27.12.2026): Neu gezeichnete Biegungen, die die Maschine nicht schafft: über 145 Grad wird ein Umschlag, 136 bis
-   * 145 Grad werden 135 Grad. Ecken aus alt bleiben unberührt. Eigener Zurück-Schritt: "Zurück" bringt nur die gezeichnete Form wieder.
+   * v81 (Stefan, 27.12.2026): Neu gezeichnete Biegungen, die die Maschine nicht schafft: über 140 Grad (v83, vorher 145)
+   * wird ein Umschlag. Ecken aus alt bleiben unberührt. Eigener Zurück-Schritt: "Zurück" bringt nur die gezeichnete Form wieder.
    */
   _steileKnicke(teile, alt) {
     const bekannt = (q) => alt.some(a => Math.hypot(a[0] - q[0], a[1] - q[1]) < 3);
@@ -2879,7 +2900,7 @@ export class Editor {
     for (const { el, t, n } of arbeit) { delete el.wOff; this.schenkelTabelleSetzen(el, t.schenkel, true, n.ankerEnde); this._umschlagSpalt(el); }
     this.hooks.onSteil?.({ umschlag: arbeit.reduce((a, x) => a + x.n.umschlag, 0), winkel: arbeit.reduce((a, x) => a + x.n.winkel, 0) });
   }
-  /** Anzahl der Biegungen über 145 Grad an diesem Kantteil. setzen: sie werden Umschläge (Knopf am gelben Dreieck). */
+  /** Anzahl der Biegungen über 140 Grad an diesem Kantteil. setzen: sie werden Umschläge (Knopf am gelben Dreieck). */
   alsUmschlag(el, setzen = false) {
     const t = this.elemente.includes(el) && istBauteil(el) ? this.schenkelTabelle(el) : null;
     const n = t ? steileKnicke(t.schenkel, () => true, true) : null;
