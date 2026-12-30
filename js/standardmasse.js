@@ -14,6 +14,11 @@ export const QUELLEN = {
     neigung: ['A', 'senkrechte Wand'], minRand: ['S', 'Randschar nicht viel unter 300 mm'], dicke: ['R', 'Klempnerfachregel, Mindestdicke zum Material'], fest: ['A', 'Länge Festhaftbereich 3 m'],
     haftlast: ['A', 'Schatzer muss den Wert mit dem Prüfbericht bestätigen'],
   },
+  attika: {
+    ueber: ['R', 'Klempnerfachregel, Tabelle 18, mindestens 20 mm'], aussen: ['R', 'Klempnerfachregel, Tabelle 18, bis 20 m Gebäudehöhe'], innen: ['R', 'Klempnerfachregel, Tabelle 18, bis 20 m Gebäudehöhe'],
+    um: ['S', '25 mm, 30.12.2026'], rueck: ['S', 'Entwurf V7, 30.12.2026'], gef: ['S', '5° Gefälle nach innen'], leiste: ['S', '25 mm, 30.12.2026'], luft: ['S', '10 mm Luft am geraden Stoß'],
+    max: ['S', 'selten über 5,5 m, 30.12.2026'], maxEck: ['R', 'Klempnerfachregel, Tabelle 19'], last: ['R', 'Barth, Konstruktionshilfe Mauerabdeckungen, Schraube 20 mm von vorn'],
+  },
   kamin: { auf: ['S', 'Anschlusshöhe 150 mm, 25.12.2026'], ueber: RZ, abfall: RZ, wasserfalz: ['S', '20 mm, 25.12.2026'], einhang: RZ, umschlag: KME, radius: ['S', '90 mm, nie unter 80'] },
 };
 

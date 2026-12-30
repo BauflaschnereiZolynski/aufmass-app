@@ -2314,7 +2314,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await ed(() => { const e = window.aufmassApp.editor; e.zuschnittVorgabe = null; e.leeren(); });
   });
 
-  await test('Fassung 81: über 145 Grad wird Umschlag, 136 bis 145 werden 135, alte Biegungen bleiben', async () => {
+  await test('Fassung 83: über 140 Grad wird Umschlag, bis 140 bleibt der Winkel, alte Biegungen bleiben', async () => {
     await leeren();
     const r = await ed(() => {
       const e = window.aufmassApp.editor, W = (g) => g * Math.PI / 180;
@@ -2339,7 +2339,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       e.leeren(); e.elemente.push(teil(170)); erg.offen = e.alsUmschlag(e.elemente[0]); erg.bleibt = winkel(); e.alsUmschlag(e.elemente[0], true); erg.knopf = winkel();
       return erg;
     });
-    gleich(r, { v120: [120], v140: [135], v145: [135], v150: [180], v170: [180], zurueck: [170], alt: [160, 180], z140: [140], meldet: 'umschlag', z150: [180], offen: 1, bleibt: [170], knopf: [180] });
+    gleich(r, { v120: [120], v140: [140], v145: [180], v150: [180], v170: [180], zurueck: [170], alt: [160, 180], z140: [140], meldet: 'umschlag', z150: [180], offen: 1, bleibt: [170], knopf: [180] });
   });
 
   await test('Fassung 81: Zeichnung folgt den Maßen auch mit stehender Handschrift, gelesene Zahl bleibt daneben', async () => {
@@ -3042,6 +3042,55 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich([await p.inputValue('[data-einbau="0"] [data-feld=auf]'), await p.inputValue('[data-einbau="0"] [data-feld=keilhoehe]')], ['150', ''], 'Kamin: Standard und offenes Maß');
     await p.fill('[data-einbau="0"] [data-feld=radius]', '85'); await p.click('#etStandard .stdZurueck'); gleich(await p.inputValue('[data-einbau="0"] [data-feld=radius]'), '90', 'Einteilung zurück');
     await p.click('#etAbbrechen');
+  });
+
+  await test('Fassung 83: Attika gerechnet: Umlauf, Zuschnitt, Bleche, Leisten, Halter', async () => {
+    const r = await ed(async () => {
+      const A = await import('./js/attika.js'), rund = (x) => Math.round(x * 10) / 10;
+      const w = { ...A.ATTIKA_STANDARD, mauer: 300 * Math.cos(5 * Math.PI / 180) - 40, zone: 1, gebHoehe: 10 }, wand = (l, ecke = 'aussen', winkel = 90) => ({ l, ecke, winkel });
+      const u = A.attikaRechnen({ ...w, zu: true, halter: 'lang', waende: [6000, 4000, 6000, 4000].map(l => wand(l)) }), h = u.halter;
+      const a = (e) => { try { A.attikaRechnen({ ...w, ...e }); return ''; } catch (f) { return f.message; } };
+      const flaeche = (k) => rund(Math.abs(k.reduce((s, p, i) => { const q = k[(i + 1) % k.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2));
+      // Abstände der Halter nie über dem Höchstwert, gemessen entlang jeder Wand
+      const abstand = Math.max(...u.waende.flatMap(x => { const s = h.punkte.filter(p => p.wand === x.nr).map(p => p.s).sort((p, q) => p - q); return s.slice(1).map((q, i) => q - s[i]); }));
+      // jede Wand: Bleche + Luft = Länge an der Außenkante, keines über den Grenzen
+      const lang = A.attikaRechnen({ ...w, waende: [wand(17300, 'innen'), wand(23000, 'aussen', 120), wand(900, 'ende')] });
+      const summe = lang.waende.every(x => Math.abs(x.bleche.reduce((s, b) => s + b.L, 0) + (x.bleche.length - 1) * w.luft - x.L) < 1e-6);
+      const grenze = lang.bleche.every(b => { const eck = ['aussen', 'innen'].includes(b.links.art) || ['aussen', 'innen'].includes(b.rechts.art); return Math.max(b.L, b.innen) <= (eck ? 4000 : 5500) + 1; });
+      return {
+        zuschnitt: rund(u.p.zuschnitt), bleche: u.bleche.length, stueck: u.gruppen.map(g => g.nummern.length), leisten: u.leisten.map(l => [l.art, l.stueck, l.breite, rund(l.laenge)]), flaeche: u.leisten.map(l => flaeche(l.kontur)),
+        halter: [Math.floor(h.abstandEck), Math.floor(h.abstandRand), abstand <= h.abstandRand + 1e-6, h.punkte.length], alu: Math.round(A.attikaRechnen({ ...w, gebLaenge: 20000, gebBreite: 10000, waende: [wand(5000, 'ende')] }).halter.auslastung * 100),
+        summe, grenze, warn: lang.hinweise.some(x => /nicht 90°/.test(x.text)), offen: a({ zu: true, waende: [wand(5000), wand(5000), wand(5000)] }), kurz: a({ waende: [wand(400), wand(400), wand(3000, 'ende')] }), fehlt: a({ mauer: null, waende: [wand(null, 'ende')] }),
+      };
+    });
+    gleich(r, { zuschnitt: 540, bleche: 8, stueck: [2, 2, 2, 2], leisten: [['aussen', 4, 60, 603.1], ['stoss', 4, 70, 480]], flaeche: [56115.6, 51494.7], halter: [626, 782, true, 36], alu: 163, summe: true, grenze: true, warn: true,
+      offen: 'Der Umlauf schließt nicht: Die Ecken ergeben 270,0°, nötig sind 360°.', kurz: 'Eine Wand ist zu kurz für die beiden Ecken.', fehlt: 'Es fehlt: Mauerdicke, Länge Wand 1.' }, 'Attika');
+  });
+
+  await test('Fassung 83: Attika als Template: Plan wächst mit, Kantliste, Seiten im PDF, Ändern und Zurück', async () => {
+    await leeren();
+    await p.click('#btnTemplates'); await p.click('#vorlageAttika');
+    gleich([await p.inputValue('#atMauer [data-feld=mauer]'), await p.isDisabled('#atOk'), await p.locator('#atMasse .etMass').count()], ['', true, 0], 'leer');
+    await p.fill('#atMauer [data-feld=mauer]', '300'); await p.fill('[data-wand="0"] [data-feld=l]', '12'); await p.click('#atWandDazu');
+    gleich([await p.inputValue('#atMasse [data-mass=l0]'), await p.inputValue('#atMasse [data-mass=l1]')], ['12', ''], 'Plan wächst mit');
+    await p.fill('#atMasse [data-mass=l1]', '7'); await p.keyboard.press('Enter');
+    gleich([await p.inputValue('[data-wand="1"] [data-feld=l]'), await p.isDisabled('#atOk')], ['7', false], 'im Plan eingetragen');
+    await p.fill('#atHalter [data-feld=ort]', 'Schwäbisch Gmünd'); await p.fill('#atHalter [data-feld=gebHoehe]', '9'); await p.fill('#atHalter [data-feld=gebLaenge]', '20'); await p.fill('#atHalter [data-feld=gebBreite]', '12');
+    wahr(/überlastet/.test(await p.textContent('#atHinweise')), 'Warnung Alu'); await p.selectOption('#atHalter [data-feld=halter]', 'lang');
+    wahr(/Halter 70 x 2: im Eckbereich/.test(await p.textContent('#atHinweise')), 'Halter');
+    await p.click('#atStandard .stdInfo'); wahr(/Umschlag für die Schiebleiste: 25 mm Vorgabe Stefan/.test(await p.textContent('#atStandard')), 'Herkunft');
+    await p.click('#atOk');
+    const stand = () => ed(() => { const e = window.aufmassApp.editor; return { liste: e.kantliste().map(z => z.name || z.el?.name), teile: e.elemente.map(x => x.typ), winkel: e.biegewinkelListe(e.elemente.find(x => x.teilRolle === 'profil')), stueck: e.elemente.find(x => x.teilRolle === 'profil').abschnitte.reduce((s, a) => s + a.stueck, 0), hinweise: e.kantPruefung().size, seiten: e.benutzteSeiten(), mehr: e.exportAnzahl() - e.benutzteSeiten() }; });
+    const a = await stand();
+    gleich([a.teile, a.winkel, a.stueck, a.hinweise, a.seiten, a.mehr], [['verwahrung', 'linienzug', 'linienzug', 'linienzug'], ['140°', '95°', '85°', '140°'], 5, 0, 2, 3], 'aufs Blatt');
+    // alle Seiten zeichnen, dann ändern: Kantteile werden ersetzt und bleiben am Platz
+    wahr(await ed(() => { const e = window.aufmassApp.editor; for (let i = 0; i < e.exportAnzahl(); i++) e.exportCanvas(400, {}, i); return true; }), 'Seiten');
+    const ort = () => ed(() => { const e = window.aufmassApp.editor, r = e._rahmen(e.elemente.find(x => x.teilRolle === 'aussen')); return [Math.round(r.minX), Math.round(r.minY)]; }), vor = await ort();
+    await ed(() => { const e = window.aufmassApp.editor; e.auswahl = [e.verwahrungen()[0]]; e._auswahlMelden(); });
+    await p.click('#auswahlVerwahrung'); await p.fill('[data-wand="0"] [data-feld=l]', '20'); await p.click('#atOk');
+    const b = await stand(); gleich([b.teile, b.stueck, b.seiten, await ort()], [a.teile, 6, 2, vor], 'geändert');
+    await ed(() => window.aufmassApp.editor.rueckgaengig()); gleich((await stand()).stueck, 5, 'ein Schritt zurück');
+    gleich(await ed(async () => { const m = await import('./js/kaminkeil.js'), d = await import('./js/dwg.js').catch(() => ({})), v = m.verwahrungVon(window.aufmassApp.editor.verwahrungen()[0]); return [v.cadBleche.length > 50, v.cadBleche.every(x => (x.punkte || [[x.x, x.y]]).flat().every(Number.isFinite))]; }), [true, true], 'CAD');
   });
 
   await test('Start aus dem Speicher, neue Version wird gemeldet', async () => {

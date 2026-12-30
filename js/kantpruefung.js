@@ -2,7 +2,7 @@
 // Nur Hinweise, nie eine Sperre. Eine Kollision mit den Wangen lässt sich ohne deren Kontur nicht prüfen.
 // Quellen: Maschinendaten und Datenblatt. ZUSCHNITT_CM (größter Anschlag) und SCHENKEL_CM sind Annahmen.
 
-export const LAENGE_M = 6.4, ZUSCHNITT_CM = 125, WINKEL_GRAD = 135, SCHENKEL_CM = 1;
+export const LAENGE_M = 6.4, ZUSCHNITT_CM = 125, WINKEL_GRAD = 140, SCHENKEL_CM = 1;
 // Größte Blechdicke in mm. Reihenfolge zählt: Edelstahl steht vor Stahl. Für Zink gibt es keinen Wert der Maschine.
 const DICKEN = [
   [/edelstahl|nirosta|\bva\b|v2a|v4a|ugitop|uginox/i, 'Edelstahl', 1],

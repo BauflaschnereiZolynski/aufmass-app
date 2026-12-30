@@ -410,6 +410,30 @@
   </div>
 </dialog>
 
+<!-- Dialog: Attika / Mauerabdeckung (v83) -->
+<dialog id="dlgAttika" class="dlg gross">
+  <div class="etKopf"><h2 tabindex="-1" autofocus>Attika / Mauerabdeckung</h2></div>
+  <div class="etTeile">
+    <div class="etAngaben">
+      <details open><summary>Mauer</summary><div id="atMauer" class="keilRaster"></div></details>
+      <details open><summary>Wände im Uhrzeigersinn, außen links</summary><div id="atWaende"></div></details>
+      <details><summary>Profil</summary><div id="atProfil" class="keilRaster"></div></details>
+      <details><summary>Bleche und Schiebleisten</summary><div id="atBleche" class="keilRaster"></div></details>
+      <details open><summary>Halter und Wind</summary><div id="atHalter" class="keilRaster"></div><p id="atOrt" class="hinweis"></p></details>
+      <div id="atStandard"></div>
+    </div>
+    <div class="etRechts">
+      <div class="etPlan"><canvas id="atBild"></canvas><div id="atMasse"></div></div>
+      <div id="atHinweise"></div>
+    </div>
+  </div>
+  <div class="knoepfe">
+    <span class="luecke"></span>
+    <button id="atAbbrechen">Abbrechen</button>
+    <button id="atOk" class="primaer">Aufs Blatt</button>
+  </div>
+</dialog>
+
 <!-- Dialog: konisches Kantteil, Maße am zweiten Ende (v78) -->
 <dialog id="dlgKonisch" class="dlg">
   <h2 tabindex="-1" autofocus>Konisch: Maße am zweiten Ende</h2>
