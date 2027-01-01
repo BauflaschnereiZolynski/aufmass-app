@@ -245,7 +245,9 @@ export function verwahrungZeichnen(ctx, d, f, strich = 1) {
     ctx.lineWidth = strich * (e.ebene === 'SCHNITT' ? 7 : e.ebene === 'KANTEN' ? 4.5 : 2.5);
     if (e.typ === 'text') {
       ctx.save(); ctx.translate(X(e.x), Y(e.y)); if (e.winkel) ctx.rotate(-e.winkel);
-      ctx.font = `${e.hoehe * f * 1.3}px sans-serif`; ctx.textAlign = e.links ? 'left' : 'center'; ctx.fillText(e.text, 0, 0); ctx.restore();
+      ctx.font = `${e.hoehe * f * 1.3}px sans-serif`; ctx.textAlign = e.links ? 'left' : 'center';
+      if (e.frei && ctx.strokeText) { ctx.setLineDash([]); const farbe = ctx.strokeStyle; ctx.strokeStyle = '#fff'; ctx.lineWidth = e.hoehe * f * 0.45; ctx.strokeText(e.text, 0, 0); ctx.strokeStyle = farbe; } // v87: Zahl bleibt auch über Kantlinien lesbar
+      ctx.fillText(e.text, 0, 0); ctx.restore();
       continue;
     }
     ctx.setLineDash(gestrichelt(e) ? [28, 12] : e.zange ? [3, 9] : e.ebene === 'HILFSLINIE' ? [10, 12] : []);

@@ -203,6 +203,13 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 
 ## Fassung 86 (01.01.2027)
 - **Attika, alle Wände gleich:** Mauerdicke, Überstand und Profil gelten für alle Wände. In der Wandliste steht je Wand nur die Länge. Erst nach dem Antippen (links oder im Plan) klappt die Wand auf, dort stehen eigene Maße, Blechart und Ecke. Leere Felder gelten wie bei allen, "Wie alle" nimmt eigene Maße zurück.
-- **Ungleiche Wände:** Jede Ecke läuft außen und innen auf einen Punkt, der Winkel der Gehrung ändert sich (Stefan, 01.01.2027). Innen- und Außenkante laufen auf gleicher Höhe durch: Die breiteste Wand hat das eingestellte Gefälle, schmalere sind steiler. Jedes Profil bekommt eine eigene Position in der Kantliste. Die Eckleiste zwischen ungleichen Wänden zuerst in Papier falten.
+- **Ungleiche Wände:** Jede Ecke läuft außen und innen auf einen Punkt, der Winkel der Gehrung ändert sich (Stefan, 01.01.2027). Innen- und Außenkante laufen auf gleicher Höhe durch: Die breiteste Wand hat das eingestellte Gefälle, schmalere sind steiler. Jedes Profil bekommt eine eigene Position in der Kantliste. VERALTET: Die Eckleiste zwischen ungleichen Wänden war in Fassung 86 falsch, siehe Fassung 87.
 - **Zeichnet die App noch nicht:** den geraden Stoß, an dem das Profil wechselt (nur Warnung).
 - **Zurück:** führt in den Ordner, aus dem das Aufmaß geöffnet wurde (Dashboard ab Fassung 41).
+
+## Fassung 87 (01.01.2027)
+- **Eckleiste zwischen ungleich breiten Wänden berichtigt:** Die Kantlinie zum Querblech läuft schräg zur Gehrung, damit das Querblech an beiden Schenkeln anliegt. Je Seite liegt sie b / tan(Gehrungswinkel) hinter dem Eckpunkt (b = halbe Leistenbreite), die Mitte endet im Eckpunkt. Fassung 86 kantete rechtwinklig zur Gehrung: bei Mauer 20 auf 50 cm rund 38 mm Spalt auf der einen und 16 mm Überschneidung auf der anderen Seite.
+- **Umschlag am spitzen Ende der Gehrung:** beginnt erst dort, wo er zurückgelegt auf dem eigenen Blech bleibt (Umschlag / tan(Gehrungswinkel)).
+- **Maße für die Fertigung von Hand:** Jede Eckleiste steht im PDF mit allen Kantpunkten ab dem vorspringenden Eckpunkt. Daneben beide Enden vergrößert, mit Kantenlängen, Anrisswinkeln (eine Nachkommastelle) und Biegewinkeln.
+- **Gleiche Wände:** Die Eckleiste rechnet die Punkte am Querblech jetzt auch mit dem Gefälle (Unterschied 0,1 bis 0,3 mm).
+- Noch nicht in Blech geprüft, ohne Biegekorrektur.

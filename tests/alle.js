@@ -3079,7 +3079,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
         summe, grenze, warn: lang.hinweise.some(x => /nicht 90°/.test(x.text)), offen: a({ zu: true, waende: [wand(5000), wand(5000), wand(5000)] }), kurz: a({ waende: [wand(400), wand(400), wand(3000, 'ende')] }), fehlt: a({ mauer: null, waende: [wand(null, 'ende')] }),
       };
     });
-    gleich(r, { zuschnitt: 540, bleche: 8, stueck: [2, 2, 2, 2], leisten: [['aussen', 4, 60, 603.1], ['stoss', 4, 70, 480]], flaeche: [56115.6, 51494.7], halter: [626, 782, true, 36], alu: 163, summe: true, grenze: true, warn: true,
+    gleich(r, { zuschnitt: 540, bleche: 8, stueck: [2, 2, 2, 2], leisten: [['aussen', 4, 60, 602.9], ['stoss', 4, 70, 480]], flaeche: [56097.6, 51494.7], halter: [626, 782, true, 36], alu: 163, summe: true, grenze: true, warn: true,
       offen: 'Der Umlauf schließt nicht: Die Ecken ergeben 270,0°, nötig sind 360°.', kurz: 'Eine Wand ist zu kurz für die beiden Ecken.', fehlt: 'Es fehlt: Mauerdicke, Länge Wand 1.' }, 'Attika');
   });
 
@@ -3187,6 +3187,30 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     const lage = await ed(() => { const e = window.aufmassApp.editor, t = e.elemente.filter(x => x.typ === 'linienzug').map(x => [x.teilRolle || 'fremd', e._rahmen(x)]), auf = [];
       t.forEach(([m, a], i) => t.slice(i + 1).forEach(([n, b]) => { if (a.maxX > b.minX && a.minX < b.maxX && a.maxY > b.minY && a.minY < b.maxY) auf.push(m + ' auf ' + n); })); return [t.filter(x => /^profil/.test(x[0])).map(x => x[0]), t.length, auf]; });
     gleich([lage[0], lage[2]], [['profil', 'profil-1', 'profil-2', 'profil-3'], []], 'vier Profile, nichts aufeinander');
+  });
+
+  await test('Fassung 87: Eckleiste zwischen ungleichen Wänden liegt an beiden Schenkeln an, Umschlag bleibt auf dem Blech, alle Maße im PDF', async () => {
+    const r = await ed(async () => {
+      const A = await import('./js/attika.js'), B = await import('./js/attikabild.js'), rund = (x) => Math.round(x * 10) / 10, weit = (p, q) => Math.hypot(...p.map((v, i) => v - q[i]));
+      const innen = (k, [x, y]) => { let d = false; k.forEach((p, i) => { const q = k[(i + 1) % k.length]; if (p[1] > y !== q[1] > y && x < (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]) + p[0]) d = !d; }); return d; };
+      const aus = [];
+      for (const [m1, m2, ecke] of [[200, 500, 'aussen'], [500, 200, 'aussen'], [200, 500, 'innen'], [300, 300, 'aussen']]) {
+        const w = { ...A.ATTIKA_STANDARD, mauer: m1, waende: [{ l: 2000, ecke, winkel: 90 }, { l: 2000, ecke: 'ende', ...(m1 === m2 ? {} : { mauer: m2 }) }] }, e = A.attikaRechnen(w), l = e.leisten[0], P = l.punkte, b = l.breite / 2;
+        // räumlich: Eckpunkt zu den beiden Enden der Querkantung steht entlang der Schenkel, dazwischen liegen 90 Grad
+        const tL = weit(P.I, P.Q1), tR = weit(P.I, P.Q2), quer = weit(P.Q1, P.Q2), gleichhoch = Math.abs(Math.hypot(tL, tR) - quer);
+        const dach = Math.abs(weit([0, 0], P.T1) - tL) + Math.abs(weit([0, 0], P.T2) - tR) + Math.abs(weit(P.R1, P.W) - tL) + Math.abs(weit(P.R2, P.W) - tR);
+        const schenkel = [weit(P.Q1, P.R1), weit(P.Q2, P.R2)].map(rund), recht = Math.abs((P.R1[0] - P.Q1[0]) * (P.Q2[0] - P.Q1[0]) + (P.R1[1] - P.Q1[1]) * (P.Q2[1] - P.Q1[1])) < 1e-6;
+        // zurückgelegter Umschlag 25 an der Gehrung bleibt auf dem eigenen Blech
+        const liegt = e.bleche.every(x => { const g = x.kanten.find(k => k[2] && Math.abs(Math.abs(k[0][1] - k[1][1]) - x.p.kopf) < 1e-6), d = g[1].map((v, i) => (v - g[0][i]) / weit(...g)), n = [-d[1], d[0]], ab = (q) => (q[0] - g[0][0]) * n[0] + (q[1] - g[0][1]) * n[1];
+          const um = x.kontur.filter(q => Math.abs(Math.abs(ab(q)) - w.leiste) < 1e-6 && q[1] <= g[0][1] + 1e-6 && q[1] >= g[1][1] - 1e-6).map(q => q.map((v, i) => v - 2 * ab(q) * n[i])), yo = Math.max(g[0][1], g[1][1]), yu = Math.min(g[0][1], g[1][1]);
+          return um.length === 2 && um.every(q => q[1] <= yo + 1e-6 && q[1] >= yu - 1e-6 && innen(x.kontur, q)); });
+        const plan = B.attikaplan(w), texte = []; B.attikaSeiten(plan, (ctx, d) => d.elemente.forEach(t => t.typ === 'text' && texte.push(t.text))).forEach(s => { const c = document.createElement('canvas'); s(c.getContext('2d')); });
+        aus.push({ spalt: gleichhoch < 0.5, dach: dach < 0.01, schenkel, recht, liegt, masse: [rund(P.Q1[0]), rund(P.Q2[0]), rund(l.Lm), rund(quer), rund(tL)].every(z => texte.includes(String(z).replace('.', ','))), winkel: rund(Math.atan2(b, P.T1[0]) * 180 / Math.PI), da: texte.includes(String(rund(Math.atan2(b, P.T1[0]) * 180 / Math.PI)).replace('.', ',') + '°') });
+      }
+      return aus;
+    });
+    const soll = { spalt: true, dach: true, schenkel: [80, 80], recht: true, liegt: true, masse: true, da: true };
+    gleich(r, [66.1, 24.4, 24.4, 45.1].map(winkel => ({ ...soll, winkel })).map(({ da, ...x }) => ({ ...x, da })), 'vier Ecken');
   });
 
   await test('Fassung 84: Attika mit Überstand außen und innen neben der Mauerdicke, eigener Standard, Werkszustand', async () => {
