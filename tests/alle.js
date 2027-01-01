@@ -3176,7 +3176,17 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(r, { punkt: true, gef: [6.46, 5, 6.46, 6.46], typen: ['Wand 1, 3, 4', 'Wand 2'], leisten: [['aussen', 1], ['aussen-1', 1], ['aussen-2', 2], ['stoss', 3], ['stoss-4', 1]], teile: ['profil', 'profil-1', 'aussen', 'aussen-1', 'aussen-2', 'stoss', 'stoss-4'], seiten: true, pruefung: 0 }, 'ungleiche Wände');
     await ed(() => { const e = window.aufmassApp.editor; e.auswahl = [e.verwahrungen()[0]]; e._auswahlMelden(); }); await p.click('#auswahlVerwahrung');
     await p.click('[data-wand="1"] .atKopf'); await p.click('[data-wand="1"] .atGleich'); gleich(await p.locator('#atWaende .atAnders:not(:empty)').count(), 0, 'wieder wie alle');
-    await p.click('#atZurueck'); gleich(await p.inputValue('[data-wand="1"] [data-feld=mauer]'), '400', 'Zurück'); await p.click('#atAbbrechen');
+    await p.click('#atZurueck'); gleich(await p.inputValue('[data-wand="1"] [data-feld=mauer]'), '400', 'Zurück'); 
+    // gemeinsamer Überstand innen gilt auch, wenn die Wand nur außen einen eigenen hat
+    await p.fill('#atMauer [data-feld=ueberInnen]', '30'); if (!await p.isVisible('[data-wand="1"] .atDetails')) await p.click('[data-wand="1"] .atKopf');
+    await p.fill('[data-wand="1"] [data-feld=ueber]', '50');
+    gleich(await p.getAttribute('[data-wand="1"] [data-feld=ueberInnen]', 'placeholder'), '30', 'Überstand innen wie alle');
+    // drittes und viertes Profil kommen dazu, die nächste Seite ist schon belegt: nichts liegt aufeinander
+    await ed(() => { const e = window.aufmassApp.editor, y = 2100 + (e.elemente.find(x => x.teilRolle === 'profil').punkte[0][1] > 2100 ? 2600 : 500); window.__fremd = { typ: 'linienzug', punkte: [[300, y + 2200], [1300, y + 2200], [1300, y + 2400]], ohneMass: [], farbe: '#000', breite: 4 }; e.elemente.push(window.__fremd); });
+    await p.click('[data-wand="2"] .atKopf'); await p.fill('[data-wand="2"] [data-feld=mauer]', '350'); await p.click('[data-wand="3"] .atKopf'); await p.fill('[data-wand="3"] [data-feld=mauer]', '450'); await p.click('#atOk');
+    const lage = await ed(() => { const e = window.aufmassApp.editor, t = e.elemente.filter(x => x.typ === 'linienzug').map(x => [x.teilRolle || 'fremd', e._rahmen(x)]), auf = [];
+      t.forEach(([m, a], i) => t.slice(i + 1).forEach(([n, b]) => { if (a.maxX > b.minX && a.minX < b.maxX && a.maxY > b.minY && a.minY < b.maxY) auf.push(m + ' auf ' + n); })); return [t.filter(x => /^profil/.test(x[0])).map(x => x[0]), t.length, auf]; });
+    gleich([lage[0], lage[2]], [['profil', 'profil-1', 'profil-2', 'profil-3'], []], 'vier Profile, nichts aufeinander');
   });
 
   await test('Fassung 84: Attika mit Überstand außen und innen neben der Mauerdicke, eigener Standard, Werkszustand', async () => {

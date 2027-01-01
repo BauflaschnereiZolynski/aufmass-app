@@ -78,7 +78,7 @@ export function attikadialog({ editor, toast, material }) {
     ort.querySelector('p').textContent = `Mindestens ${soll} mm bei ${text(w.gef)}° Gefälle: Klempnerfachregel, Tabelle 16, seitlicher Anschluss. Auf die Attika übertragen ist eine Annahme. Oben Kappleiste.`;
   }
   // v86 (Stefan, 01.01.2027): Alle Wände sind gleich. Eigene Maße einer Wand erst nach dem Antippen, leer = wie alle
-  const wieAlle = (x, k) => (k === 'ueberInnen' ? x.ueber ?? ueberInnen(w) : w[k]);
+  const wieAlle = (x, k) => (k === 'ueberInnen' ? w.ueberInnen ?? x.ueber ?? w.ueber : w[k]);
   function wandZeigen() {
     for (const z of $('atWaende').querySelectorAll('[data-wand]')) {
       const i = Number(z.dataset.wand), x = w.waende[i], eigen = eigenAn(x);
@@ -250,29 +250,29 @@ export function attikadialog({ editor, toast, material }) {
       for (const e of plan.elemente.filter(x => x.wand)) orte.push([e.wand - 1, ...X([e.x, e.y])]);
       if (gewaehlt != null && l[gewaehlt]) zug([l[gewaehlt].P, l[gewaehlt].Q].map(X), FARBE.wahl, 5);
     } else {
-      const D = dicke(), HA = hausDicke(), ecken = [...l.flatMap(e => [e.P, e.Q]), ...offen.flat()].map(X);
+      const HA = hausDicke(), ecken = [...l.flatMap(e => [e.P, e.Q]), ...offen.flat()].map(X);
       if (l.length && !strich && (einpassen || ecken.some(q => q[0] < 20 || q[1] < 20 || q[0] > r.width - 20 || q[1] > r.height - 20))) {
         const xs = l.flatMap(e => [e.P[0], e.Q[0]]), ys = l.flatMap(e => [e.P[1], e.Q[1]]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
         sicht = { f: Math.min((r.width - 200) / Math.max(x1 - x0, 2000), (r.height - 130) / Math.max(y1 - y0, 2000)), mx: (x0 + x1) / 2, my: (y0 + y1) / 2 };
       }
       einpassen = false;
       raster(r);
-      const band = Math.max(D, 9 / sicht.f), dick = Math.max(HA, 12 / sicht.f);
+      const bandVon = (i) => Math.max(dicke(i), 9 / sicht.f), dick = Math.max(HA, 12 / sicht.f);
       l.forEach((e, i) => {
-        const band = Math.max(dicke(i), 9 / sicht.f);
+        const band = bandVon(i);
         const wahl = i === gewaehlt, farbe = wahl ? FARBE.wahl : FARBE[e.art], g = (u, d) => X([e.P[0] + e.r[0] * u + e.innen[0] * d, e.P[1] + e.r[1] * u + e.innen[1] * d]);
         ctx.beginPath(); [g(0, 0), g(e.l, 0), g(e.l, band), g(0, band)].forEach((q, k) => ctx[k ? 'lineTo' : 'moveTo'](...q)); ctx.closePath(); ctx.globalAlpha = 0.24; ctx.fillStyle = farbe; ctx.fill(); ctx.globalAlpha = 1;
         zug([g(0, 0), g(e.l, 0)], farbe, wahl ? 5 : 3.5);
         if (e.art === 'anschluss') haus(g(0, 0), g(e.l, 0), e.innen.map((v, k) => (k ? v : -v)), dick * sicht.f);
         orte.push([i, ...g(e.l / 2, -(e.art === 'anschluss' ? dick : 0) - (26 + 20 * Math.abs(e.innen[0])) / sicht.f)]);
       });
-      if (!w.zu && l.length) for (const [an, e, P, v] of [[w.anfang, l[0], l[0].P, -1], [w.waende[l.length - 1].ecke, l[l.length - 1], l[l.length - 1].Q, 1]]) {
+      if (!w.zu && l.length) for (const [an, e, P, v, band] of [[w.anfang, l[0], l[0].P, -1, bandVon(0)], [w.waende[l.length - 1].ecke, l[l.length - 1], l[l.length - 1].Q, 1, bandVon(l.length - 1)]]) {
         if (an !== 'wand') continue;
         const q = (d) => X([P[0] + e.innen[0] * d, P[1] + e.innen[1] * d]), n = [e.r[0] * v, -e.r[1] * v];
         haus(q(-1.3 * band), q(2.3 * band), n, dick * sicht.f); ctx.beginPath(); ctx.arc(...q(0), 7, 0, 7); ctx.strokeStyle = '#b3261e'; ctx.lineWidth = 2; ctx.stroke();
       }
       for (const [a, b] of offen) { const A = X(a), B = X(b), L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1; haus(A, B, [(B[1] - A[1]) / L, -(B[0] - A[0]) / L], dick * sicht.f); }
-      if (l.length) { const e = l.reduce((a, b) => (b.l > a.l ? b : a)), m = (d) => X([e.P[0] + e.r[0] * e.l * 0.25 + e.innen[0] * d, e.P[1] + e.r[1] * e.l * 0.25 + e.innen[1] * d]); schrift('innen', ...m(band + 18 / sicht.f)); if (e.art !== 'anschluss') schrift('außen', ...m(-16 / sicht.f)); }
+      if (l.length) { const e = l.reduce((a, b) => (b.l > a.l ? b : a)), m = (d) => X([e.P[0] + e.r[0] * e.l * 0.25 + e.innen[0] * d, e.P[1] + e.r[1] * e.l * 0.25 + e.innen[1] * d]); schrift('innen', ...m(bandVon(l.indexOf(e)) + 18 / sicht.f)); if (e.art !== 'anschluss') schrift('außen', ...m(-16 / sicht.f)); }
       else if (!strich) schrift(werkzeug === 'haus' ? 'Hier die Hauswand zeichnen.' : 'Hier den Grundriss der Attika zeichnen.', r.width / 2, r.height / 2, 18);
     }
     if (strich) zug(strich.px, werkzeug === 'haus' ? FARBE.haus : werkzeug === 'weg' ? '#b3261e' : FARBE.attika, werkzeug === 'haus' ? 5 : 3);
