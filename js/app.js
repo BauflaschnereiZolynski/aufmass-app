@@ -1052,7 +1052,7 @@ $('schablonenAbbrechen').onclick = () => $('dlgSchablonen').close();
 const VORLAGEN = { attika: () => attikaDialog(), dach: () => einteilungDialog(null, 'dach'), fassade: () => einteilungDialog(null, 'fassade') };
 const vorlageOeffnen = (art) => VORLAGEN[art]?.();
 function detailEinfuegen(d) {
-  const teile = vorlageTeile(d); // v84: 1 cm Blech = 5 mm auf dem Blatt, höchstens so groß wie das Blatt
+  const teile = vorlageTeile(d); // v87: 1 cm Blech = 3,5 mm auf dem Blatt, höchstens so groß wie das Blatt
   // Baugruppe: alle Teile kommen zusammen aufs Blatt und sind gemeinsam markiert, jedes bleibt ein eigenes Kantteil
   editor.einfuegen(teile.map(t => ({
     typ: t.punkte.length > 2 ? 'linienzug' : 'linie', punkte: t.punkte.map(p => [...p]), farbe: editor.farbe, breite: STAERKEN[editor.staerke],

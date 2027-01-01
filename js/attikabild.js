@@ -120,10 +120,64 @@ function blechBild(e, b, voll = false) {
 function leisteBild(e, l) {
   const H = l.laenge / 30, { el, linie, text, mass } = stift(H), quer = !!l.kette, V = (p) => (quer ? [-p[1], p[0]] : p), b = l.breite / 2, ho = b + LEISTE_UM;
   el.push({ typ: 'zug', ebene: 'SCHNITT', punkte: l.kontur.map(V) }); kantlinien(linie, l.kanten, V);
-  const kette = (m) => m.forEach(([a, z]) => mass([a, -ho], [z, -ho], zahl(z - a), -1.4 * H, { hoehe: H * 0.85 }));
-  if (quer) { const s = l.kette; kette(s.slice(1).map((z, i) => [s[i], z])); } else kette([[0, l.Lm], [l.Lm, l.X1], [l.X1, l.X2]]);
-  if (quer) { const xm = l.laenge * 0.4; mass([xm, -b], [xm, b], zahl(l.breite), 0.01 * H, { hoehe: H * 0.85 }); mass([xm + 3 * H, b], [xm + 3 * H, ho], String(LEISTE_UM), 0.01 * H, { hoehe: H * 0.5 }); }
-  if (!quer) { if (l.mitte > 0.5) text(`Mitte ${biegewinkelText(l.mitte)} nach ${l.art === 'aussen' ? 'vorne' : 'hinten'}`, l.Lm * 0.72, 0.8 * H, { hoehe: H * 0.8 }); text(biegewinkelText(l.quer), l.X1 + 1.6 * H, 0.6 * H, { hoehe: H * 0.8 }); text(`${zahl(l.breite)} breit, Umschläge ${LEISTE_UM}, vorne Abkantung 18 (eine Lasche 10), hinten Einhang 30`, l.X2 / 2, ho + 1.2 * H, { hoehe: H * 0.8 }); }
+  if (quer) {
+    const s = l.kette, xm = l.laenge * 0.4;
+    s.slice(1).forEach((z, i) => mass([s[i], -ho], [z, -ho], zahl(z - s[i]), -1.4 * H, { hoehe: H * 0.85 }));
+    mass([xm, -b], [xm, b], zahl(l.breite), 0.01 * H, { hoehe: H * 0.85 }); mass([xm + 3 * H, b], [xm + 3 * H, ho], String(LEISTE_UM), 0.01 * H, { hoehe: H * 0.5 });
+    return { elemente: el, rahmen: rahmenVon(el, H) };
+  }
+  // v87 (Stefan, 01.01.2027): alle Kantpunkte waagrecht ab dem vorspringenden Eckpunkt, damit man die Leiste von Hand anreißen kann
+  const { I, T1, Q1, R1, T2, Q2, R2, W } = l.punkte, ys = l.kontur.map(q => q[1]), unten = Math.min(...ys), oben = Math.max(...ys);
+  const ordinaten = (punkte, y, v) => { let letzt = -1e9, hoch = 0; [...punkte].sort((a, c) => a[0] - c[0]).forEach(q => { hoch = q[0] - letzt < 2.6 * H ? hoch + 1 : 0; letzt = q[0]; const yy = y + v * (0.9 + hoch * 1.1) * H; linie(q, [q[0], yy - v * 0.1 * H], 'MASSE'); text(zahl(q[0]), q[0], yy + v * 0.45 * H, { ebene: 'MASSE', hoehe: H * 0.8 }); }); };
+  ordinaten([T1, Q1, R1, ...(W[1] > 1 ? [W] : [])], oben, 1); ordinaten([[0, 0], I, T2, Q2, R2, ...(W[1] > 1 ? [] : [W])], unten, -1);
+  const xm = l.Lm * 0.3;
+  for (const [u, o] of [[-ho, -b], [-b, 0], [0, b], [b, ho]]) { linie([xm, u], [xm, o], 'MASSE'); text(zahl(o - u), xm + 0.9 * H, (u + o) / 2, { ebene: 'MASSE', hoehe: H * 0.6 }); }
+  if (l.mitte > 0.5) text(`Mitte ${biegewinkelText(l.mitte)} nach ${l.art === 'aussen' ? 'vorne' : 'hinten'}`, l.Lm * 0.62, 0.55 * H, { hoehe: H * 0.7 });
+  if (l.seiten) l.seiten.forEach((t, i) => text(t, l.Lm * 0.62, (i ? -1 : 1) * (b + LEISTE_UM / 2), { hoehe: H * 0.6 }));
+  return { elemente: el, rahmen: rahmenVon(el, H) };
+}
+/** v87: Beide Enden der Eckleiste vergrößert, mit allen Kanten, Anrisswinkeln und Biegewinkeln */
+function leisteEnden(l) {
+  const F = 3, H = 25, winkelzahlen = [], { el, linie, text, mass } = stift(H), { I, T1, Q1, R1, T2, Q2, R2, W } = l.punkte, b = l.breite / 2, ho = b + LEISTE_UM, O = [0, 0], grad = (g) => `${zahl(g)}°`;
+  const weit = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]), xT = Math.max(T1[0], T2[0]) + 30, xI = Math.min(I[0] - 45, Q1[0] - 15, Q2[0] - 15);
+  const bild = (V, links, rechts) => {
+    // Kontur und Kantlinien zwischen links und rechts
+    const schnitt = (p, q, x) => [x, p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0])], drin = (p) => p[0] >= links && p[0] <= rechts;
+    const stueck = (p, q) => { if (p[0] > q[0]) return stueck(q, p)?.reverse(); if (q[0] < links || p[0] > rechts) return null; return [p[0] < links ? schnitt(p, q, links) : p, q[0] > rechts ? schnitt(p, q, rechts) : q]; };
+    l.kontur.forEach((p, i) => { const s = drin(p) || drin(l.kontur[(i + 1) % l.kontur.length]) ? stueck(p, l.kontur[(i + 1) % l.kontur.length]) : null; if (s) linie(V(s[0]), V(s[1]), 'SCHNITT'); });
+    kantlinien(linie, l.kanten.map(([p, q, ...m]) => [stueck(p, q), m]).filter(([s]) => s).map(([s, m]) => [...s, ...m]), V);
+    // Maß an einer Kante: außen neben dem Umschlag mit der Breite z
+    const kante = (p, q, z, v) => mass(V(p), V(q), zahl(weit(p, q)), v * (z * F + 0.9 * H), { hoehe: H * 0.8 });
+    const breit = (p, q, z, v, wo = 0.5) => { const m = [0, 1].map(i => p[i] + (q[i] - p[i]) * wo), d = [0, 1].map(i => (q[i] - p[i]) / weit(p, q)), n = [-d[1] * v, d[0] * v], e = [0, 1].map(i => m[i] + n[i] * z); linie(V(m), V(e), 'MASSE'); text(zahl(z), ...V([0, 1].map(i => (m[i] + e[i]) / 2 + d[i] * 5)), { ebene: 'MASSE', hoehe: H * 0.6 }); };
+    // Winkel bei c zwischen den Richtungen nach p und q, dreh = Zahl aus der Winkelmitte rücken
+    const winkel = (c, p, q, r, dreh = 0) => {
+      const a = Math.atan2(p[1] - c[1], p[0] - c[0]), d = ((Math.atan2(q[1] - c[1], q[0] - c[0]) - a) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI, P = (w, s) => V([c[0] + s * Math.cos(w), c[1] + s * Math.sin(w)]);
+      for (let i = 0; i < 8; i++) linie(P(a + d * i / 8, 8), P(a + d * (i + 1) / 8, 8), 'MASSE');
+      winkelzahlen.push([grad(Math.abs(d) * 180 / Math.PI), ...P(a + d / 2 + dreh * Math.PI / 180, r), { hoehe: H * 0.72, frei: true }]);
+    };
+    return { kante, breit, winkel };
+  };
+  const V1 = (p) => [p[0] * F, p[1] * F], A = bild(V1, -60, xT);
+  A.kante(O, T1, 18, 1); A.kante(O, T2, 18, -1); A.breit(O, T1, 18, 1, 0.6); A.breit(O, T2, 18, -1, 0.6);
+  A.winkel(O, [1, 0], T1, 21); A.winkel(O, [1, 0], T2, 21);
+  text('Lasche 10', ...V1([-38, 2]), { hoehe: H * 0.6 }); text('Vorspringendes Ende', ...V1([xT / 2 - 10, -ho - 24]), { hoehe: H * 0.85 });
+  for (const [u, o] of [[-ho, -b], [-b, 0], [0, b], [b, ho]]) { const x = xT - 8; linie(V1([x, u]), V1([x, o]), 'MASSE'); text(zahl(o - u), ...V1([x - 6, (u + o) / 2]), { ebene: 'MASSE', hoehe: H * 0.6 }); }
+  const dx = xT + 50 - xI, V2 = (p) => [(p[0] + dx) * F, p[1] * F], B = bild(V2, xI, Infinity), s = l.schraeg;
+  B.kante(Q1, R1, LEISTE_UM, 1); B.kante(Q2, R2, LEISTE_UM, -1); B.kante(R1, W, 30, 1); B.kante(R2, W, 30, -1);
+  B.breit(Q1, R1, LEISTE_UM, 1); B.breit(Q2, R2, LEISTE_UM, -1); B.breit(R1, W, 30, 1); B.breit(R2, W, 30, -1);
+  mass(V2(Q2), V2(Q1), zahl(weit(Q1, Q2)), -1.1 * H, { hoehe: H * 0.8 });
+  const eng = Q1[0] < Q2[0] ? Q1 : Q2; // an der engen Seite liegt die Kante zum Eckpunkt in der Winkelmitte
+  for (const [q, t, g, v] of [[Q1, T1, Q2, 1], [Q2, T2, Q1, -1]]) B.winkel(q, t, g, s ? (q === eng ? 23 : 36) : 20, s ? v * (q === eng ? 32 : 13) : 0);
+  B.winkel(R1, R2, W, s && weit(R1, W) > weit(R2, W) ? 33 : 19); B.winkel(R2, R1, W, s && weit(R2, W) > weit(R1, W) ? 33 : 19); B.winkel(W, R1, R2, s ? 46 : 15);
+  for (const [q, r, g] of [[Q1, R1, R2], [Q2, R2, R1]]) B.winkel(r, q, g, s ? 23 : 18, s && weit(r, W) < weit(r === R1 ? R2 : R1, W) ? (r === R1 ? -22 : 22) : 0);
+  linie(V2(I), V2([I[0] - 12, 0]), 'MASSE'); text('Eckpunkt', ...V2([xI + 14, 5]), { hoehe: H * 0.6 });
+  if (s) for (const q of [Q1, Q2]) text(zahl(weit(I, q)), ...V2(q === eng ? [(I[0] + q[0]) / 2 - 16, q[1] * 0.62] : [(I[0] + q[0]) / 2 - 18, q[1] * 0.78]), { ebene: 'MASSE', hoehe: H * 0.6 });
+  winkelzahlen.forEach(z => text(...z)); // zuletzt, damit keine Linie darüber läuft
+  const r0 = rahmenVon(el, H), vorn = l.art === 'aussen' ? 'vorne' : 'hinten', g = (x) => biegewinkelText(x);
+  text('Zurückspringendes Ende', V2([(Math.min(Q1[0], Q2[0]) + W[0]) / 2, 0])[0], r0.minY - 0.3 * H, { hoehe: H * 0.85 });
+  const zeilen = [`Biegewinkel: Mitte ${g(l.mitte)} nach ${vorn}${s ? `, vom Eckpunkt zur Querkantung ${g(s[0])} (${l.seiten[0]}) und ${g(s[1])} (${l.seiten[1]}) nach ${vorn}` : ''}`,
+    `Nach hinten: Querkantung ${g(l.quer)}, Umschläge ${LEISTE_UM} zurück und offen, Abkantung 18 zuletzt am Bau, Lasche 90°, Einhang 30 mit 140°`];
+  zeilen.forEach((t, i) => text(t, r0.minX + H / 2, r0.minY - (2 + i * 1.2) * H, { links: true, hoehe: H * 0.68 }));
   return { elemente: el, rahmen: rahmenVon(el, H) };
 }
 /** Alle Bleche und Leisten in voller Größe untereinander, für die DXF */
@@ -166,7 +220,7 @@ function listenSeiten(e) {
 }
 /** Zusätzliche PDF-Seiten: Blechliste, dann je Seite vier Abwicklungen. zeichnen = verwahrungZeichnen */
 export function attikaSeiten(d, zeichnen) {
-  const e = d.ergebnis, teile = [...e.gruppen.map(g => [`${g.art === 'anschluss' ? 'Wandanschlussblech' : 'Blech'} ${g.nummern.length > 8 ? g.nummern.slice(0, 8).join(', ') + ' …' : g.nummern.join(', ')}: ${g.nummern.length} Stück`, `links ${seite(g.links)}, rechts ${seite(g.rechts)}`, () => blechBild(e, g)]), ...e.leisten.map(l => [`${l.name}: ${l.stueck} Stück`, '', () => leisteBild(e, l)])];
+  const e = d.ergebnis, teile = [...e.gruppen.map(g => [`${g.art === 'anschluss' ? 'Wandanschlussblech' : 'Blech'} ${g.nummern.length > 8 ? g.nummern.slice(0, 8).join(', ') + ' …' : g.nummern.join(', ')}: ${g.nummern.length} Stück`, `links ${seite(g.links)}, rechts ${seite(g.rechts)}`, () => blechBild(e, g)]), ...e.leisten.flatMap(l => [[`${l.name}: ${l.stueck} Stück`, l.punkte ? 'Waagrecht alle Maße ab dem vorspringenden Eckpunkt auf der Mitte' : '', () => leisteBild(e, l)], ...(l.punkte ? [[`${l.name}: Maße der Enden`, 'Vergrößert, Winkel zum Anreißen', () => leisteEnden(l)]] : [])])];
   const n = Math.ceil(teile.length / 4);
   return [...listenSeiten(e), ...Array.from({ length: n }, (_, s) => (ctx) => {
     titel(ctx, 'Abwicklungen Attika' + (n > 1 ? ` (${s + 1} von ${n})` : ''), 'Schwarz schneiden, rot kanten: durchgezogen nach vorne, gestrichelt nach hinten, blau Quetschfalte. Maße in mm, ohne Biegekorrektur');

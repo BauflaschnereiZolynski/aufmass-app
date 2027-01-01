@@ -94,6 +94,9 @@ function endrand(p, w, { art: ende, k = 0, ks = k, nachbar = null, laschen = fal
     const a = plus(A, n, w.leiste), b = plus(B, n, w.leiste); // Außenkante des Umschlags, an den Schenkeln und am Kopfrand gekappt
     const beiX = (q, xx) => plus(q, t, (xx - q[0]) / t[0]), beiY = (q, yy) => plus(q, t, (yy - q[1]) / t[1]);
     const F = k < 0 ? [beiX(a, A[0]), beiY(b, B[1])] : [beiY(a, A[1]), beiX(b, B[0])];
+    // v87: Am spitzen Ende steht der zurückgelegte Umschlag sonst über den eigenen Blechrand, dort beginnt er erst nach leiste / tan
+    const am = k < 0 ? 0 : 1, von = [a, b][am], ab1 = w.leiste * Math.abs(t[0] / t[1]), ist = Math.hypot(F[am][0] - von[0], F[am][1] - von[1]);
+    if (ab1 > ist + 1e-6) F[am] = plus(von, t, am ? -ab1 : ab1);
     if (F[0][1] <= F[1][1]) throw new Error('Der Kopf ist zu schmal für den Umschlag der Schiebleiste an der Ecke.');
     kanten.push([A, B, true]);
     const vorne = laschen && !flach && !p.an;
@@ -150,12 +153,14 @@ function knabber(c, g, h, links, rechts) {
  * v86: Bei ungleichen Wänden läuft die Gehrung von Punkt zu Punkt, beide Seiten haben dann eigene Winkel. links/rechts = {w, k}, gesehen vom vorspringenden Eck
  */
 export function eckleiste(w, art, links = { w, k: 1 }, rechts = links) {
-  const breite = 2 * w.leiste + SPIEL, b = breite / 2, H = Math.max(...[links, rechts].map(x => (art === 'aussen' ? x.w.innen : x.w.aussen))), h = LEISTE_UM, r = Math.SQRT1_2, AB = 18, la = 10, E = 30;
-  const pl = attikaProfil(links.w), Lm = Math.hypot(Math.abs(links.k) * pl.D, pl.kopf), X1 = Lm + b, X2 = X1 + H, W = X2 + b;
+  const winkel = [links, rechts].map(x => { const p = attikaProfil(x.w); return Math.atan2(p.kopf, Math.abs(x.k) * p.D); });
+  if (Math.abs(winkel[0] - winkel[1]) > 1e-6) return eckleisteSchraeg(w, art, links, rechts, winkel);
+  const breite = 2 * w.leiste + SPIEL, b = breite / 2, H = Math.max(...[links, rechts].map(x => (art === 'aussen' ? x.w.innen : x.w.aussen))), h = LEISTE_UM, AB = 18, la = 10, E = 30;
+  const pl = attikaProfil(links.w), Lm = Math.hypot(Math.abs(links.k) * pl.D, pl.kopf), bw = b / Math.tan(winkel[0]), X1 = Lm + bw, X2 = X1 + H, W = X2 + bw, r = einheit([b, bw]); // v87: genau bis zum Eckpunkt gerechnet, auch mit Gefälle
   const seite = (x) => {
     const p = attikaProfil(x.w), phi = Math.atan2(p.kopf, Math.abs(x.k) * p.D), d = [Math.cos(phi), Math.sin(phi)], n = [-d[1], d[0]], ww = b / Math.tan(phi);
-    const oben = [[plus([0, 0], n, AB), d], [[0, b + h], [1, 0]], [plus([X2, b], [r, r], E), [r, -r]]]; // Außenkanten: Abkantung, Umschlag, Einhang
-    return { n, ww, q: (l, s) => plus(plus([0, 0], n, s), d, l), halb: [...knabber([ww, b], (phi + Math.PI / 2) / 2 + Math.PI / 4, phi / 2 + 4 * GRAD, oben[0], oben[1]), ...knabber([X1, b], Math.PI / 2, 14 * GRAD, oben[1], oben[1]), ...knabber([X2, b], 67.5 * GRAD, 26.5 * GRAD, oben[1], oben[2]), plus([W, 0], [r, r], E)] };
+    const oben = [[plus([0, 0], n, AB), d], [[0, b + h], [1, 0]], [plus([X2, b], r, E), [r[1], -r[0]]]]; // Außenkanten: Abkantung, Umschlag, Einhang
+    return { n, ww, q: (l, s) => plus(plus([0, 0], n, s), d, l), halb: [...knabber([ww, b], (phi + Math.PI / 2) / 2 + Math.PI / 4, phi / 2 + 4 * GRAD, oben[0], oben[1]), ...knabber([X1, b], Math.PI / 2, 14 * GRAD, oben[1], oben[1]), ...knabber([X2, b], 67.5 * GRAD, 26.5 * GRAD, oben[1], oben[2]), plus([W, 0], r, E)] };
   };
   const L = seite(links), R = seite(rechts), q = L.q;
   const kontur = [[0, 0], q(-la, 2), q(-la, AB - 2), q(0, AB), ...L.halb, [W, 0], ...[...R.halb].reverse().map(([x, y]) => [x, -y]), [R.n[0] * AB, -R.n[1] * AB]];
@@ -164,7 +169,32 @@ export function eckleiste(w, art, links = { w, k: 1 }, rechts = links) {
   for (const [z, { ww }] of [[1, L], [-1, R]]) kanten.push([[0, 0], [ww, z * b]], [[ww + 3, z * b], [X1 - 3, z * b]], [[X1 + 3, z * b], [X2 - 3, z * b]], [[X2, z * b], [W, 0]]);
   kanten.push([[X1, -b], [X1, b]], [[X2, -b], [X2, b]], [[0, 0], q(0, AB)]);
   const xs = kontur.map(c => c[0]), ys = kontur.map(c => c[1]);
-  return { kontur, kanten, breite, Lm, X1, X2, laenge: Math.max(...xs) - Math.min(...xs), quer: 90 + (art === 'aussen' ? -1 : 1) * Math.asin(pl.D * ta / Lm) / GRAD, mitte, hoch: Math.max(...ys) - Math.min(...ys) };
+  return { kontur, kanten, breite, Lm, X1, X2, laenge: Math.max(...xs) - Math.min(...xs), quer: 90 + (art === 'aussen' ? -1 : 1) * Math.asin(pl.D * ta / Lm) / GRAD, mitte, hoch: Math.max(...ys) - Math.min(...ys), punkte: { I: [Lm, 0], T1: [L.ww, b], Q1: [X1, b], R1: [X2, b], T2: [R.ww, -b], Q2: [X1, -b], R2: [X2, -b], W: [W, 0] } };
+}
+/**
+ * v87 (Stefan, 01.01.2027): Eckleiste für ungleich breite Wände. Das Querblech liegt an beiden Schenkeln an, seine Kantlinie läuft deshalb schräg zur Gehrung:
+ * je Seite b / tan(Gehrungswinkel) hinter dem Eckpunkt. Dazwischen bleibt ein waagrechtes Dreieck. Alle Umschläge und Einhänge folgen den schrägen Kanten.
+ */
+function eckleisteSchraeg(w, art, links, rechts, [fL, fR]) {
+  const breite = 2 * w.leiste + SPIEL, b = breite / 2, H = Math.max(...[links, rechts].map(x => (art === 'aussen' ? x.w.innen : x.w.aussen))), h = LEISTE_UM, AB = 18, la = 10, E = 30;
+  const pl = attikaProfil(links.w), Lm = Math.hypot(Math.abs(links.k) * pl.D, pl.kopf), hoch90 = (d) => [-d[1], d[0]], ri = (p, q) => einheit([q[0] - p[0], q[1] - p[1]]);
+  const qL = [Lm + b / Math.tan(fL), b], qR = [Lm + b / Math.tan(fR), -b], quer = Math.hypot(qL[0] - qR[0], qL[1] - qR[1]), tL = b / Math.sin(fL), tR = b / Math.sin(fR);
+  // Jede Seite wird oben gerechnet, die rechte danach gespiegelt
+  const seite = (phi, Q, Q2, t, t2) => {
+    const c = ri(Q2, Q), u = [c[1], -c[0]], R = plus(Q, u, H), a = (t * t - t2 * t2 + quer * quer) / (2 * quer), W = plus(plus(R, c, -a), u, Math.sqrt(t * t - a * a)), T = [b / Math.tan(phi), b];
+    const zug = [[[0, 0], T, AB], [T, Q, h], [Q, R, h], [R, W, E]].map(([p, q, z]) => { const d = ri(p, q), n = hoch90(d); return { d, n, aussen: [plus(p, n, z), d], e: plus(q, n, z) }; });
+    const halb = [T, Q, R].flatMap((p, i) => { const [x, y] = [zug[i], zug[i + 1]], z = plus(x.n, y.n), frei = Math.atan2(y.d[0] * x.d[1] - y.d[1] * x.d[0], mal(x.d, y.d)); return knabber(p, Math.atan2(z[1], z[0]), Math.max(frei / 2 + 4 * GRAD, 14 * GRAD), x.aussen, y.aussen); });
+    return { n: zug[0].n, d: zug[0].d, T, Q, R, W, halb: [...halb, zug[3].e] };
+  };
+  const sp = ([x, y]) => [x, -y], L = seite(fL, qL, qR, tL, tR), m = seite(fR, sp(qR), sp(qL), tR, tL), R = { T: sp(m.T), Q: qR, R: sp(m.R), halb: m.halb.map(sp), n: sp(m.n) };
+  const q = (l, s) => plus(plus([0, 0], L.n, s), L.d, l), vorn = art === 'aussen', I = [Lm, 0];
+  const kontur = [[0, 0], q(-la, 2), q(-la, AB - 2), q(0, AB), ...L.halb, L.W, ...[...R.halb].reverse(), plus([0, 0], R.n, AB)];
+  // quer: I, Q1 und Q2 liegen gleich hoch (Innenkante läuft durch), die Fläche davor ist waagrecht, das Querblech senkrecht: genau 90°
+  const gef = [links, rechts].map(x => x.w.gef), [ta, tb] = gef.map(g => Math.tan(g * GRAD)), mitte = Math.acos(Math.min(1, 1 / Math.hypot(1, ta) / Math.hypot(1, tb))) / GRAD, kanten = [[[0, 0], I, vorn], [I, qL, vorn], [I, qR, vorn]];
+  for (const s of [L, R]) kanten.push([[0, 0], s.T], [s.T, s.Q], [s.Q, s.R], [s.R, L.W]);
+  kanten.push([qL, qR], [L.R, R.R], [[0, 0], q(0, AB)]);
+  const xs = kontur.map(c => c[0]), ys = kontur.map(c => c[1]);
+  return { kontur, kanten, breite, Lm, X1: Math.min(qL[0], qR[0]), X2: Math.max(L.R[0], R.R[0]), laenge: Math.max(...xs) - Math.min(...xs), quer: 90, mitte, hoch: Math.max(...ys) - Math.min(...ys), schraeg: gef, seiten: [links, rechts].map(x => `Mauer ${zahl(x.w.mauer)}, Kopf ${zahl(attikaProfil(x.w).kopf, 1)}`), punkte: { I, T1: L.T, Q1: qL, R1: L.R, T2: R.T, Q2: qR, R2: R.R, W: L.W } };
 }
 /** Leiste für den geraden Stoß: Breite = 2 Umschläge + Luft + Spiel */
 export function querleiste(w, art = 'attika') {

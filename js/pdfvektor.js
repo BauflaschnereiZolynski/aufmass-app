@@ -140,7 +140,9 @@ export class PdfKontext {
     for (const c of String(t)) w += zeichenBreite(c, s.fett);
     return { width: w * s.groesse / 1000 };
   }
-  fillText(t, x, y) {
+  /** v87: Umriss einer Zahl, damit sie über Linien lesbar bleibt */
+  strokeText(t, x, y) { this.fillText(t, x, y, true); }
+  fillText(t, x, y, umriss = false) {
     t = String(t);
     if (!t) return;
     const s = this._schrift();
@@ -152,7 +154,7 @@ export class PdfKontext {
     if (this.textBaseline === 'top' || this.textBaseline === 'hanging') y += oben * s.groesse;
     else if (this.textBaseline === 'middle') y += (oben - unten) / 2 * s.groesse;
     else if (this.textBaseline === 'bottom' || this.textBaseline === 'ideographic') y -= unten * s.groesse;
-    this.ops.push(`BT /${s.name} ${z(s.groesse)} Tf ${this._fuellZustand()} 1 0 0 -1 ${z(x)} ${z(y)} Tm ${textHex(t)} Tj ET`);
+    this.ops.push(`BT /${s.name} ${z(s.groesse)} Tf ${umriss ? this._strichZustand() + ' 1 Tr' : this._fuellZustand()} 1 0 0 -1 ${z(x)} ${z(y)} Tm ${textHex(t)} Tj${umriss ? ' 0 Tr' : ''} ET`);
   }
 
   // ----- Bild -----
