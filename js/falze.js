@@ -68,8 +68,8 @@ function seite(w, ober) {
     if (w.rueck) { zug([U, s.oben], [0, s.oben], [0, s.oben + w.rueck], [-s.R, s.oben + w.rueck]); s.kanten.push({ p: [[-s.R, s.oben], [0, s.oben]] }); }
     const tw = Math.tan((45 - (w.neigung || 0) / 2) * GRAD); // v88: erste Falte auf der Kantlinie, zweite (90° - Neigung) / 2 darüber (Papierprobe 27.12.2026)
     falte(false, [0, 0], [f, 0]); falte(true, [0, 0], strahl(tw, U, s.oben));
-    const z = strahl(tw, U, s.oben), l = Math.hypot(...z), v = ober ? -3 : 3; // 3 mm am Rand versetzt: am Oberfalz zum Dach, am Unterfalz zur Wand
-    s.zange = [[0, 0], z[0] < U ? [z[0] - v * l / s.oben, s.oben] : [U, Math.min(s.oben, z[1] + v)]];
+    const z = strahl(tw, U, s.oben), v = ober ? -3 : 3; // 3 mm am Rand versetzt: am Oberfalz zum Dach, am Unterfalz zur Wand
+    s.zange = [[0, 0], z[0] < U ? [Math.min(U, z[0] - v), s.oben] : [U, Math.min(s.oben, z[1] + v)]];
     return s;
   }
   const h = w.auf, kopf = h - w.kuerzer;

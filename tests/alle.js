@@ -1147,7 +1147,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const erg = { feld: !!document.getElementById('halteRadieren') };
       // Menü-Befehl als Maus gemeldet, kurz nach dem Stift: schaltet um. Ohne Stiftkontakt (echte Maus): nicht.
       const menue = (typ) => c.dispatchEvent(new PointerEvent('contextmenu', { pointerType: typ, bubbles: true, cancelable: true }));
-      e._knopfZeit = 0; e._knopfTipp = null;
+      e._knopfZeit = 0; e._knopfTipp = null; e._stiftZeit = Date.now();
       menue('mouse');
       erg.maus = e.werkzeug;
       e._knopfZeit = 0; menue('mouse');
@@ -3226,7 +3226,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       aus.fehlt0 = f.loesen(s).offen.length;
       s.l[0] = 3000; s.l[1] = 1200; aus.fehlt1 = f.loesen(s).offen;
       s.h = 2100; let l = f.loesen(s); aus.fertig = [l.offen.length, rund(l.punkte)];
-      s.h = null; s.g[2] = 45; l = f.loesen(s); aus.neigung = rund(l.punkte)[3]; s.g[2] = null; s.l[2] = 2500; l = f.loesen(s); aus.laenge = [l.offen.length, rund(l.punkte)[3]];
+      s.h = null; s.g[2] = 30; l = f.loesen(s); aus.neigung = rund(l.punkte)[3]; s.g[2] = null; s.l[2] = 2500; l = f.loesen(s); aus.laenge = [l.offen.length, rund(l.punkte)[3]];
       // Messungenauigkeit wird gemittelt, ein grober Fehler gemeldet
       s.h = 3206; l = f.loesen(s); aus.knapp = [l.streit.length, l.abweichung > 1]; s.h = 3800; aus.streit = f.loesen(s).streit.includes('Gesamthöhe');
       // Abgetreppt mit Pultdach, nicht spiegelgleich: jede Kante nachmessen
@@ -3237,7 +3237,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       return aus;
     });
     gleich([r.offen, r.weit, r.art, r.gleich, r.fehlt0], [[5, false], 'Bitte an einem Ende des Umrisses weiterzeichnen.', 'wsffs', true, 5], 'Giebel');
-    gleich([r.fehlt1, r.fertig, r.neigung, r.laenge], [[2, 3], [0, [[0, 0], [3000, 0], [3000, 1200], [1500, 2100], [0, 1200]]], [1500, 2700], [0, [1500, 3200]]], 'Maße');
+    gleich([r.fehlt1, r.fertig, r.neigung, r.laenge], [[2, 3], [0, [[0, 0], [3000, 0], [3000, 1200], [1500, 2100], [0, 1200]]], [1500, 2066], [0, [1500, 3200]]], 'Maße');
     gleich([r.knapp, r.streit], [[0, true], true], 'Widerspruch');
     gleich([r.pult0, r.pult], [['wswsfs', null, [4, 5]], [0, [[0, 0], [6000, 0], [6000, 2000], [4000, 2000], [4000, 4000], [0, 3300]]]], 'Pultdach');
     gleich([r.recht, r.nichts], [[0, [[0, 0], [5000, 0], [5000, 2500], [0, 2500]]], null], 'Rechteck');
@@ -3273,6 +3273,16 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.click('#auswahlVerwahrung'); gleich([await p.inputValue('[data-kante="0"]'), await p.inputValue('[data-feld=ansicht]'), await p.isDisabled('#etOk')], ['3', 'gaube', false], 'steht wieder da');
     await p.click('[data-et=weg]'); const k = await ort('k0', [60, -26]); await auf(k, k); wahr(await p.isVisible('#etSchliessen') && await p.isDisabled('#etOk'), 'Umriss wieder offen'); await p.click('#etZurueck'); gleich(await p.inputValue('[data-kante="0"]'), '3', 'Zurück');
     await p.selectOption('[data-feld=formwahl]', 'rechteck'); gleich([await p.inputValue('#etFlaeche [data-feld=b]'), await p.inputValue('#etFlaeche [data-feld=h]')], ['3', '2,1'], 'Größe geht mit'); await p.click('#etAbbrechen');
+  });
+
+  await test('Fassung 88: Grat nur vorschlagen, wenn es ihn gibt, Zangenansatz immer 3 mm versetzt', async () => {
+    const r = await ed(async () => {
+      const E = await import('./js/einteilung.js'), F = await import('./js/falze.js');
+      const schraeg = (x) => { const w = { art: 'dach', form: 'frei', punkte: [[0, 0], [6000, 0], [6000 - x, 5000], [0, 5000]], neigung: 35, oeffnungen: [], details: {}, auto: true }; E.detailsVorschlagen(w); return Object.values(w.details).includes('grat'); };
+      const z = (auf) => { const d = F.falzvorlage({ form: 'wand', ...F.FALZE.wand.standard, neigung: 0, auf }); return d.elemente.find(x => x.zange).punkte[1].map(v => Math.round(v * 10) / 10); };
+      return [schraeg(4000), schraeg(200), z(30)];
+    });
+    gleich(r.slice(0, 2), [true, false], 'Grat flach und steil'); gleich(r[2], [33, 30], 'Zange');
   });
 
   await test('Fassung 88: Dachfläche mit Grat, Falz V2, Zuschnitte der Fassadenprofile', async () => {

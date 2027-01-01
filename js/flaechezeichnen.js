@@ -82,7 +82,7 @@ function bedingungen(s, P) {
       else if (s.art[i] === 's') dazu(vy * d[1] - s.l[i], [[j, 1, vy], [i, 1, -vy]], { mass: `Kante ${i + 1}` });
       else { const l = Math.hypot(...d) || 1, u = [d[0] / l, d[1] / l]; dazu(l - s.l[i], [[j, 0, u[0]], [j, 1, u[1]], [i, 0, -u[0]], [i, 1, -u[1]]], { mass: `Kante ${i + 1}` }); }
     }
-    if (s.art[i] === 'f' && pos(s.g[i])) { const a = vx * Math.sin(s.g[i] * GRAD), b = vy * Math.cos(s.g[i] * GRAD); dazu(b * d[0] - a * d[1], [[j, 0, b], [i, 0, -b], [j, 1, -a], [i, 1, a]], { mass: `Neigung an Kante ${i + 1}` }); }
+    if (s.art[i] === 'f' && pos(s.g[i])) { const a = vx * Math.cos(s.g[i] * GRAD), b = vy * Math.sin(s.g[i] * GRAD); dazu(b * d[0] - a * d[1], [[j, 0, b], [i, 0, -b], [j, 1, -a], [i, 1, a]], { mass: `Neigung an Kante ${i + 1}` }); }
   });
   for (const [k, soll, name] of [[0, s.b, 'Gesamtbreite'], [1, s.h, 'Gesamthöhe']]) if (pos(soll)) {
     const w = s.p.map(q => q[k]), a = w.indexOf(Math.min(...w)), b = w.indexOf(Math.max(...w));

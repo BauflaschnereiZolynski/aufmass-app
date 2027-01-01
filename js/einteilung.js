@@ -93,10 +93,12 @@ export function detailsVorschlagen(w) {
   for (const r of raender(w)) {
     if (w.eigen?.[r.key]) continue;
     const aussen = Math.abs(r.p[0] - L) < 1 || Math.abs(r.p[0] - R) < 1;
-    const d = istFassade(w) ? fassadeVorschlag(r, w, aussen) : r.oeffnung ? (w.oeffnungen[parseInt(r.key.slice(1))].art === 'fenster' ? '' : 'wand') : { unten: 'traufe', oben: 'vorgekantet', schraeg: grat(r) ? 'grat' : '' }[r.art] || '';
+    const d = istFassade(w) ? fassadeVorschlag(r, w, aussen) : r.oeffnung ? (w.oeffnungen[parseInt(r.key.slice(1))].art === 'fenster' ? '' : 'wand') : { unten: 'traufe', oben: 'vorgekantet', schraeg: grat(r) && geht('grat', w, r) ? 'grat' : '' }[r.art] || '';
     if (d) w.details[r.key] = d; else delete w.details[r.key];
   }
 }
+/** Gibt es dieses Falzdetail an diesem Rand bei dieser Neigung? Sonst wird es nicht vorgeschlagen */
+const geht = (form, w, r) => { try { detailWerte(form, w.neigung, r); return true; } catch { return false; } };
 /** Grat zur Traufe im Grundriss aus dem Winkel des Randes in der Dachfläche */
 const gratBeta = (r, neigung) => Math.round(Math.atan(Math.abs((r.q[1] - r.p[1]) / (r.q[0] - r.p[0])) * Math.cos(neigung * GRAD)) / GRAD * 10) / 10;
 /** Alle Falzdetails einer Dachfläche mit ihren Maßen, jedes einmal */
