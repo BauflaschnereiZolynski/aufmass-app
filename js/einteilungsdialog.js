@@ -33,7 +33,7 @@ const FELDER = {
   wind: [['gebHoehe', 'Gebäudehöhe', 'm', 1], ['gebLaenge', 'Gebäudelänge', 'm', 1000], ['gebBreite', 'Gebäudebreite', 'm', 1000], ['fest', 'Länge Festhaftbereich', 'm', 1000], ['haftlast', 'Last je Haft', 'N', 1], ['haftMax', 'Größter Haftabstand', 'mm', 1]],
 };
 
-export function einteilungsdialog({ editor, toast }) {
+export function einteilungsdialog({ editor, toast, schablonen }) {
   const dlg = $('dlgEinteilung'), bild = $('etBild'), ctx = bild.getContext('2d');
   let w = null, ziel = null, plan = null, sicht = null, gewaehlt = null, zug = null, einbau = null, vorab = null, felder = [];
   const fassade = () => w.art === 'fassade', chips = new Map();
@@ -367,6 +367,7 @@ export function einteilungsdialog({ editor, toast }) {
   new ResizeObserver(() => { if (dlg.open && w && !zug) zeichnen(); }).observe(bild);
 
   $('etAbbrechen').onclick = () => dlg.close();
+  $('etSchablonen').onclick = () => schablonen(w.art); // v85: auf Zuruf, die Einteilung bleibt offen
   $('etOk').onclick = () => {
     if (!plan) return;
     dlg.close();

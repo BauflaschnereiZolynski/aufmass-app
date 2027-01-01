@@ -120,6 +120,7 @@ dialog.gross { width: min(1100px, 96vw); max-height: 92vh; padding: 20px; border
 
 /* Auswählen, Löschen, Verschieben */
 .dateien a.gewaehlt { border-color: var(--blau); background: var(--blau-hell); box-shadow: inset 0 0 0 2px var(--blau); }
+.aktionen .gruppe { align-self: center; margin-left: 10px; padding-left: 16px; border-left: 1px solid #cbd2d9; font-size: 14px; font-weight: 600; color: var(--grau); }
 .aktionen .zahl { align-self: center; font-size: 14px; font-weight: 600; }
 .aktionen button.rot { border-color: #b91c1c; color: #b91c1c; }
 .aktionen button:disabled { opacity: .45; }

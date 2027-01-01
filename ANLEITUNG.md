@@ -182,6 +182,7 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - Bausteine: `js/attika.js` (Rechnung), `js/attikabild.js` (Plan, Liste, Abwicklungen), `js/attikadialog.js` (Fenster).
 
 ## Fassung 84 (01.01.2027)
+("Templates" heißen seit Fassung 85 "Vorlagen", Auswahl im Dashboard.)
 - **Überstand an der Attika:** Zwei Felder direkt neben der Mauerdicke, außen und innen. Innen gilt der Wert von außen, bis dort etwas eingetragen ist. Kopfbreite, Zuschnitt, Ecken, Leisten und Halter rechnen damit. Unter 20 mm kommt eine Warnung.
 - **Eigener Standard:** In den Templates speichert "Als meinen Standard speichern" die geänderten Zugaben und Umschläge, sie stehen beim nächsten Mal so da. Baumaße bleiben leer. "Werkszustand" nimmt den eigenen Standard zurück. Abgelegt in SharePoint `10_Vorlagen/Aufmass_App/Eigene_Standards.json`, gilt also auf allen Geräten, je Template zählt die neueste Fassung. Vorhandene Zeichnungen ändern sich nicht. Falzdetails am Rand einer Einteilung rechnen weiter mit den Maßen ab Werk.
 - **Neues Aufmaß und Neu:** Erst wird die Zeichnung auf dem Blatt gesichert, dann kommt ein leeres Blatt, auch in derselben Mappe. Gefragt wird nur, wenn sie nicht nach SharePoint kam.
@@ -190,3 +191,12 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - **Winkel nur als ganze Zahl:** Biegewinkel aufgerundet, Anrisswinkel auf Abwicklungen kaufmännisch gerundet. Eingetippte Kommawinkel rundet die App auf. Die Form und die DXF bleiben genau. Die Dachneigung steht so da, wie sie eingegeben wurde.
 - **Zeichnungen größer:** 1 cm Blech = 5 mm auf dem Blatt (vorher 2 mm), Vorlagen ohne Maße 100 mm groß. Was nicht aufs Blatt passt, wird nur so weit verkleinert, dass es passt. Die Maßzahlen bleiben gleich groß. Gilt auch für eigene Vorlagen und die Kantteile der Attika. Gespeicherte Aufmaße bleiben, wie sie sind.
 - Bausteine: `js/eigenstandard.js`. VERALTET: `js/dwg.js`.
+
+## Fassung 85 (01.01.2027)
+- **Neues Blatt sofort leer:** Bei "Aufmaßblatt", "Neu", Einzeichnen und Weiterbearbeiten ist die vorige Zeichnung nicht mehr zu sehen. Sie wird zuerst auf dem Gerät gesichert und dann im Hintergrund hochgeladen (Warteschlange, auch ohne Netz). Gefragt wird nur noch, wenn kein Projektordner gewählt ist oder in einen Plan eingezeichnet wurde.
+- **Vorlagen im Dashboard:** Attika, Dachfläche und Fassade wählt man im Ordner "04 Aufmaß" aus. Der Knopf "Templates" in der Zeichen-App ist weg (VERALTET: alle Hinweise darauf weiter oben). Der Knopf "Vorlagen" mit den einfachen Profilen heißt jetzt "Kantprofile". Kantschablonen ruft man in der Vorlage über "Kantschablone" auf.
+- **Attika selbst zeichnen:** Rechts mit dem Stift zeichnen, am Stück oder Wand für Wand. Die App macht die Linien gerade (90° und 45°), schließt den Umlauf und legt außen und innen fest. "Außen / innen tauschen" dreht das um. Längen links oder direkt im Plan eintragen. Antippen markiert dieselbe Wand links und rechts. "Radieren" nimmt Wände und Hauswände weg, "Zurück" macht den letzten Schritt rückgängig. Eintippen ohne Zeichnen geht weiter.
+- **Hauswand:** Endet die Attika an einer gezeichneten Hauswand, wird das Blech dort hochgekantet. Läuft sie daran entlang, wird dieses Stück ein Wandanschlussblech (eigenes Profil, eigene Abwicklung, eigene Position in der Kantliste).
+- **Anschlusshöhe:** Vorgabe aus der Klempnerfachregel 03/2020, 4.9.1, Tabelle 16, seitlicher Anschluss: unter 5° Gefälle 150 mm, 5° bis unter 22° 100 mm, ab 22° 80 mm, gemessen rechtwinklig zum Kopf. Die Übertragung auf die Attika ist eine Annahme. Überschreibbar, zu niedrig wird gemeldet. Kappleiste: Länge und Stückzahl der Befestigung (alle 250 mm), überdeckt mindestens 30 mm.
+- **Zeichnet die App noch nicht:** Schiebleisten an der Ecke zur Hauswand und am Übergang zum Wandanschlussblech, die Kappleiste als Kantteil, Halter für das Wandanschlussblech.
+- Bausteine: `js/attikazeichnen.js` (Striche deuten, Hauswand, Radieren), dazu `js/attika.js`, `js/attikabild.js`, `js/attikadialog.js`.

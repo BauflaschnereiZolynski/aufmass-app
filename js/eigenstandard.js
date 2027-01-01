@@ -45,7 +45,7 @@ export async function abgleichen() {
       }
     }
     standards = zusammen(neu, standards);
-    await speicher.schreiben('eigeneStandards', standards);
+    await speicher.schreiben('eigeneStandards', standards).catch(() => {}); // v85: in SharePoint steht es, die Kopie auf dem Gerät folgt beim nächsten Abgleich
     return true;
   }
 }

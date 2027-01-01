@@ -48,6 +48,10 @@ svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width:
 
 .flaeche { position: fixed; top: var(--kopf); left: var(--leiste); right: 0; bottom: 0; }
 #blatt { width: 100%; height: 100%; display: block; touch-action: none; }
+/* v85: neutrales Blatt, bis das neue steht */
+.blattDecke { position: absolute; inset: 0; z-index: 5; background: #fff; display: flex; align-items: center; justify-content: center; color: #6b7380; font-size: 20px; }
+.blattDecke[hidden] { display: none; }
+.verdeckt #skizzenName, .verdeckt #btnOrdner { color: transparent; }
 
 .dlg { border: 0; border-radius: 14px; padding: 18px 20px; width: min(560px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,0.3); }
 .dlg.gross { width: min(760px, 96vw); height: min(86vh, 900px); display: none; flex-direction: column; }
@@ -359,10 +363,6 @@ p.kantHinweisZeile { max-width: none; margin: 8px 0; }
 .stdLeiste .stdInfo { width: 40px; min-height: 40px; padding: 0; border-radius: 50%; font-weight: 700; font-style: italic; }
 .stdLeiste ul { flex-basis: 100%; margin: 4px 0; padding-left: 18px; max-height: 26vh; overflow-y: auto; }
 .stdGeaendert { background: #ffe9d1 !important; border-color: #d9822b !important; }
-.tplFlaechen { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.tplFlaechen button { padding: 18px 12px; gap: 6px; }
-.tplFlaechen b { font-size: 20px; color: var(--blau); }
-.tplFlaechen small { font-size: 14px; }
 :is(#etHinweise, #atHinweise) { max-height: 25vh; overflow-y: auto; }
 :is(#etHinweise, #atHinweise) p { margin: 3px 0; padding: 5px 10px; border-radius: 6px; font-size: 15px; background: var(--hell); }
 :is(#etHinweise, #atHinweise) .et-warnung { background: #ffe89a; color: #3d2e00; border-left: 4px solid #e0a800; }
@@ -383,7 +383,13 @@ p.kantHinweisZeile { max-width: none; margin: 8px 0; }
 .etRand .filter { margin: 0; }
 @media (max-width: 860px) { .etTeile { display: flex; flex-direction: column; overflow-y: auto; } .etAngaben, .etRechts { overflow: visible; flex: none; } .etPlan { flex: none; height: 46vh; } .etRechts { order: -1; } }
 
-.atWand.aktiv { border-color: var(--akzent); background: #eef4fb; }
+.atWand.aktiv { border: 3px solid #d97706; padding: 4px 8px; background: #fff6ea; }
+.atWand .keilRaster label:nth-child(3):last-child { grid-column: 1 / -1; }
+.etMass.aktiv { border: 3px solid #d97706; }
+.atWerkzeug { display: flex; flex-wrap: wrap; gap: 6px; }
+.atWerkzeug button { min-height: 42px; padding: 4px 12px; font-size: 15px; }
+.atWerkzeug button.aktiv { background: #dbe8f7; border-color: var(--akzent); color: var(--blau); font-weight: 600; }
+#atHauswand { margin-top: 8px; }
 .atWand .etZeile b { flex: 1; }
 
 /* v81: Teilung als Anzahl, Namen der Grundriss-Seiten, andere Maße auf einer Länge */

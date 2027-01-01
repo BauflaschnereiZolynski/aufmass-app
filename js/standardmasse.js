@@ -19,7 +19,7 @@ export const QUELLEN = {
   attika: {
     ueber: ['R', 'Klempnerfachregel, Tabelle 18, mindestens 20 mm'], ueberInnen: ['R', 'Klempnerfachregel, Tabelle 18, mindestens 20 mm'], aussen: ['R', 'Klempnerfachregel, Tabelle 18, bis 20 m Gebäudehöhe'], innen: ['R', 'Klempnerfachregel, Tabelle 18, bis 20 m Gebäudehöhe'],
     um: ['S', '25 mm, 30.12.2026'], rueck: ['S', 'Entwurf V7, 30.12.2026'], gef: ['S', '5° Gefälle nach innen'], leiste: ['S', '25 mm, 30.12.2026'], luft: ['S', '10 mm Luft am geraden Stoß'],
-    max: ['S', 'selten über 5,5 m, 30.12.2026'], maxEck: ['R', 'Klempnerfachregel, Tabelle 19'], last: ['R', 'Barth, Konstruktionshilfe Mauerabdeckungen, Schraube 20 mm von vorn'],
+    anschluss: ['R', 'Klempnerfachregel, Tabelle 16, seitlicher Anschluss'], max: ['S', 'selten über 5,5 m, 30.12.2026'], maxEck: ['R', 'Klempnerfachregel, Tabelle 19'], last: ['R', 'Barth, Konstruktionshilfe Mauerabdeckungen, Schraube 20 mm von vorn'],
   },
   kamin: { auf: ['S', 'Anschlusshöhe 150 mm, 25.12.2026'], ueber: RZ, abfall: RZ, wasserfalz: ['S', '20 mm, 25.12.2026'], einhang: RZ, umschlag: KME, radius: ['S', '90 mm, nie unter 80'] },
 };
@@ -37,7 +37,7 @@ export function standardleiste(felder, eigene = null) {
   el.className = 'stdLeiste';
   const text = document.createElement('span'), zurueck = knopf('Standardmaße zurück', 'Alle geänderten Standardmaße wieder auf den Standard setzen'), info = knopf('i', 'Woher die Standardmaße kommen'), liste = document.createElement('ul');
   zurueck.className = 'klein stdZurueck'; info.className = 'stdInfo'; info.setAttribute('aria-expanded', 'false'); liste.hidden = true;
-  const merken = knopf('Als meinen Standard speichern', 'Diese Maße gelten ab jetzt für jedes neue Template dieser Art'), werk = knopf('Werkszustand', 'Eigenen Standard entfernen, es gelten wieder die mitgelieferten Maße');
+  const merken = knopf('Als meinen Standard speichern', 'Diese Maße gelten ab jetzt für jede neue Vorlage dieser Art'), werk = knopf('Werkszustand', 'Eigenen Standard entfernen, es gelten wieder die mitgelieferten Maße');
   merken.className = 'klein stdMerken'; werk.className = 'klein stdWerk'; merken.hidden = werk.hidden = true;
   el.append(text, zurueck, merken, werk, info, liste);
   // Nur was vom Werkszustand abweicht, wird gespeichert
@@ -51,7 +51,7 @@ export function standardleiste(felder, eigene = null) {
     eigene.neu?.(); pruefen();
     eigene.toast(fehler ? 'Der Standard ließ sich nicht speichern.' : meldung + (ok ? ' Gilt auch auf den anderen Geräten.' : ' Liegt auf diesem Gerät, SharePoint folgt beim nächsten Start mit Anmeldung.'));
   };
-  merken.onclick = () => sichern(teile().filter(neuer), abweichend, 'Als dein Standard gespeichert, gilt für jedes neue Template dieser Art.');
+  merken.onclick = () => sichern(teile().filter(neuer), abweichend, 'Als dein Standard gespeichert, gilt für jede neue Vorlage dieser Art.');
   const anders = (f) => wert(f.input.value) !== wert(alsText(f.standard));
   const setzen = (l) => { for (const f of l) { f.input.value = alsText(f.standard); f.input.dispatchEvent(new Event('input', { bubbles: true })); } };
   // Felder, die auf dem eigenen Standard standen, zeigen danach gleich das Maß ab Werk. Von Hand geänderte bleiben.
