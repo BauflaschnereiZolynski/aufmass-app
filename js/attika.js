@@ -189,6 +189,7 @@ function eckleisteSchraeg(w, art, links, rechts, [fL, fR]) {
   const sp = ([x, y]) => [x, -y], L = seite(fL, qL, qR, tL, tR), m = seite(fR, sp(qR), sp(qL), tR, tL), R = { T: sp(m.T), Q: qR, R: sp(m.R), halb: m.halb.map(sp), n: sp(m.n) };
   const q = (l, s) => plus(plus([0, 0], L.n, s), L.d, l), vorn = art === 'aussen', I = [Lm, 0];
   const kontur = [[0, 0], q(-la, 2), q(-la, AB - 2), q(0, AB), ...L.halb, L.W, ...[...R.halb].reverse(), plus([0, 0], R.n, AB)];
+  // quer: I, Q1 und Q2 liegen gleich hoch (Innenkante läuft durch), die Fläche davor ist waagrecht, das Querblech senkrecht: genau 90°
   const gef = [links, rechts].map(x => x.w.gef), [ta, tb] = gef.map(g => Math.tan(g * GRAD)), mitte = Math.acos(Math.min(1, 1 / Math.hypot(1, ta) / Math.hypot(1, tb))) / GRAD, kanten = [[[0, 0], I, vorn], [I, qL, vorn], [I, qR, vorn]];
   for (const s of [L, R]) kanten.push([[0, 0], s.T], [s.T, s.Q], [s.Q, s.R], [s.R, L.W]);
   kanten.push([qL, qR], [L.R, R.R], [[0, 0], q(0, AB)]);

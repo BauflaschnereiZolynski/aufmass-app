@@ -90,10 +90,11 @@ export function detailSvg(d) {
 
 /**
  * Faktor von den Punkten der Vorlage auf das Blatt. v84 (Stefan, 01.01.2027: Zeichnungen größer im Verhältnis zu den Maßzahlen):
- * Mit Maßen 1 cm Blech = 5 mm auf dem Blatt, ohne Maße mindestens 100 mm groß. Eigene Vorlagen nie kleiner als gezeichnet
+ * v87 (Stefan, 01.01.2027): Mittelmaß zwischen vorher (2 mm, 40 mm) und v84 (5 mm, 100 mm).
+ * Mit Maßen 1 cm Blech = 3,5 mm auf dem Blatt, ohne Maße mindestens 70 mm groß. Eigene Vorlagen nie kleiner als gezeichnet
  * (d.groesse = größte Ausdehnung in Blatteinheiten), alle höchstens so groß, dass sie mit ihren Maßen aufs Blatt passen.
  */
-export const VORLAGE_JE_CM = 50, VORLAGE_OHNE = 1000, VORLAGE_MAX = [2400, 1300]; // Blatteinheiten, 10 = 1 mm
+export const VORLAGE_JE_CM = 35, VORLAGE_OHNE = 700, VORLAGE_MAX = [2400, 1300]; // Blatteinheiten, 10 = 1 mm
 export function vorlageFaktor(d) {
   const teile = detailTeile(d), alle = teile.flatMap(t => t.punkte), xs = alle.map(p => p[0]), ys = alle.map(p => p[1]);
   const b = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), gross = Math.max(b, h) || 1;

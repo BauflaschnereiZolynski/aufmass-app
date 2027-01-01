@@ -189,7 +189,7 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - **Alle zwei Minuten:** Gibt es Änderungen und ruht der Stift, geht die bearbeitbare Zeichnung nach SharePoint (Unterordner "Zeichnungen"). PDF und CAD entstehen wie bisher beim Speichern und Verlassen. Nicht bei Einzeichnungen in einen Plan, ohne Netz, ohne Anmeldung und bei offenem Fenster. Wird beim Speichern eine andere Bezeichnung eingetragen, benennt die App die Datei um.
 - **Nur noch DXF:** Zu jeder DXF gibt es eine PDF mit demselben Namen. Beides und die Schablonen 1:1 liegen im Unterordner "CAD", im Aufmaß-Ordner steht nur das Aufmaß. VERALTET sind alle Hinweise auf DWG in dieser Anleitung. Vorhandene DWG- und DXF-Dateien bleiben liegen.
 - **Winkel nur als ganze Zahl:** Biegewinkel aufgerundet, Anrisswinkel auf Abwicklungen kaufmännisch gerundet. Eingetippte Kommawinkel rundet die App auf. Die Form und die DXF bleiben genau. Die Dachneigung steht so da, wie sie eingegeben wurde.
-- **Zeichnungen größer:** 1 cm Blech = 5 mm auf dem Blatt (vorher 2 mm), Vorlagen ohne Maße 100 mm groß. Was nicht aufs Blatt passt, wird nur so weit verkleinert, dass es passt. Die Maßzahlen bleiben gleich groß. Gilt auch für eigene Vorlagen und die Kantteile der Attika. Gespeicherte Aufmaße bleiben, wie sie sind.
+- **Zeichnungen größer (VERALTET, Maße siehe Fassung 87):** 1 cm Blech = 5 mm auf dem Blatt (vorher 2 mm), Vorlagen ohne Maße 100 mm groß. Was nicht aufs Blatt passt, wird nur so weit verkleinert, dass es passt. Die Maßzahlen bleiben gleich groß. Gilt auch für eigene Vorlagen und die Kantteile der Attika. Gespeicherte Aufmaße bleiben, wie sie sind.
 - Bausteine: `js/eigenstandard.js`. VERALTET: `js/dwg.js`.
 
 ## Fassung 85 (01.01.2027)
@@ -208,6 +208,7 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - **Zurück:** führt in den Ordner, aus dem das Aufmaß geöffnet wurde (Dashboard ab Fassung 41).
 
 ## Fassung 87 (01.01.2027)
+- **Größe der Zeichnungen:** Mittelmaß zwischen vorher und Fassung 84: 1 cm Blech = 3,5 mm auf dem Blatt, Vorlagen ohne Maße 70 mm groß. Maßzahlen bleiben gleich groß, gespeicherte Aufmaße unverändert.
 - **Eckleiste zwischen ungleich breiten Wänden berichtigt:** Die Kantlinie zum Querblech läuft schräg zur Gehrung, damit das Querblech an beiden Schenkeln anliegt. Je Seite liegt sie b / tan(Gehrungswinkel) hinter dem Eckpunkt (b = halbe Leistenbreite), die Mitte endet im Eckpunkt. Fassung 86 kantete rechtwinklig zur Gehrung: bei Mauer 20 auf 50 cm rund 38 mm Spalt auf der einen und 16 mm Überschneidung auf der anderen Seite.
 - **Umschlag am spitzen Ende der Gehrung:** beginnt erst dort, wo er zurückgelegt auf dem eigenen Blech bleibt (Umschlag / tan(Gehrungswinkel)).
 - **Maße für die Fertigung von Hand:** Jede Eckleiste steht im PDF mit allen Kantpunkten ab dem vorspringenden Eckpunkt. Daneben beide Enden vergrößert, mit Kantenlängen, Anrisswinkeln (eine Nachkommastelle) und Biegewinkeln.

@@ -728,12 +728,12 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await lang('Ortgangbekleidung');
     await p.click('#profilForm');
     gleich(await p.locator('#winkelTabelle tr').count(), 5, 'vier Schenkel und die Kopfzeile');
-    // echte Maße eintragen: die Zeichnung richtet sich danach (1 cm = 2 mm Zeichnung)
+    // echte Maße eintragen: die Zeichnung richtet sich danach (1 cm = 3,5 mm Zeichnung)
     for (const [n, wert] of [[1, '2'], [2, '10'], [3, '2,5']]) {
       await zeile(n).locator('input[data-art="mass"]').fill(wert);
       await zeile(n).locator('input[data-art="mass"]').blur();
     }
-    gleich(await zeile(2).locator('input[type="text"]').nth(1).inputValue(), '50', 'Zeichnung folgt dem Maß, v84: 1 cm = 5 mm');
+    gleich(await zeile(2).locator('input[type="text"]').nth(1).inputValue(), '35', 'Zeichnung folgt dem Maß, v87: 1 cm = 3,5 mm');
     // letzten Schenkel entfernen, einen neuen am Ende und einen am Anfang anfügen
     await zeile(4).locator('button.schenkelWeg').click();
     gleich(await p.locator('#winkelTabelle tr').count(), 4, 'Schenkel entfernt');
@@ -939,7 +939,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const sp2 = e.elemente[0].ohneMass.map(i => Math.round(Math.hypot(q2[i + 1][0] - q2[i][0], q2[i + 1][1] - q2[i][1])));
       return { vor, lang: Math.round(Math.hypot(q2[1][0] - q2[0][0], q2[1][1] - q2[0][1]) / Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) * 10) / 10, sp2 };
     });
-    gleich(r.vor, { n: 1, punkte: 6, breite: 1000, spalte: [36, 18] }, 'eingefügte Vorlage');
+    gleich(r.vor, { n: 1, punkte: 6, breite: 700, spalte: [36, 18] }, 'eingefügte Vorlage');
     gleich(r.sp2, [36, 18], 'Spalt nach dem Vergrößern');
   });
 
@@ -2456,7 +2456,8 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
 
   await test('Fassung 81: Namen der Seiten wandern mit, andere Maße auf einer Länge werden Position 1a', async () => {
     await leeren(); await attika();
-    const seite = (i) => ed((i) => { const e = window.aufmassApp.editor; e._massFragen({ el: e.elemente[1], i, seite: true }); }, i);
+    // das Fenster setzt den Cursor nach 50 ms ins Maßfeld: erst danach schreiben, sonst landet der Name im Maß
+    const seite = async (i) => { await ed((i) => { const e = window.aufmassApp.editor; e._massFragen({ el: e.elemente[1], i, seite: true }); }, i); await p.waitForTimeout(120); };
     await seite(0); await p.fill('#massName', 'Traufe links'); await p.click('#massOk');
     await seite(1); await p.click('#massNamen button >> text=OG'); await p.click('#massAnders');
     await p.waitForSelector('#dlgAnders[open]');
@@ -3322,14 +3323,14 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const wand = (l, ecke = 'aussen') => ({ l, ecke, winkel: 90 });
       e.verwahrungSetzen({ ...A.ATTIKA_STANDARD, mauer: 300, zu: false, waende: [wand(6000), wand(5000, 'ende')] }, null, 'attika', A.attikaTeile?.(A.attikaRechnen({ ...A.ATTIKA_STANDARD, mauer: 300, waende: [wand(6000), wand(5000, 'ende')] })));
       const l = await a.dateienErzeugen(true), kurz = (x) => x.name.replace(/^Aufmass .*?(Attika.*?)? ?\d{4}-\d\d-\d\d/, '$1');
-      const g = D.DETAILS.map(d => { const t = D.vorlageTeile(d).flatMap(x => x.punkte), b = Math.max(...t.map(q => q[0])) - Math.min(...t.map(q => q[0])), h = Math.max(...t.map(q => q[1])) - Math.min(...t.map(q => q[1])); return Math.max(b, h) >= 990 && b <= 2410 && h <= 1310; });
+      const g = D.DETAILS.map(d => { const t = D.vorlageTeile(d).flatMap(x => x.punkte), b = Math.max(...t.map(q => q[0])) - Math.min(...t.map(q => q[0])), h = Math.max(...t.map(q => q[1])) - Math.min(...t.map(q => q[1])); return Math.max(b, h) >= 690 && b <= 2410 && h <= 1310; });
       const mass = D.vorlageFaktor({ punkte: [[0, 0], [100, 0], [100, 50]], masse: { 0: 10, 1: 5 } }), riese = D.vorlageFaktor({ punkte: [[0, 0], [100, 0]], masse: { 0: 90 } });
       const texte = [K.kaminkeil({ ecke: 'rechts', modus: 'cm', neigung: 12.5, breite: 47, keilhoehe: 11, keiltiefe: 13, aufkantung: 15, dachblech: 25, ueberstand: 20, frei: 8, radius: 6, blech: 0.7, zugabe: Object.fromEntries(['oben', 'seite', 'dach', 'rand'].map(k => [k, { art: 'ohne' }])) }), (await import('./js/fensterbank.js')).fensterbank({ ...{ laenge: 126, ausladung: 21, tropfkante: 4, umschlag: 1.5, saum: 1, hinten: 2.5, seite: 1.5 }, neigung: 7.5 }), (await import('./js/falze.js')).falzvorlage({ form: 'wand', ...(await import('./js/falze.js')).FALZE.wand.standard, neigung: 22.5 })]
         .flatMap(d => d.elemente.filter(x => x.typ === 'text').map(x => x.text)).filter(t => /\d,\d+°/.test(t) && !/Dachneigung|Neigung/.test(t));
       return { haupt: l.filter(x => !x.unter).map(kurz), cad: l.filter(x => x.unter === 'CAD').map(kurz), alle: g.every(Boolean), mass, riese, texte };
     });
     gleich([r.haupt, r.cad], [['.pdf'], ['Attika.dxf', 'Attika.pdf', 'Attika Bleche.dxf', 'Attika Bleche.pdf']], 'Dateien');
-    gleich([r.alle, r.mass, r.riese, r.texte], [true, 5, 24, []], 'Größe und Winkel');
+    gleich([r.alle, r.mass, r.riese, r.texte], [true, 3.5, 24, []], 'Größe und Winkel');
     // Kommawinkel eintippen: aufgerundet auf ganze Grad
     await leeren();
     await ed(() => { const e = window.aufmassApp.editor; e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8 }]); window.aufmassApp.test.massDialog({ winkelVon: e.elemente[0], ecke: 1, wert: 90 }); });
