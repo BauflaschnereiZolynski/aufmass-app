@@ -1,6 +1,6 @@
 // Verwahrung "Kaminkeil" (Gefällekeil hinter dem Kamin, ein Blech, alle vier Kanten laufen in eine Ecke).
 // Rechnet aus den Maßen am Bau die Abwicklung und liefert sie als Linien, Bögen und Texte in mm (y nach oben).
-// Dieselben Elemente gehen aufs Blatt, ins PDF, in die DXF und in die DWG. Rechenweg geprüft gegen die Excel "Multilang"
+// Dieselben Elemente gehen aufs Blatt, ins PDF und in die DXF. Rechenweg geprüft gegen die Excel "Multilang"
 // (Winkel) und ein 3D-Modell (23.12.2026). Keine Standardmaße: Jedes Maß wird bei jedem Detail abgefragt (Stefan, 23.12.2026).
 
 import { fensterbank } from './fensterbank.js';
@@ -63,7 +63,7 @@ export function kaminkeilWinkel(w) {
     if (!(w.rueckwinkel < 90)) throw new Error('Der Winkel Kaminrückseite muss unter 90° liegen.');
     const a = Math.sin(P), b = Math.cos(P) * Math.sin(A), v = Math.cos(W) / Math.hypot(a, b);
     if (Math.abs(v) > 1) {
-      throw new Error(`Diese Winkel gibt es bei ${zahl(w.neigung)}° Dachneigung nicht: Der Winkel Keil muss mindestens ${zahl(Math.ceil(Math.acos(Math.hypot(a, b)) / GRAD * 10) / 10)}° haben.`);
+      throw new Error(`Diese Winkel gibt es bei ${zahl(w.neigung).replace(',0', '')}° Dachneigung nicht: Der Winkel Keil muss mindestens ${Math.ceil(Math.acos(Math.hypot(a, b)) / GRAD)}° haben.`);
     }
     // zwei Winkel passen rechnerisch; wie in der Excel gilt der größere (tieferer Keil), der kleinere nur, wenn es den anderen nicht gibt
     const tief = [1, -1].map(z => Math.atan2(b, a) + z * Math.acos(v)).find(x => x > 0.001 && x < Math.PI / 2 - 0.001);
@@ -98,7 +98,7 @@ const schneidet = (a, b, c, d) => {
 
 /**
  * Fertige Abwicklung.
- * @returns {{elemente:Array, winkel:Object, rahmen:Object, korrektur:boolean, kontur:Array}} elemente in mm, siehe dwg.js
+ * @returns {{elemente:Array, winkel:Object, rahmen:Object, korrektur:boolean, kontur:Array}} elemente in mm
  */
 export function kaminkeil(w) {
   const fehlt = fehlendeAngaben(w);
@@ -192,14 +192,14 @@ export function kaminkeil(w) {
     el.push({ typ: 'bogen', ebene: 'MASSE', x: 0, y: 0, r, von: a % (2 * Math.PI), bis: b % (2 * Math.PI) });
     // Winkel der schmalen freien Fläche außen vor die Innenecke, sonst steht er auf den Kantlinien
     const wo = a === w4 ? plus(ecke, r2((a + b) / 2), R * 0.42 + 2.2 * H) : mal(r2((a + b) / 2 + (a === w3 ? 0.3 : 0)), r + 2.4 * H);
-    text(zahl((b - a) / GRAD) + '°', wo, 0, 'MASSE');
+    text(Math.round((b - a) / GRAD) + '°', wo, 0, 'MASSE');
   }
   text('Kaminrückseite', [-B * 0.62, h + AUF * 0.5]);
   text('Keil', mal(r2((w2 + w3) / 2), Math.min(laenge(Q), laenge(Rf)) * 0.9), lesbar((w2 + w3) / 2));
   text('Dachfläche', D(B * 0.45, t + DACH * 0.45));
   [kt, Q, Rf, F].forEach((p, i) => {
     const l = laenge(p), d = mal(p, 1 / l), n = [-d[1], d[0]], b = k.biegung[i];
-    text(`K${i + 1} ${zahl(Math.abs(b))}° ${b > 0 ? 'auf' : 'ab'}`, plus(mal(d, Math.min(l * (i ? 0.62 : 0.72), l - 4.6 * H)), n, (i % 2 ? -1.07 : 1.07) * H), lesbar(Math.atan2(d[1], d[0])), 'TEXT', H * 0.86);
+    text(`K${i + 1} ${Math.ceil(Math.abs(b) - 0.15)}° ${b > 0 ? 'auf' : 'ab'}`, plus(mal(d, Math.min(l * (i ? 0.62 : 0.72), l - 4.6 * H)), n, (i % 2 ? -1.07 : 1.07) * H), lesbar(Math.atan2(d[1], d[0])), 'TEXT', H * 0.86);
   });
   if (w.ecke === 'links') { // spiegeln, Schrift bleibt lesbar
     for (const e of el) {
@@ -214,7 +214,7 @@ export function kaminkeil(w) {
     if (e.punkte) e.punkte.forEach(p => fasse(p[0], p[1]));
     if (e.typ === 'text') { const b = e.text.length * e.hoehe * 0.42, c = Math.abs(Math.cos(e.winkel)), q = Math.abs(Math.sin(e.winkel)); fasse(e.x - b * c - H / 2, e.y - b * q - H / 2); fasse(e.x + b * c + H / 2, e.y + b * q + H / 2); }
   }
-  const angaben = `Dachneigung ${zahl(w.neigung)}°, Kaminbreite ${cm(B)}, Keilhöhe ${cm(h)}, Keiltiefe ${cm(t)}, Aufkantung ${cm(AUF)}, Dachblech ${cm(DACH)}, Überstand ${cm(UEB)}, freie Fläche ${cm(FL)}, Radius ${cm(R)}`;
+  const angaben = `Dachneigung ${zahl(w.neigung).replace(',0', '')}°, Kaminbreite ${cm(B)}, Keilhöhe ${cm(h)}, Keiltiefe ${cm(t)}, Aufkantung ${cm(AUF)}, Dachblech ${cm(DACH)}, Überstand ${cm(UEB)}, freie Fläche ${cm(FL)}, Radius ${cm(R)}`;
   const zugText = ZUGABEN.filter(([n]) => zug(n)).map(([n, name]) => `${name} ${w.zugabe[n].art} ${cm(zug(n))}`);
   const zeilen = [`Kaminkeil, Kaminecke ${w.ecke}, Sichtseite. Maße in cm am Bau, Zeichnung in mm. auf = zur Sichtseite`, angaben,
     'Zugaben: ' + (zugText.join(', ') || 'keine'),

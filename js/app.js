@@ -1,16 +1,17 @@
 // Aufmaß-App: verbindet Zeichenfläche, Bedienleiste und SharePoint.
 
 import { Editor, STAERKEN, INFO_KNOPF } from './editor.js';
-import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor, zugPfad } from './details.js';
+import { DETAILS, DETAIL_TYPEN, detailPunkte, detailTeile, detailSvg, vorlageFaktor, vorlageTeile, VORLAGE_JE_CM, zugPfad } from './details.js';
 import { zahlAus, summeAus, schenkelStrecke, meterAus, meterText, seiteText, abschnitteText, laengeAus, laengeText, laengeGesamt, laengeEingabe, lageZusatz, kannBauteil, istUmriss } from './zuschnitt.js';
 import { tafelTitel, tafelGroesse, tafelZeichnen } from './tafelbild.js';
 import { BAENDER_STANDARD, einstellung, teilen, wunschLesen, wunschSetzen, wunschVon, anzahlVon, anzahlSetzen, stueckeText, laengeMm, breiteText, bandText } from './verschnitt.js';
 import * as hs from './handschrift.js';
 import * as profile from './profile.js';
-import { zugZuSchenkeln, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, UMSCHLAG_AB, WINKEL_MAX, meterstabZuGrad, gradZuMeterstab, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
+import { zugZuSchenkeln, biegewinkelText, schenkelZuZug, schenkelSegmente, zuegeVerbinden, knickAendern, UMSCHLAG_AB, WINKEL_MAX, meterstabZuGrad, gradZuMeterstab, PLAN_SPALT, PLAN_GRENZE } from './winkel.js';
 import { preiseLaden, materialWaehlen, preisZeilen } from './preis.js';
 import { ZUGABEN, fehlendeAngaben, kaminkeil, verwahrungVon, verwahrungZeichnen, dxfSchreiben } from './kaminkeil.js';
 import { standardleiste, QUELLEN } from './standardmasse.js';
+import * as eigenstandard from './eigenstandard.js';
 import { MATERIAL } from './einteilung.js';
 import { BANK_MASSE, BANK_STANDARD, bankFehlt, fensterbank } from './fensterbank.js';
 import { LAENGE_M } from './kantpruefung.js';
@@ -19,8 +20,9 @@ import { detailWerte } from './einteilung.js';
 import { einteilungsdialog } from './einteilungsdialog.js';
 import { attikadialog } from './attikadialog.js';
 import { kaminCad } from './kaminblech.js';
+import { kaminSeiten } from './kaminblechbild.js';
+import { attikaSeiten } from './attikabild.js';
 import { Ansicht3d, materialFarbe, keilNetz, bankNetz, konischNetz } from './drei.js';
-import { dwgSchreiben } from './dwg.js';
 import { pdfAusCanvas } from './pdf.js';
 import { pdfVektor } from './pdfvektor.js';
 import { CONFIG } from './config.js';
@@ -34,7 +36,7 @@ let ordner = null; // {id, name, pfad}
 let textZiel = null;
 
 const editor = new Editor($('blatt'), {
-  onAenderung: () => { ungespeichert = true; entwurfMerken(); },
+  onAenderung: () => { ungespeichert = true; aenderungen++; entwurfMerken(); },
   onTextAnfrage: textDialog,
   onZustand: knoepfeAktualisieren,
   onGemessen: (el) => gemessen(el),
@@ -241,6 +243,7 @@ function steilMelden({ umschlag, winkel }) {
 // Winkel setzen, der neben eine Biegung geschrieben wurde
 function winkelUebernehmen(ziel, grad, striche) {
   // v60: 180 Grad = Umschlag
+  grad = Math.ceil(grad - 0.15); // v84: nur ganze Grad
   const gesetzt = grad >= 1 && grad <= 180 && editor.biegewinkelSetzen(ziel.el, ziel.ecke, grad);
   if (!gesetzt) { toast('Der Winkel ließ sich hier nicht setzen. Bitte 1 bis 180 Grad.'); return false; }
   toast(gesetzt === 'umschlag' ? umschlagText : grad >= 180 ? 'Umschlag übernommen' : `Winkel ${Math.round(grad)}° übernommen`);
@@ -716,7 +719,7 @@ function winkelHinweis() {
 function winkelGelesen() {
   const z = zahlAus($('massEingabe').value.trim().replace(/°|cm/gi, ''), true);
   if (z == null) return null;
-  if (!$('massArtMeter').checked) return z;
+  if (!$('massArtMeter').checked) return Math.ceil(z - 0.15); // v84: nur ganze Grad, wie in der Anzeige aufgerundet
   const offen = meterstabZuGrad(z);
   return offen == null ? null : Math.round(180 - offen);
 }
@@ -1041,11 +1044,10 @@ for (const [id, art] of [['vorlageDach', 'dach'], ['vorlageFassade', 'fassade']]
 $('btnTemplates').onclick = () => { templatesAufbauen(); $('dlgTemplates').showModal(); };
 $('templatesAbbrechen').onclick = () => $('dlgTemplates').close();
 function detailEinfuegen(d) {
-  const teile = detailTeile(d);
-  const f = vorlageFaktor(d); // eigene Vorlagen in der gezeichneten Größe, Standarddetails etwa 1:5
+  const teile = vorlageTeile(d); // v84: 1 cm Blech = 5 mm auf dem Blatt, höchstens so groß wie das Blatt
   // Baugruppe: alle Teile kommen zusammen aufs Blatt und sind gemeinsam markiert, jedes bleibt ein eigenes Kantteil
   editor.einfuegen(teile.map(t => ({
-    typ: t.punkte.length > 2 ? 'linienzug' : 'linie', punkte: t.punkte.map(p => [p[0] * f, p[1] * f]), farbe: editor.farbe, breite: STAERKEN[editor.staerke],
+    typ: t.punkte.length > 2 ? 'linienzug' : 'linie', punkte: t.punkte.map(p => [...p]), farbe: editor.farbe, breite: STAERKEN[editor.staerke],
     detail: d.id, name: teile.length > 1 ? '' : d.name, ohneMass: [...t.ohneMass], ...(t.rund.length ? { rund: [...t.rund] } : {}),
     ...(Object.keys(t.masse || {}).length ? { masse: { ...t.masse } } : {}), // v54: Standardmaße der Vorlage, am Blatt änderbar
   })));
@@ -1053,7 +1055,7 @@ function detailEinfuegen(d) {
   editor.zeichnen();
 }
 
-// ---------- v77 (Stefan, 23.12.2026): Verwahrung Kaminkeil. Maße eingeben, die App zeichnet die Abwicklung, beim Speichern entstehen DWG und DXF ----------
+// ---------- v77 (Stefan, 23.12.2026): Verwahrung Kaminkeil. Maße eingeben, die App zeichnet die Abwicklung, beim Speichern entsteht die DXF ----------
 const KEIL_SYMBOL = '<svg viewBox="0 0 100 90"><path d="M8 12H62V36L84 30L86 62L16 80L10 46Z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M54 12V44L10 40M54 44L12 56M54 44L85 46" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="5 3"/></svg>';
 let keilZiel = null; // vorhandenes Detail, dessen Maße geändert werden
 const keilFelder = () => [...$('dlgKeil').querySelectorAll('input[data-mass]')];
@@ -1078,12 +1080,24 @@ function keilWerte() {
 // v82: Standardmaße. Baumaße bleiben leer, die Blechdicke folgt dem Blattkopf oder dem Material
 const materialArt = () => { const m = String(editor.kopf.material || '').toLowerCase(); return /kupfer/.test(m) ? 'kupfer' : /zink/.test(m) && !/verz/.test(m) ? 'zink' : /ugitop|edelstahl/.test(m) ? 'edelstahl' : /verz|stahl/.test(m) ? 'stahl' : 'alu'; };
 const keilStandard = () => ({ aufkantung: 15, blech: editor.kopf.blechdicke > 0 ? editor.kopf.blechdicke : MATERIAL[materialArt()].dicke });
-const leiste = (ort, alle, standard, quellen) => {
-  const l = standardleiste(() => alle().filter(i => standard()[i.dataset.mass] != null && quellen[i.dataset.mass]).map(i => { const e = i.closest('label').querySelector('.einheit'); return { input: i, name: e.previousSibling.textContent.trim(), einheit: e.textContent, standard: standard()[i.dataset.mass], quelle: quellen[i.dataset.mass] }; }));
+// v84: schluessel() = Name des eigenen Standards, merken = Felder, die dazugehören, zusatz() = weitere Werte (Auswahlfelder)
+const leiste = (ort, alle, werk, quellen, schluessel, merken, zusatz = () => ({})) => {
+  const standard = () => ({ ...werk(), ...eigenstandard.eigene(schluessel()) });
+  const l = standardleiste(() => alle().filter(i => standard()[i.dataset.mass] != null && (quellen[i.dataset.mass] || eigenstandard.eigene(schluessel())[i.dataset.mass] != null)).map(i => {
+    const k = i.dataset.mass, e = i.closest('label').querySelector('.einheit'), eigen = eigenstandard.eigene(schluessel())[k] != null;
+    return { input: i, name: e.previousSibling.textContent.trim(), einheit: e.textContent, standard: standard()[k], quelle: eigen ? ['E', werk()[k] == null ? 'ab Werk leer' : `Werk: ${String(werk()[k]).replace('.', ',')} ${e.textContent}`] : quellen[k] };
+  }), { toast, teile: () => [{ schluessel: schluessel(), werk: werk(), werte: { ...Object.fromEntries(alle().filter(i => merken().includes(i.dataset.mass)).map(i => [i.dataset.mass, zahlAus(i.value, true)])), ...zusatz() } }] });
   $(ort).append(l.el);
   return l;
 };
-const keilStd = leiste('keilStandard', keilFelder, keilStandard, QUELLEN.keil);
+// Zugaben stehen im eigenen Standard als "zugabe.oben" und "zugabeMass.oben"
+const keilZugabeWerte = () => { const z = keilWerte().zugabe; return Object.fromEntries(Object.entries(z).filter(([, x]) => x.art && (x.art === 'ohne' || x.mass > 0)).flatMap(([k, x]) => [['zugabe.' + k, x.art], ...(x.art === 'ohne' ? [] : [['zugabeMass.' + k, x.mass]])])); };
+const keilStd = leiste('keilStandard', keilFelder, keilStandard, QUELLEN.keil, () => 'kaminkeil', () => ['aufkantung', 'dachblech', 'ueberstand', 'frei', 'radius'], keilZugabeWerte);
+function keilNeu() {
+  const e = eigenstandard.eigene('kaminkeil'), w = { ...keilStandard(), zugabe: {} };
+  for (const [k, x] of Object.entries(e)) { const [art, ort] = k.split('.'); if (!ort) w[k] = x; else if (art === 'zugabe') w.zugabe[ort] = { art: x, mass: e['zugabeMass.' + ort] }; }
+  return w;
+}
 function keilPruefen() {
   keilStd.pruefen();
   for (const e of $('dlgKeil').querySelectorAll('[data-modus]')) e.hidden = e.dataset.modus !== $('keilModus').value;
@@ -1093,7 +1107,7 @@ function keilPruefen() {
   if (fehlt.length) text = 'Es fehlt noch: ' + fehlt.join(', ') + '.';
   else {
     try {
-      const k = kaminkeil(w).winkel, g = (x) => (x * 180 / Math.PI).toFixed(1).replace('.', ',') + '°', c = (x) => (x / 10).toFixed(1).replace('.', ',');
+      const k = kaminkeil(w).winkel, g = (x) => Math.round(x * 180 / Math.PI) + '°', c = (x) => (x / 10).toFixed(1).replace('.', ',');
       text = `Kaminrückseite ${g(k.P)}, Keil ${g(k.W)}, Dach ${g(k.G)}, freie Fläche ${g(k.F)}` + (w.modus === 'winkel' ? `. Ergibt Keilhöhe ${c(k.h)} cm, Keiltiefe ${c(k.t)} cm` : '');
       gut = true;
     } catch (e) { text = e.message; }
@@ -1104,7 +1118,7 @@ function keilPruefen() {
 }
 function keilDialog(el = null) {
   keilZiel = el;
-  const w = el?.werte || keilStandard(), z = (x) => (x == null ? '' : String(x).replace('.', ','));
+  const w = el?.werte || keilNeu(), z = (x) => (x == null ? '' : String(x).replace('.', ','));
   $('keilEcke').value = w.ecke || ''; $('keilModus').value = w.modus || 'cm';
   for (const i of keilFelder()) i.value = z(w[i.dataset.mass]);
   for (const [k] of ZUGABEN) {
@@ -1124,7 +1138,7 @@ $('keilOk').onclick = () => {
   $('dlgKeil').close();
   document.querySelector('.wz[data-wz="auswahl"]').click();
   editor.verwahrungSetzen(w, keilZiel);
-  toast('Kaminkeil gezeichnet. DWG und DXF entstehen beim Speichern.');
+  toast('Kaminkeil gezeichnet. DXF und PDF entstehen beim Speichern.');
 };
 $('auswahlVerwahrung').onclick = () => { const el = editor.auswahl[0]; if (el?.typ === 'verwahrung') { if (el.art === 'einteilung') einteilungDialog(el); else if (el.art === 'attika') attikaDialog(el); else if (el.art === 'falz') falzDialog(el.werte.form, el); else (el.art === 'fensterbank' ? bankDialog : keilDialog)(el); } };
 const vorlageName = (el) => (el.art === 'einteilung' ? 'Einteilung' : el.art === 'attika' ? 'Attika' : el.art === 'falz' ? falzName(el.werte) : el.art === 'fensterbank' ? 'Fensterbank' : 'Kaminkeil');
@@ -1143,24 +1157,31 @@ async function schablonenDateien() {
     try { d = verwahrungVon(el); } catch { continue; }
     const blatt = schabloneBlatt(d), art = `Schablone ${vorlageName(el)}${i ? ' ' + (i + 1) : ''}`;
     const blob = await pdfVektor(1, (ctx) => schabloneZeichnen(ctx, d, blatt, verwahrungZeichnen), { titel: `${art} ${bezeichnung()}`, autor: absender(), blatt });
-    dateien.push({ name: dateiname('pdf').replace(/( \d{4}-\d\d-\d\d)?(\.pdf)$/, ` ${art}$1$2`), blob });
+    dateien.push({ name: dateiname('pdf').replace(/( \d{4}-\d\d-\d\d)?(\.pdf)$/, ` ${art}$1$2`), blob, unter: CAD_ORDNER });
   }
   return dateien;
 }
-// Je Detail eine DWG und eine DXF. Das erste heißt wie das PDF, weitere bekommen "Kaminkeil 2" vor dem Datum.
-function cadDateien() {
-  return editor.verwahrungen().flatMap((el, i) => {
+// v84 (Stefan, 01.01.2027): nur noch DXF, dazu die PDF mit derselben Ansicht, beides im Unterordner "CAD". Im Aufmaß-Ordner steht nur das Aufmaß.
+// Name: "Aufmass <Baustelle> <Ansicht> <Datum>", ab dem zweiten gleichen Detail mit Nummer.
+const CAD_ORDNER = 'CAD';
+async function cadDateien() {
+  const dateien = [], zahl = new Map();
+  for (const el of editor.verwahrungen()) {
     let d;
-    try { d = verwahrungVon(el); } catch { return []; }
-    const paar = (elemente, zusatz) => [['dwg', dwgSchreiben, 'application/acad'], ['dxf', dxfSchreiben, 'application/dxf']].map(([endung, schreiben, typ]) => {
-      let name = dateiname(endung);
-      if (zusatz) name = name.replace(/( \d{4}-\d\d-\d\d)?(\.\w+)$/, ` ${zusatz}$1$2`);
-      return { name, blob: new Blob([schreiben(elemente)], { type: typ }) };
-    });
-    const welche = i ? `${vorlageName(el)} ${i + 1}` : '';
-    // Fensterbank: Abwicklung in voller Länge. v80: Anschlussbleche je Kamin in 1:1 als eigene Dateien
-    return [...paar(d.cad || d.elemente, welche), ...(d.cadBleche ? paar(d.cadBleche, `${welche ? welche + ' ' : ''}Attika Bleche`) : []), ...(d.kamine || []).filter(k => k.ergebnis).flatMap(k => paar(kaminCad(k.ergebnis), `${welche ? welche + ' ' : ''}Kaminbleche ${k.nr}`))];
-  });
+    try { d = verwahrungVon(el); } catch { continue; }
+    const grund = vorlageName(el), nr = (zahl.get(grund) || 0) + 1, art = nr > 1 ? `${grund} ${nr}` : grund;
+    zahl.set(grund, nr);
+    const dazu = async (name, elemente, seiten) => {
+      const datei = (endung) => dateiname(endung).replace(/( \d{4}-\d\d-\d\d)?(\.\w+)$/, ` ${name}$1$2`);
+      dateien.push({ name: datei('dxf'), blob: new Blob([dxfSchreiben(elemente)], { type: 'application/dxf' }), unter: CAD_ORDNER });
+      if (seiten) dateien.push({ name: datei('pdf'), blob: await pdfVektor(seiten.length, (ctx, i) => editor.anhangZeichnen(ctx, seiten[i], i, seiten.length), { titel: `${bezeichnung()} ${name}`, autor: absender() }), unter: CAD_ORDNER });
+    };
+    if (el.art === 'falz') { await dazu(`Schablone ${art}`, d.cad || d.elemente, null); continue; } // die PDF dazu ist die Schablone in 1:1
+    await dazu(art, d.cad || d.elemente, [(ctx) => editor.detailSeite(ctx, d)]);
+    if (d.cadBleche) await dazu(`${art} Bleche`, d.cadBleche, attikaSeiten(d, verwahrungZeichnen));
+    for (const k of (d.kamine || []).filter(x => x.ergebnis)) await dazu(`${nr > 1 ? art + ' ' : ''}Kaminbleche ${k.nr}`, kaminCad(k.ergebnis), kaminSeiten([k], d.ergebnis));
+  }
+  return dateien;
 }
 
 // ---------- v78 (Stefan, 24.12.2026): Vorlage Fensterbank. Jedes Maß wird abgefragt, die App zeichnet Abwicklung und Profil ----------
@@ -1174,7 +1195,7 @@ $('bankRaster').replaceChildren(...BANK_MASSE.map(([k, name, einheit]) => {
   return l;
 }));
 const bankFelder = () => [...$('dlgBank').querySelectorAll('input[data-mass]')];
-const bankStd = leiste('bankStandard', bankFelder, () => BANK_STANDARD, QUELLEN.bank);
+const bankStd = leiste('bankStandard', bankFelder, () => BANK_STANDARD, QUELLEN.bank, () => 'fensterbank', () => Object.keys(BANK_STANDARD));
 function bankPruefen() {
   bankStd.pruefen();
   const w = {};
@@ -1183,7 +1204,7 @@ function bankPruefen() {
   let text = '', gut = false;
   if (fehlt.length) text = 'Es fehlt noch: ' + fehlt.join(', ') + '.';
   else {
-    try { const m = fensterbank(w).masse; text = `Zuschnitt ${z(m.zuschnitt)} x ${z(m.gesamt)} cm, Kantwinkel vorn und hinten ${m.kante.toFixed(1).replace('.', ',')}°` + (m.sa > 0 ? `, Faltlinie vorn ${(m.falte * 180 / Math.PI).toFixed(1).replace('.', ',')}°.` : '.'); gut = true; } catch (e) { text = e.message; }
+    try { const m = fensterbank(w).masse; text = `Zuschnitt ${z(m.zuschnitt)} x ${z(m.gesamt)} cm, Kantwinkel vorn und hinten ${biegewinkelText(m.kante)}` + (m.sa > 0 ? `, Faltlinie vorn ${Math.round(m.falte * 180 / Math.PI)}°.` : '.'); gut = true; } catch (e) { text = e.message; }
   }
   h.textContent = text; h.classList.toggle('fehler', !gut && !fehlt.length);
   $('bankOk').disabled = !gut;
@@ -1191,7 +1212,7 @@ function bankPruefen() {
 }
 function bankDialog(el = null) {
   bankZiel = el;
-  for (const i of bankFelder()) { const x = (el?.werte || BANK_STANDARD)[i.dataset.mass]; i.value = x == null ? '' : String(x).replace('.', ','); }
+  for (const i of bankFelder()) { const x = (el?.werte || { ...BANK_STANDARD, ...eigenstandard.eigene('fensterbank') })[i.dataset.mass]; i.value = x == null ? '' : String(x).replace('.', ','); }
   $('bankOk').textContent = el ? 'Übernehmen' : 'Zeichnen';
   bankPruefen();
   $('dlgBank').showModal();
@@ -1220,7 +1241,7 @@ const ATTIKA_SYMBOL = '<svg viewBox="0 0 100 90"><path d="M26 46L14 60V22L86 28V
 const attikaDialog = attikadialog({ editor, toast, material: () => materialArt() }); // v83
 let falzZiel = null, falzForm = 'traufe';
 const falzFelder = () => [...$('falzRaster').querySelectorAll('input[data-mass]')];
-const falzStd = leiste('falzStandard', falzFelder, () => FALZE[falzForm].standard, QUELLEN.falz);
+const falzStd = leiste('falzStandard', falzFelder, () => FALZE[falzForm].standard, QUELLEN.falz, () => 'falz-' + falzForm, () => Object.keys(FALZE[falzForm].standard));
 function falzPruefen() {
   falzStd.pruefen();
   const w = { form: falzForm };
@@ -1237,7 +1258,7 @@ function falzPruefen() {
 }
 function falzDialog(form, el = null) {
   falzZiel = el; falzForm = form;
-  const werte = el?.werte || FALZE[form].standard;
+  const werte = el?.werte || { ...FALZE[form].standard, ...eigenstandard.eigene('falz-' + form) };
   $('falzTitel').textContent = FALZE[form].name;
   $('falzRaster').replaceChildren(...FALZE[form].felder.map(([k, name, einheit]) => {
     const l = document.createElement('label'), e = document.createElement('span'), i = document.createElement('input');
@@ -1258,7 +1279,7 @@ $('falzOk').onclick = () => {
   $('dlgFalz').close();
   document.querySelector('.wz[data-wz="auswahl"]').click();
   editor.verwahrungSetzen(w, falzZiel, 'falz');
-  toast('Falz gezeichnet. Schablone 1:1, DWG und DXF entstehen beim Speichern.');
+  toast('Falz gezeichnet. Schablone 1:1, DXF und PDF entstehen beim Speichern.');
 };
 
 // ---------- v78: 3D-Ansicht für Kaminkeil, Fensterbank und konische Kantteile ----------
@@ -1428,7 +1449,7 @@ function zuschnittSetzen(aenderung) {
   editor.zuschnittVorgabe = e;
   editor.kopfSetzen({ zuschnitt: e });
   speicher.schreiben('zuschnitt', e);
-  ungespeichert = true;
+  ungespeichert = true; aenderungen++;
   entwurfMerken();
   kantlisteZeigen();
 }
@@ -1703,11 +1724,9 @@ function winkelDialog(ziel) {
     teile = [t];
   } else {
     // Vorlage in Blattgröße rechnen (wie beim Einfügen), damit der Spalt eines Umschlags stimmt
-    const roh = detailTeile(ziel.profil);
-    const f = vorlageFaktor(ziel.profil);
-    teile = roh.map(t => {
-      if (t.rund.length) return { fest: { punkte: t.punkte.map(p => [p[0] * f, p[1] * f]), ohneMass: t.ohneMass, rund: t.rund, masse: t.masse || {} } };
-      const z = zugZuSchenkeln(t.punkte.map(p => [p[0] * f, p[1] * f]), t.ohneMass);
+    teile = vorlageTeile(ziel.profil).map(t => {
+      if (t.rund.length) return { fest: { punkte: t.punkte, ohneMass: t.ohneMass, rund: t.rund, masse: t.masse || {} } };
+      const z = zugZuSchenkeln(t.punkte, t.ohneMass);
       z.schenkel.forEach(x => { const m = t.masse?.[x.ab]; if (m != null) x.mass = m; }); // v54: Standardmaß je Schenkel (cm)
       return z;
     });
@@ -1724,8 +1743,6 @@ const winkelZug = (t) => {
   t.schenkel.forEach((x, k) => { if (x.mass != null && !x.ohne) masse[seg[k]] = x.mass; });
   return { ...schenkelZuZug(t.start, t.schenkel), rund: [], masse };
 };
-// v54: Zeichnung einer Vorlage richtet sich nach dem echten Maß: 1 cm = 20 Blatteinheiten (etwa 1:5 auf dem Ausdruck)
-const VORLAGE_JE_CM = 20;
 const grad = (w) => w * Math.PI / 180;
 function schenkelDazu(t, vorne) {
   const s = t.schenkel, lang = 200;
@@ -1853,7 +1870,7 @@ function winkelZeigen() {
     else { const i = eingabe(zahlDE(s.laenge / 10), (v) => { if (!(v > 0) || v > 2000) return false; s.laenge = v * 10; }); i.dataset.k = k; i.dataset.leucht = 'laenge'; z.insertCell().append(i); }
     const zw = z.insertCell(), zs = z.insertCell(), zu = z.insertCell(), zd = z.insertCell();
     if (k === 0) {
-      const i = eingabe(zahlDE(s.richtung || 0), (v) => { if (Math.abs(v) > 360) return false; s.richtung = v; });
+      const i = eingabe(String(Math.round(s.richtung || 0)), (v) => { if (Math.abs(v) > 360) return false; s.richtung = Math.round(v); });
       i.title = 'Richtung auf dem Blatt'; i.dataset.art = 'richtung'; i.dataset.k = k; i.dataset.leucht = 'laenge';
       zw.append(i);
       weg(z, k);
@@ -1864,8 +1881,9 @@ function winkelZeigen() {
     // v60 (Stefan, 18.12.2026): Die Tabelle zeigt den Biegewinkel wie an der Zeichnung: 0 = gerade weiter,
     // 90 = rechter Winkel, 180 = Umschlag. Gespeichert bleibt der Winkel zwischen den Schenkeln (180 minus Biegewinkel).
     {
-      const i = eingabe(zahlDE(s.umschlag ? 180 : Math.round((180 - s.winkel) * 10) / 10), (v) => {
+      const i = eingabe(s.umschlag ? '180' : biegewinkelText(180 - s.winkel).slice(0, -1), (v) => { // v84 (Stefan, 01.01.2027): nur ganze Grad
         if (v < 0 || v > 180) return false;
+        v = Math.ceil(v - 0.15);
         knick(() => {
           if (v > UMSCHLAG_AB) { s.umschlag = true; s.winkel = 0; if (v < 180) toast(umschlagText); }
           else { if (s.umschlag) { s.umschlag = false; delete s.spalt; } s.winkel = 180 - v; }
@@ -2229,9 +2247,9 @@ function kopfDialogBeschriften() {
 
 // Dateiname nach Regel: Art, Bezeichnung, Datum am Ende
 // Geöffnete Zeichnung: Speichern überschreibt genau diese Dateien (Name ohne Endung), auch an einem anderen Tag
-let geoeffnet = null;
+let geoeffnet = null, blattNr = 0; // v84: blattNr zählt mit, sobald ein anderes Blatt aufliegt
 function geoeffnetSetzen(basis) {
-  geoeffnet = basis || null;
+  geoeffnet = basis || null; blattNr++;
   speicher.schreiben('geoeffnet', geoeffnet);
   einzeichnungSetzen(false);
 }
@@ -2248,8 +2266,9 @@ speicher.lesen('geoeffnet').then(v => { if (typeof v === 'string' && v) geoeffne
 
 function dateiname(endung, zusatz = '') {
   if (geoeffnet) return `${geoeffnet}${zusatz}.${endung}`;
-  return `${bibDaten()?.dateiArt || CONFIG.dateiArt} ${bezeichnung()}${zusatz} ${heute()}.${endung}`;
+  return `${neuerStamm(zusatz)}.${endung}`;
 }
+const neuerStamm = (zusatz = '') => `${bibDaten()?.dateiArt || CONFIG.dateiArt} ${bezeichnung()}${zusatz} ${heute()}`;
 
 // ---------- Bedienleiste ----------
 document.querySelectorAll('.wz').forEach(b => b.addEventListener('click', () => {
@@ -2280,7 +2299,8 @@ $('btnGrundriss').onclick = () => {
 $('btnFinger').onclick = () => { editor.fingerZeichnet = !editor.fingerZeichnet; knoepfeAktualisieren(); };
 $('btnEinpassen').onclick = () => editor.einpassen();
 $('btnNeu').onclick = async () => {
-  if (!editor.istLeer() && !(await frage('Neue Skizze beginnen? Die aktuelle Zeichnung wird geleert. Mit "Zurück" lässt sie sich wiederholen.', 'Neu beginnen'))) return;
+  // v84 (Stefan, 01.01.2027): erst die Zeichnung sichern, dann ein leeres Blatt. Gefragt wird nur, wenn sie nicht nach SharePoint kam.
+  if (await vorherSichern() === 'entwurf' && !(await frage('Neue Skizze beginnen? Die aktuelle Zeichnung ist noch nicht in SharePoint und wird geleert. Mit "Zurück" lässt sie sich wiederholen.', 'Neu beginnen'))) return;
   editor.leeren();
   geoeffnetSetzen(null);
   $('skizzenName').value = '';
@@ -2341,7 +2361,7 @@ $('textLoeschen').onclick = () => {
 // ---------- Entwurf sichern ----------
 let entwurfTimer = null;
 // v67: seit dem letzten Speichern oder Öffnen geändert (steuert das automatische Speichern beim Verlassen)
-let ungespeichert = false;
+let ungespeichert = false, aenderungen = 0, erzeugtBei = 0; // v84: Stand der Änderungen beim Erzeugen der Dateien
 function entwurfMerken() {
   clearTimeout(entwurfTimer);
   entwurfTimer = setTimeout(async () => {
@@ -2485,13 +2505,15 @@ $('ordnerOk').onclick = () => {
 
 // ---------- Speichern ----------
 async function dateienErzeugen(auto = false) {
+  erzeugtBei = aenderungen;
   kopfAutomatisch();
   await editor.bilderBereit(); // sonst fehlen frisch eingefügte Fotos im Export
   if ($('spKantliste').checked && editor.kantliste().length) await editor.verschnittRechnen(); // ohne das Fenster aufzuhalten
   const mitRaster = $('spRaster').checked;
   const fuss = [bezeichnung(), ordner?.pfad, new Date().toLocaleString('de-DE'), absender()].filter(Boolean).join('  |  ');
   const opt = { raster: mitRaster, fusszeile: fuss, kantliste: $('spKantliste').checked && editor.kantliste().length > 0 };
-  const seiten = editor.exportSeiten(3508, opt);
+  let bilder = null;
+  const seiten = () => (bilder ||= editor.exportSeiten(3508, opt)); // v84: Bilder nur, wenn sie gebraucht werden (das Speichern zwischendurch bleibt schnell)
   const dateien = [];
   if ($('spPdf').checked) {
     const info = { titel: bezeichnung(), autor: absender() };
@@ -2503,17 +2525,17 @@ async function dateienErzeugen(auto = false) {
       const n = editor.exportAnzahl(opt);
       pdf = await pdfVektor(n, (ctx, nr) => editor.seiteZeichnen(ctx, opt, nr, n), info);
     } catch {
-      pdf = pdfAusCanvas(seiten, info); // Ersatz: ein Bild je Seite
+      pdf = pdfAusCanvas(seiten(), info); // Ersatz: ein Bild je Seite
     }
     dateien.push({ name: dateiname('pdf'), blob: pdf });
   }
-  dateien.push(...cadDateien()); // v77
+  dateien.push(...await cadDateien()); // v77
   dateien.push(...await schablonenDateien()); // v79
   if (auto || $('spZeichnung').checked) dateien.push({ name: dateiname('aufmass'), blob: zeichnungsDatei(), unter: ZEICHNUNGEN });
   if (auto || !$('spPng').checked) return Promise.resolve(dateien);
   // ein PNG je Seite
-  return Promise.all(seiten.map((c, i) => new Promise((ok) => c.toBlob((b) => ok({
-    name: dateiname('png', seiten.length > 1 ? ` Seite ${i + 1}` : ''), blob: b,
+  return Promise.all(seiten().map((c, i) => new Promise((ok) => c.toBlob((b) => ok({
+    name: dateiname('png', seiten().length > 1 ? ` Seite ${i + 1}` : ''), blob: b,
   }), 'image/png')))).then(pngs => dateien.concat(pngs));
 }
 
@@ -2564,14 +2586,15 @@ async function dateienHochladen(dateien) {
   let ok = 0, wartet = 0, braucht = 0, grund = '';
   const staemme = new Set();
   speichertGerade = true;
-  const standVorher = editor.verlauf.length;
-  for (const d of dateien) {
+  const stand = erzeugtBei, blatt = blattNr;
+  const ziele = dateien.map(zielOrdner);
+  for (const [nr, d] of dateien.entries()) {
     const versuch = Date.now();
-    const ziel = zielOrdner(d);
+    const ziel = ziele[nr];
     try {
       await ordnerIdSichern(ziel);
       const r = await sp.hochladen(ziel.id, d.name, d.blob, lwVon(ziel), ersetzen);
-      if (/\.(pdf|aufmass)$/i.test(d.name)) staemme.add(String(r?.name || d.name).replace(/\.(pdf|aufmass)$/i, ''));
+      if (/\.(pdf|aufmass)$/i.test(d.name) && d.unter !== CAD_ORDNER) staemme.add(String(r?.name || d.name).replace(/\.(pdf|aufmass)$/i, ''));
       ok++;
     } catch (e) {
       const art = fehlerArt(e);
@@ -2582,8 +2605,8 @@ async function dateienHochladen(dateien) {
     }
   }
   speichertGerade = false;
-  if (!wartet) {
-    if (editor.verlauf.length === standVorher) ungespeichert = false; // während des Hochladens nichts geändert
+  if (!wartet && blatt === blattNr) { // v84: liegt inzwischen ein anderes Blatt auf, bleibt dessen Stand unberührt
+    if (aenderungen === stand) ungespeichert = false; // während des Hochladens nichts geändert
     // neue Skizze: nur merken, wenn Zeichnung und PDF denselben Namen bekommen haben (sonst könnte später eine fremde Datei ersetzt werden)
     if (!ersetzen && staemme.size === 1 && dateien.some(d => /\.aufmass$/i.test(d.name))) geoeffnetSetzen([...staemme][0]);
     else if (!ersetzen) autoGesperrt = true;
@@ -2594,9 +2617,11 @@ async function dateienHochladen(dateien) {
 }
 
 $('spOk').onclick = async () => {
+  await speichernAbwarten(); // v84
+  await zwischenNameAnpassen();
   const dateien = await dateienErzeugen();
   if (!dateien.length) return;
-  $('dlgSpeichern').close();
+  $('dlgSpeichern').close(); zwischenDatei = null;
   status('Speichere ...');
   const { ok, wartet, braucht, grund } = await dateienHochladen(dateien);
   if (braucht) {
@@ -2619,8 +2644,10 @@ async function autoSpeichern() {
   if (nurVonHand()) return 'entwurf'; // v70: Einzeichnung nur über den Knopf Speichern
   if (!sp.istEingerichtet() || !sp.angemeldet() || !ordner || autoGesperrt) return 'entwurf';
   let dateien;
-  try { dateien = await dateienErzeugen(true); } catch { return 'entwurf'; }
+  speichertGerade = true; // v84: schon ab hier, damit nichts doppelt gespeichert wird
+  try { await zwischenNameAnpassen(); dateien = await dateienErzeugen(true); } catch { return 'entwurf'; } finally { speichertGerade = false; }
   if (!dateien.length) return 'entwurf';
+  zwischenDatei = null;
   status('Speichere ...');
   const neu = !geoeffnet;
   const r = await dateienHochladen(dateien);
@@ -2628,6 +2655,66 @@ async function autoSpeichern() {
   status(r.wartet ? 'Speichern wartet' : 'Gespeichert ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
   return r.wartet ? 'wartet' : 'gespeichert';
 }
+// ---------- v84 (Stefan, 01.01.2027): vor einem neuen Blatt sichern, dazu alle zwei Minuten nach SharePoint ----------
+async function speichernAbwarten() { for (let i = 0; speichertGerade && i < 300; i++) await new Promise(ok => setTimeout(ok, 200)); }
+/** Zeichnung an ihrem Platz sichern. 'entwurf' = liegt nur auf dem Gerät (dann steht sie zusätzlich unter entwurfVorher) */
+async function vorherSichern() {
+  if (editor.istLeer()) return 'nichts';
+  await speichernAbwarten();
+  const erg = ungespeichert ? await autoSpeichern().catch(() => 'entwurf') : 'nichts';
+  if (erg === 'entwurf') await speicher.schreiben('entwurfVorher', { daten: editor.daten(), name: $('skizzenName').value, ordner, geoeffnet, zeit: Date.now() }).catch(() => {});
+  return erg;
+}
+// Zwischendurch geht nur die bearbeitbare Zeichnung nach SharePoint; PDF und CAD folgen beim Speichern oder Verlassen.
+// Eine neue Zeichnung bekommt dabei einen Namen. Trägt Stefan später einen anderen ein, wird die Datei umbenannt (zwischenDatei).
+const ZWISCHEN_MS = 120000, ZWISCHEN_RUHE = 3000;
+let zwischenDatei = null, zwischenStand = -1, offenSeit = 0, letzteEingabe = 0;
+for (const art of ['pointerdown', 'pointermove', 'keydown']) addEventListener(art, (e) => { if (art !== 'pointermove' || e.buttons) letzteEingabe = Date.now(); }, { capture: true, passive: true });
+async function freierStamm() {
+  const lw = lwVon(ordner), zeichnungen = zielOrdner({ unter: ZEICHNUNGEN });
+  await ordnerIdSichern(zeichnungen);
+  const da = new Set([...await sp.dateienImOrdner(ordner.id, '.pdf', lw), ...await sp.dateienImOrdner(zeichnungen.id, '.aufmass', lw)].map(d => d.name.replace(/\.[^.]+$/, '').toLowerCase()));
+  for (let n = 1; ; n++) { const s = neuerStamm(n > 1 ? ` ${n}` : ''); if (!da.has(s.toLowerCase())) return s; }
+}
+async function zwischenNameAnpassen() {
+  const z = zwischenDatei;
+  if (!z || z.stamm !== geoeffnet || z.bezeichnung === bezeichnung()) return;
+  try {
+    const s = await freierStamm();
+    await sp.umbenennen(z.id, `${s}.aufmass`, lwVon(ordner));
+    geoeffnetSetzen(s); zwischenDatei = { ...z, stamm: s, bezeichnung: bezeichnung() };
+  } catch { /* der bisherige Name bleibt */ }
+}
+async function zwischenSpeichern() {
+  const blatt = blattNr, stand = aenderungen;
+  speichertGerade = true;
+  try {
+    const neu = !geoeffnet, ziel = zielOrdner({ unter: ZEICHNUNGEN }), name = bezeichnung();
+    await ordnerIdSichern(ziel);
+    const stamm = neu ? await freierStamm() : geoeffnet;
+    const r = await sp.hochladen(ziel.id, `${stamm}.aufmass`, zeichnungsDatei(), lwVon(ziel), !neu);
+    if (blatt !== blattNr) return false;
+    zwischenStand = stand; // "ungespeichert" bleibt: PDF und CAD fehlen noch
+    if (neu) {
+      const s = String(r?.name || stamm).replace(/\.aufmass$/i, '');
+      geoeffnetSetzen(s); zwischenDatei = { id: r?.id, stamm: s, bezeichnung: name };
+      entwurfMerken();
+    }
+    status('Gespeichert ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
+    return true;
+  } catch { return false; /* der Entwurf liegt auf dem Gerät, nächster Versuch in zwei Minuten */ } finally { speichertGerade = false; }
+}
+async function zwischenTakt(jetzt = Date.now()) {
+  if (!ungespeichert || aenderungen === zwischenStand || editor.istLeer()) { offenSeit = 0; return false; }
+  offenSeit ||= jetzt;
+  if (jetzt - offenSeit < ZWISCHEN_MS || jetzt - letzteEingabe < ZWISCHEN_RUHE) return false;
+  if (speichertGerade || gehtZurueck || autoGesperrt || nurVonHand() || document.visibilityState !== 'visible' || !navigator.onLine || document.querySelector('dialog[open]')) return false;
+  if (!sp.istEingerichtet() || !sp.angemeldet() || !ordner || (await speicher.warteschlange()).length) return false;
+  offenSeit = 0;
+  return await sp.ohneUmleitung() && zwischenSpeichern();
+}
+setInterval(() => zwischenTakt().catch(() => {}), 10000);
+
 const HERKUNFT = 'aufmass-herkunft'; // vom Dashboard geöffnet: '' = Baustellen-Dashboard, sonst Name der Bibliothek
 function dashboardAdresse() {
   const bib = sessionStorage.getItem(HERKUNFT) ?? (ordner ? bibVon(ordner) : '');
@@ -2715,14 +2802,7 @@ async function vorlageHolen(probe = null) {
   sessionStorage.removeItem(VORLAGE);
   // v70: vorherige Zeichnung an ihrem Platz sichern, dann leeres Blatt
   let hinweis = '';
-  if (!editor.istLeer()) {
-    let erg = 'nichts';
-    if (ungespeichert) erg = await autoSpeichern().catch(() => 'entwurf');
-    if (erg === 'entwurf') {
-      await speicher.schreiben('entwurfVorher', { daten: editor.daten(), name: $('skizzenName').value, ordner, geoeffnet, zeit: Date.now() }).catch(() => {});
-      hinweis = ' Die vorherige Zeichnung war noch nicht in SharePoint, mit "Zurück" kommt sie wieder.';
-    }
-  }
+  if (await vorherSichern() === 'entwurf') hinweis = ' Die vorherige Zeichnung war noch nicht in SharePoint, mit "Zurück" kommt sie wieder.';
   editor.leeren();
   geoeffnetSetzen(null);
   $('skizzenName').value = `Einzeichnung ${String(v.name || '').replace(/\.[A-Za-z0-9]{2,5}$/, '')}`.slice(0, 120);
@@ -2869,20 +2949,27 @@ async function uebergabeAnnehmen() {
     sessionStorage.setItem(VORLAGE, JSON.stringify({ ...vorlage, ordner: neuerOrdner(), baustelle, projektNr, bib }));
     return;
   }
-  if (!editor.istLeer() && (!gleicherOrdner || vorlage) && !(await frage(vorlage ? `"${vorlage.name}" zum Einzeichnen öffnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.` : `${bib ? 'Neue Skizze' : 'Neues Aufmaß'} für "${baustelle}" beginnen? Die aktuelle Skizze wird geleert. Mit "Zurück" lässt sie sich wiederholen.`, vorlage ? 'Öffnen' : 'Neu beginnen'))) return;
-  if (!gleicherOrdner || vorlage) {
-    editor.leeren();
-    geoeffnetSetzen(null);
-    $('skizzenName').value = vorlage ? `Einzeichnung ${vorlage.name.replace(/\.[A-Za-z0-9]{2,5}$/, '')}`.slice(0, 120) : '';
-    if (!gleicherOrdner) ordnerAnzeigen(neuerOrdner());
-    ungespeichert = false; autoGesperrt = false;
-  }
-  if (vorlage) sessionStorage.setItem(VORLAGE, JSON.stringify(vorlage));
+  // v84 (Stefan, 01.01.2027): "Neues Aufmaß" öffnet immer ein leeres Blatt, auch in derselben Mappe. Wie beim Einzeichnen erst nach der Anmeldung.
+  sessionStorage.setItem(NEU, JSON.stringify({ ordner: neuerOrdner(), baustelle, projektNr, bib }));
+}
+const NEU = 'aufmass-neu';
+async function neuesAufmass() {
+  let n = null;
+  try { n = JSON.parse(sessionStorage.getItem(NEU) || 'null'); } catch { /* unlesbar */ }
+  sessionStorage.removeItem(NEU);
+  if (!n?.ordner?.pfad) return;
+  const { baustelle, projektNr, bib } = n;
+  if (await vorherSichern() === 'entwurf' && !(await frage(`${bib ? 'Neue Skizze' : 'Neues Aufmaß'} für "${baustelle}" beginnen? Die aktuelle Skizze ist noch nicht in SharePoint und wird geleert. Mit "Zurück" lässt sie sich wiederholen.`, 'Neu beginnen'))) return;
+  editor.leeren();
+  geoeffnetSetzen(null);
+  $('skizzenName').value = '';
+  if (!(ordner?.pfad === n.ordner.pfad && bibVon(ordner) === bib)) ordnerAnzeigen(n.ordner);
   const k = { ...editor.kopf, ...(bib ? { kunde: '', baustelle, projektNr: '' } : kopfAusOrdnername(baustelle)) };
   if (projektNr) k.projektNr = projektNr;
   editor.kopfSetzen(k);
   kopfAutomatisch();
-  await entwurfSofort();
+  ungespeichert = false; autoGesperrt = false;
+  await entwurfSofort().catch(() => {});
   toast(`${bib ? 'Skizze' : 'Aufmaß'} für ${baustelle}.`);
 }
 
@@ -3388,6 +3475,7 @@ const schreibfelder = {
     formWaehlen(await speicher.lesen('formTyp'));
     winkelArt = (await speicher.lesen('winkelArt')) === 'meter' ? 'meter' : 'grad';
     await profile.laden();
+    await eigenstandard.laden();
   } catch { /* erster Start */ }
   try { await uebergabeAnnehmen(); } catch { /* Übergabe ist Zusatz, der Start geht weiter */ }
   knoepfeAktualisieren();
@@ -3398,12 +3486,14 @@ const schreibfelder = {
   }
   if (sessionStorage.getItem(WUNSCH) && sp.istEingerichtet() && !sp.angemeldet()) toast('Bitte oben rechts anmelden, dann öffnet sich die Zeichnung.');
   ungespeichert = startOffen && !editor.istLeer(); // Aufbau beim Start (Blattkopf, Übergabe) zählt nicht als Änderung
+  await neuesAufmass().catch(() => {}); // v84
   wunschOeffnen();
   vorlageHolen();
   zurueckTasteFangen();
   kontoAnzeigen();
   kopfAutomatisch();
   profile.abgleichen().catch(() => {});
+  eigenstandard.abgleichen().catch(() => {});
   await warteschlangeAnzeigen();
   warteschlangeAbarbeiten(true); // beim Start bekommt jede wartende Datei einen Versuch
   if (!sp.istEingerichtet()) status('Testversion (ohne SharePoint)');
@@ -3422,4 +3512,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, v70: { schreibfelder, schreibLesen, minusTeilen, vorlageHolen, zumDashboard, autoSpeichern, einzeichnungSetzen, zuruecksetzen: () => { gehtZurueck = false; }, zustand: () => ({ einzeichnung, geoeffnet, ungespeichert, ordner }) }, v67: { autoSpeichern, bildAusBlob, pdfSeitenBilder, zustand: () => ({ ungespeichert, geoeffnet, autoGesperrt }) }, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, keilDialog, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };
+window.aufmassApp = { editor, v70: { schreibfelder, schreibLesen, minusTeilen, vorlageHolen, zumDashboard, autoSpeichern, zwischenTakt, vorherSichern, einzeichnungSetzen, zuruecksetzen: () => { gehtZurueck = false; }, zustand: () => ({ einzeichnung, geoeffnet, ungespeichert, ordner }) }, v67: { autoSpeichern, bildAusBlob, pdfSeitenBilder, zustand: () => ({ ungespeichert, geoeffnet, autoGesperrt }) }, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, keilDialog, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };

@@ -1,5 +1,5 @@
 // v80: Plan, Haftenplan und Scharenliste zur Einteilung. Der Plan liefert dieselben Elemente wie kaminkeil.js, damit gehen
-// Blatt, PDF, DWG und DXF ohne eigenen Weg. Haftenplan und Liste sind eigene Seiten im PDF.
+// Blatt, PDF und DXF ohne eigenen Weg. Haftenplan und Liste sind eigene Seiten im PDF.
 
 import { einteilen, laibungen, meter, EINBAUTEN, MATERIAL, LAGEN } from './einteilung.js';
 import { haften, haftenFehlt, lageText } from './haften.js';
@@ -112,7 +112,7 @@ export function einteilungsplan(w) {
   zeilen.forEach((t, i) => text(t, L - 6 * H, y2 - (5 + i * 1.7) * H, { links: true, hoehe: H * 0.85 }));
   const rahmen = { minX: L - 6.4 * H, maxX: R + 3 * H, minY: y2 - (5.8 + zeilen.length * 1.7) * H, maxY: O + 2.4 * H };
   for (const t of el) if (t.links) rahmen.maxX = Math.max(rahmen.maxX, t.x + t.text.length * t.hoehe * 0.66);
-  // Für DWG und DXF kommen die Haften dazu: kurze Striche auf der Ebene ZUGABE, Festhaften als Kreuz
+  // Für die DXF kommen die Haften dazu: kurze Striche auf der Ebene ZUGABE, Festhaften als Kreuz
   const cad = [...el];
   if (h.punkte && h.punkte.length < 2500) for (const p of h.punkte) {
     cad.push({ typ: 'linie', ebene: 'ZUGABE', punkte: [[p.x - 30, p.y], [p.x + 30, p.y]] });

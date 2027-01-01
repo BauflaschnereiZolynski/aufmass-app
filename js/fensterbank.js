@@ -5,7 +5,7 @@
 //   muss es an einer Linie um 180° umgelegt werden: (90° - Neigung) / 2 zur Seitenkante. Kein Schnitt, kein übriges Blech.
 // - Hinten gehen beide Aufkantungen nach oben. Das Eckblech (90° - Neigung) liegt doppelt an der seitlichen Aufkantung an.
 // Liefert die Abwicklung mit Profil als Linien und Texte in mm (y nach oben), wie kaminkeil.js. Aufs Blatt kommt bei langen
-// Bänken eine gekürzte Darstellung (Bruchlinien), DWG und DXF bekommen die Abwicklung in voller Länge.
+// Bänken eine gekürzte Darstellung (Bruchlinien), die DXF bekommt die Abwicklung in voller Länge.
 // Zuschnitt = Summe der Außenmaße, wie in der Kantliste.
 
 const GRAD = Math.PI / 180;
@@ -118,16 +118,16 @@ function zeichnung(m, Lz, cad) {
   if (um > 0) mass([xr, -t], [xr, -t - um], um, sm > 0 && um < 2.4 * H ? ab + 1.7 * H : ab, sm > 0 || um >= 3 * H ? 0 : um / 2 + 1.5 * H);
   if (sm > 0) mass([xr, -t - um], [xr, unterkante], sm, ab, sm < 3 * H ? sm / 2 + 1.5 * H : 0);
   mass([-sa, unterkante], [-sa, s + ha], hoch, ab);
-  const kText = `${zahl(m.kante)}°`, hk = Math.min(H * 0.86, s / 6);
+  const kText = `${Math.ceil(m.kante - 0.15)}°`, hk = Math.min(H * 0.86, s / 6);
   text(`K1 ${kText} ab`, [Lz * 0.28, 1.1 * hk], 0, 'TEXT', hk); text(`K2 ${kText} auf`, [Lz * 0.28, s - 1.1 * hk], 0, 'TEXT', hk);
   if (um > 0) { const h = Math.min(hk, t / 2.4); text('Umschlag 135° ab', [Lz * 0.28, -t + 1.1 * h], 0, 'TEXT', h); }
   if (sm > 0) text('Rand 180° ab', [Lz * 0.28, unterkante - 0.9 * hk], 0, 'TEXT', hk);
   if (sa > 0) {
     const kl = Math.min(hk, sa / 3), auf = sa / Math.tan(m.falte), ym = (Math.max(auf, 0) + s) / 2, halb = 14 * kl * 0.42 * 0.62;
     for (const [x, v] of [[0, -1], [Lz, 1]]) {
-      text(`K${v < 0 ? 3 : 4} 90,0° auf`, [x - v * 1.1 * hk, s / 2], Math.PI / 2, 'TEXT', hk);
+      text(`K${v < 0 ? 3 : 4} 90° auf`, [x - v * 1.1 * hk, s / 2], Math.PI / 2, 'TEXT', hk);
       if (t > 2.4 * kl) text('90° ab', [x - v * 1.1 * kl, -t / 2], Math.PI / 2, 'TEXT', Math.min(kl, t / 5));
-      if (s - auf > 2.4 * halb) text(`Falte ${zahl(m.falte / GRAD)}°`, [x + v * sa / 2, ym], Math.PI / 2, 'TEXT', kl);
+      if (s - auf > 2.4 * halb) text(`Falte ${Math.round(m.falte / GRAD)}°`, [x + v * sa / 2, ym], Math.PI / 2, 'TEXT', kl);
     }
   }
   text('Sichtseite', [Lz * 0.72, s / 2], 0, 'TEXT', Math.min(H, s / 5));
@@ -145,7 +145,7 @@ function zeichnung(m, Lz, cad) {
     P.forEach((p, i) => { if (i) linie(P[i - 1], p, 'SCHNITT'); });
     text('Profil', [x0 + a / 2, y0 + ha + 2.2 * H]);
     text(cm(ha), [x0 - 1.6 * H, y0 + ha / 2], 0, 'MASSE'); text(cm(s), [x0 + a / 2, y0 - fall / 2 + 1.3 * H], -n, 'MASSE'); text(cm(t), [x0 + a + 1.6 * H, y0 - fall - t / 2], 0, 'MASSE');
-    text(`${zahl(180 - m.kante)}°`, [x0 + 2.4 * H, y0 - 1.5 * H], 0, 'MASSE', H * 0.86); text(`${zahl(180 - m.kante)}°`, [x0 + a - 2.4 * H, y0 - fall - 1.9 * H], 0, 'MASSE', H * 0.86);
+    text(`${180 - Math.ceil(m.kante - 0.15)}°`, [x0 + 2.4 * H, y0 - 1.5 * H], 0, 'MASSE', H * 0.86); text(`${180 - Math.ceil(m.kante - 0.15)}°`, [x0 + a - 2.4 * H, y0 - fall - 1.9 * H], 0, 'MASSE', H * 0.86);
     text('Fenster', [x0 - 0.2 * H, y0 + ha + 0.9 * H], 0, 'TEXT', H * 0.7); text('Tropfkante', [x0 + a, y0 - fall - t - 1.1 * H], 0, 'TEXT', H * 0.7);
     if (um > 0) text(`Umschlag ${cm(um)}, 135°${sm > 0 ? `, Rand ${cm(sm)}, 180°` : ''}`, [x0 + a - 1.5 * H, y0 - fall - t - 2.8 * H], 0, 'MASSE', H * 0.8);
     rechts = x0 + a + 3 * H;
@@ -158,8 +158,8 @@ function zeichnung(m, Lz, cad) {
   }
   const w = m.w;
   const zeilen = [`Fensterbank, Sichtseite. Maße in cm am Bau, Zeichnung in mm. auf = zur Sichtseite${kurz ? '. Länge gekürzt dargestellt' : ''}`,
-    `Länge ${cm(L)}, Ausladung ${cm(a)} waagrecht, Tropfkante ${cm(t)}, Umschlag ${um > 0 ? cm(um) + (sm > 0 ? ' + ' + cm(sm) : '') : 'ohne'}, Aufkantung hinten ${cm(ha)}, seitlich ${sa > 0 ? cm(sa) : 'ohne'}, Neigung ${zahl(w.neigung)}°`,
-    `Zuschnitt ${cm(m.zuschnitt)} x ${cm(m.gesamt)} cm${sa > 0 ? `, Ecken gefaltet (Faltlinie vorn ${zahl(m.falte / GRAD)}° zur Seitenkante)` : ''}, ohne Biegekorrektur`];
+    `Länge ${cm(L)}, Ausladung ${cm(a)} waagrecht, Tropfkante ${cm(t)}, Umschlag ${um > 0 ? cm(um) + (sm > 0 ? ' + ' + cm(sm) : '') : 'ohne'}, Aufkantung hinten ${cm(ha)}, seitlich ${sa > 0 ? cm(sa) : 'ohne'}, Neigung ${zahl(w.neigung).replace(',0', '')}°`,
+    `Zuschnitt ${cm(m.zuschnitt)} x ${cm(m.gesamt)} cm${sa > 0 ? `, Ecken gefaltet (Faltlinie vorn ${Math.round(m.falte / GRAD)}° zur Seitenkante)` : ''}, ohne Biegekorrektur`];
   const unten = rahmen.minY - 2.5 * H, links = rahmen.minX;
   zeilen.forEach((z, i) => { text(z, [links, unten - i * 2 * H], 0, 'TEXT', H, true); fasse(links + z.length * H * 0.66, unten - i * 2 * H - H / 2); });
   return { elemente: el, rahmen };
@@ -167,7 +167,7 @@ function zeichnung(m, Lz, cad) {
 
 /**
  * Fertige Zeichnung.
- * @returns {{elemente:Array, cad:Array, rahmen:Object, masse:Object, kurz:boolean}} elemente fürs Blatt, cad in voller Länge für DWG und DXF
+ * @returns {{elemente:Array, cad:Array, rahmen:Object, masse:Object, kurz:boolean}} elemente fürs Blatt, cad in voller Länge für die DXF
  */
 export function fensterbank(w) {
   const m = { ...bankMasse(w), w };

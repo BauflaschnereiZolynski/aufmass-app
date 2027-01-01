@@ -11,6 +11,7 @@ import { einstellung, stuecke, rechnen, sofort, bericht } from './verschnitt.js'
 import { tafelGroesse, tafelTitel, tafelZeichnen } from './tafelbild.js';
 import { kantHinweise, dickeHinweis } from './kantpruefung.js';
 import { verwahrungVon, verwahrungZeichnen } from './kaminkeil.js';
+import { VORLAGE_JE_CM } from './details.js';
 import { einteilungSeiten } from './einteilungsbild.js';
 import { attikaSeiten } from './attikabild.js';
 import { CONFIG } from './config.js';
@@ -1300,9 +1301,10 @@ export class Editor {
     this.elemente = this.elemente.filter(x => x.teilVon !== el.teileKey);
     let nr = 0;
     while (this.elemente.some(x => { const r = this._rahmen(x); return r.maxY > nr * SEITE && r.minY < nr * SEITE + BLATT_HOEHE; })) nr++;
-    const kopf = teile[0].schenkel.reduce((a, s) => Math.max(a, s[0]), 0), f = Math.min(2.4, 1000 / kopf);
     teile.forEach((t, i) => {
-      const schenkel = t.schenkel.map(([l, biege, umschlag], k) => ({ laenge: l * f, umschlag: !!umschlag, ohne: false, seite: 1, ...(k ? { winkel: umschlag ? 0 : 180 - biege } : { richtung: t.richtung }) })), seg = schenkelSegmente(schenkel), z = schenkelZuZug([0, 0], schenkel);
+      // v84: 1 cm Blech = 5 mm auf dem Blatt, höchstens so groß wie der Platz auf der Seite
+      const bauen = (f) => t.schenkel.map(([l, biege, umschlag], k) => ({ laenge: l * f, umschlag: !!umschlag, ohne: false, seite: 1, ...(k ? { winkel: umschlag ? 0 : 180 - biege } : { richtung: t.richtung }) })), r1 = rahmenVon({ typ: 'linienzug', punkte: schenkelZuZug([0, 0], bauen(1)).punkte, ohneMass: [] }, this);
+      const schenkel = bauen(Math.min(VORLAGE_JE_CM / 10, (i ? 1000 : 1500) / (r1.maxX - r1.minX || 1), (i ? 300 : 1100) / (r1.maxY - r1.minY || 1))), seg = schenkelSegmente(schenkel), z = schenkelZuZug([0, 0], schenkel);
       const neu = { typ: 'linienzug', punkte: z.punkte, ohneMass: z.ohneMass, masse: Object.fromEntries(t.schenkel.map(([l], k) => [seg[k], Math.round(l) / 10])), farbe: this.farbe, breite: STAERKEN[this.staerke], name: t.name, teilVon: el.teileKey, teilRolle: t.rolle };
       if (t.abschnitte.length > 1) neu.abschnitte = t.abschnitte; else { const a = t.abschnitte[0]; neu.laenge = a.laenge; if (a.stueck > 1) neu.stueck = a.stueck; if (a.lage) neu.lage = a.lage; }
       this._umschlagSpalt(neu);
@@ -3513,6 +3515,19 @@ export class Editor {
       ctx.textBaseline = 'bottom';
       ctx.fillText(gesamt > 1 ? `${opt.fusszeile}  |  Seite ${seite + 1}/${gesamt}` : opt.fusszeile, 40, BLATT_HOEHE - 20);
     }
+  }
+
+  /** v84: PDF zu einer DXF: Kopf wie im Aufmaß, darunter inhalt(ctx) ab der Unterkante des Kopfes */
+  anhangZeichnen(ctx, inhalt, seite, gesamt) {
+    this._kopfZeichnen(ctx, seite, gesamt);
+    ctx.save(); ctx.translate(0, KOPF_HOEHE); inhalt(ctx); ctx.restore();
+  }
+  /** v84: dieselbe Zeichnung wie in der DXF, so groß wie das Blatt sie zulässt */
+  detailSeite(ctx, d) {
+    const r = d.rahmen, hoch = BLATT_HOEHE - KOPF_HOEHE;
+    ctx.save(); ctx.translate(BLATT_BREITE / 2, hoch / 2);
+    verwahrungZeichnen(ctx, d, Math.min((BLATT_BREITE - 200) / (r.maxX - r.minX), (hoch - 120) / (r.maxY - r.minY)));
+    ctx.restore();
   }
 
   exportCanvas(breitePx = 3508, opt = {}, seite = 0, gesamt = this.exportAnzahl(opt)) {

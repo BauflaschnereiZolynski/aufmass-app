@@ -720,7 +720,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       await zeile(n).locator('input[data-art="mass"]').fill(wert);
       await zeile(n).locator('input[data-art="mass"]').blur();
     }
-    gleich(await zeile(2).locator('input[type="text"]').nth(1).inputValue(), '20', 'Zeichnung folgt dem Maß');
+    gleich(await zeile(2).locator('input[type="text"]').nth(1).inputValue(), '50', 'Zeichnung folgt dem Maß, v84: 1 cm = 5 mm');
     // letzten Schenkel entfernen, einen neuen am Ende und einen am Anfang anfügen
     await zeile(4).locator('button.schenkelWeg').click();
     gleich(await p.locator('#winkelTabelle tr').count(), 4, 'Schenkel entfernt');
@@ -897,7 +897,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(r, { knopf: true, weg: 1, n: 2, punkte: 6, ohne: [1, 3], schenkel: 3, werte: [12], gerade: true, nochmal: 0 }, 'Verbinden');
   });
 
-  await test('Vorlage: zusammenhängende Linien werden ein Teil, kommt in Originalgröße zurück, Spalt bleibt beim Vergrößern', async () => {
+  await test('Vorlage: zusammenhängende Linien werden ein Teil, kommt groß zurück (v84), Spalt bleibt beim Vergrößern', async () => {
     await leeren();
     await ed(() => {
       window.aufmassApp.editor.einfuegen([
@@ -926,7 +926,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const sp2 = e.elemente[0].ohneMass.map(i => Math.round(Math.hypot(q2[i + 1][0] - q2[i][0], q2[i + 1][1] - q2[i][1])));
       return { vor, lang: Math.round(Math.hypot(q2[1][0] - q2[0][0], q2[1][1] - q2[0][1]) / Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) * 10) / 10, sp2 };
     });
-    gleich(r.vor, { n: 1, punkte: 6, breite: 142, spalte: [36, 18] }, 'eingefügte Vorlage');
+    gleich(r.vor, { n: 1, punkte: 6, breite: 1000, spalte: [36, 18] }, 'eingefügte Vorlage');
     gleich(r.sp2, [36, 18], 'Spalt nach dem Vergrößern');
   });
 
@@ -2557,7 +2557,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.click('#winkelAbbrechen');
   });
 
-  await test('Fassung 77: Kaminkeil fragt alle Maße ab, zeichnet, lässt sich ändern und speichert DWG und DXF', async () => {
+  await test('Fassung 77: Kaminkeil fragt alle Maße ab, zeichnet, lässt sich ändern und speichert DXF und PDF', async () => {
     await leeren();
     await p.click('#btnTemplates'); await p.click('#vorlageKaminkeil');
     gleich(await p.locator('#dlgKeil input[data-mass]').evaluateAll(l => l.map(i => i.value).join('')), '150,7', 'nur Aufkantung und Blechdicke vorausgefüllt');
@@ -2572,20 +2572,20 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     }
     gleich([await p.textContent('#keilHinweis'), await p.locator('#keilOk').isDisabled()], ['Es fehlt noch: Blechdicke.', true], 'ein Maß fehlt');
     await p.fill('[data-mass="blech"]', '0,7');
-    gleich(await p.textContent('#keilHinweis'), 'Kaminrückseite 78,7°, Keil 16,3°, Dach 173,6°, freie Fläche 91,3°', 'Winkel wie im Muster');
+    gleich(await p.textContent('#keilHinweis'), 'Kaminrückseite 79°, Keil 16°, Dach 174°, freie Fläche 91°', 'Winkel wie im Muster');
     await p.click('#keilOk');
     const lesen = () => ed(async () => {
       const a = window.aufmassApp, el = a.editor.elemente[0], m = await import('./js/kaminkeil.js'), d = m.verwahrungVon(el);
-      const dateien = await a.dateienErzeugen(true), cad = dateien.filter(x => /\.(dwg|dxf)$/.test(x.name));
+      const dateien = await a.dateienErzeugen(true), cad = dateien.filter(x => x.unter === 'CAD');
       const roh = await Promise.all(cad.map(async x => new Uint8Array(await x.blob.arrayBuffer())));
       return { typ: el.typ, anzahl: a.editor.elemente.length, kontur: d.kontur.map(q => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]), korrektur: d.korrektur, namen: cad.map(x => x.name), pdf: dateien.find(x => /\.pdf$/.test(x.name)).name,
-        dwg: String.fromCharCode(...roh[0].slice(0, 6)), dxf: new TextDecoder('windows-1252').decode(roh[1]) };
+        art: String.fromCharCode(...roh[1].slice(0, 5)), dxf: new TextDecoder('windows-1252').decode(roh[0]) };
     });
     const r = await lesen();
     // Umriss des Musters "Kaminkeil Muster 10 Grad", ohne Biegekorrektur
     gleich(r.kontur, [[0, 230], [-400, 230], [-425, 230], [-425, 81.15], [-435.54, -33.11], [-474.5, -279.23], [-449.81, -283.14], [-453.72, -307.84], [138.9, -401.66], [142.81, -376.97], [201.75, -4.68], [203.6, 75.3], [138.61, 76.81], [80, 136.79], [80, 230]], 'Umriss');
-    gleich([r.typ, r.anzahl, r.korrektur, r.dwg], ['verwahrung', 1, false, 'AC1015'], 'Element und DWG');
-    gleich(r.namen, [r.pdf.replace('.pdf', '.dwg'), r.pdf.replace('.pdf', '.dxf')], 'gleicher Name wie das PDF');
+    gleich([r.typ, r.anzahl, r.korrektur, r.art], ['verwahrung', 1, false, '%PDF-'], 'Element und PDF');
+    gleich(r.namen, ['.dxf', '.pdf'].map(x => r.pdf.replace(/( \d{4}-\d\d-\d\d)\.pdf$/, ` Kaminkeil$1${x}`)), 'DXF und PDF mit gleichem Namen');
     wahr(/POLYLINE/.test(r.dxf) && r.dxf.includes('Kaminrückseite') && r.dxf.trim().endsWith('EOF'), 'DXF vollständig');
     // Maße ändern: dasselbe Detail, dickeres Blech bekommt die Biegekorrektur; ein Zurück-Schritt
     await p.click('#auswahlVerwahrung');
@@ -2612,15 +2612,15 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const excel = m.kaminkeilWinkel({ ...w, modus: 'winkel', neigung: 45.7, keilwinkel: 21.6, rueckwinkel: 61 });
       a.editor.verwahrungSetzen(w); a.editor.verwahrungSetzen({ ...w, ecke: 'links' });
       const seiten = a.editor.elemente.map(e => Math.floor(e.cy / 2260));
-      const namen = (await a.dateienErzeugen(true)).map(x => x.name).filter(x => x.endsWith('.dwg'));
+      const namen = (await a.dateienErzeugen(true)).map(x => x.name).filter(x => x.endsWith('.dxf'));
       return { unmoeglich: text({ modus: 'winkel', neigung: 10, keilwinkel: 21.6, rueckwinkel: 61 }), gross: text({ radius: 90 }), fehlt: text({ ueberstand: null }), summe: g(k.P + k.W + k.G + k.F), h: zurueck.h, t: zurueck.t, spiegel, excel: g(excel.G), seiten, namen };
     });
-    wahr(/gibt es bei 10,0° Dachneigung nicht.*28,6°/.test(r.unmoeglich), 'unmögliche Winkel: ' + r.unmoeglich);
+    wahr(/gibt es bei 10° Dachneigung nicht.*29°/.test(r.unmoeglich), 'unmögliche Winkel: ' + r.unmoeglich);
     wahr(/Radius Innenecke ist zu groß/.test(r.gross) && r.fehlt === 'Es fehlt: Seitlicher Überstand.', r.gross + r.fehlt);
     wahr(nahe(r.summe, 360) && nahe(r.h, 200) && nahe(r.t, 300) && r.spiegel, `Summe ${r.summe}, Höhe ${r.h}, Tiefe ${r.t}`);
     wahr(nahe(r.excel, 171.7, 0.1), 'Excel-Beispiel ' + r.excel);
     gleich(r.seiten, [0, 1], 'je Detail ein Blatt');
-    wahr(/ Kaminkeil 2 \d{4}-\d\d-\d\d\.dwg$/.test(r.namen[1]) && r.namen.length === 2, 'Datum am Ende: ' + r.namen);
+    wahr(/ Kaminkeil 2 \d{4}-\d\d-\d\d\.dxf$/.test(r.namen[1]) && r.namen.length === 2, 'Datum am Ende: ' + r.namen);
   });
 
   await test('Fassung 78: Kantprüfung weist nur hin (Länge, Zuschnitt, Winkel, Schenkel, Blechdicke), Umschläge zählen nicht', async () => {
@@ -2672,7 +2672,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(r.z.map(x => [x.jeMeter, x.summe]), [[11, 66], [null, null], [11, null]], 'Rechnung');
   });
 
-  await test('Fassung 78: Fensterbank fragt alle Maße ab, zeichnet Abwicklung und Profil, DWG und DXF in voller Länge', async () => {
+  await test('Fassung 78: Fensterbank fragt alle Maße ab, zeichnet Abwicklung und Profil, DXF in voller Länge', async () => {
     await leeren();
     await p.click('#btnTemplates'); await p.click('#vorlageFensterbank');
     gleich(await p.locator('#dlgBank input[data-mass]').evaluateAll(l => l.map(i => i.value)), ['', '', '5', '1,5', '1', '2,5', '5', '5'], 'übliche Maße vorausgefüllt'); wahr(await p.locator('#bankOk').isDisabled(), 'Länge und Ausladung fehlen');
@@ -2681,7 +2681,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.fill('#dlgBank [data-mass=umschlag]', '0,5'); wahr(/nicht länger/.test(await p.textContent('#bankHinweis')), 'Rand länger als der Umschlag'); await p.fill('#dlgBank [data-mass=umschlag]', '1,5'); await p.fill('#dlgBank [data-mass=seite]', '20'); wahr(/zu hoch/.test(await p.textContent('#bankHinweis')), 'Falte vorn passt nicht'); await p.fill('#dlgBank [data-mass=seite]', '1,5');
     await p.fill('#dlgBank [data-mass=neigung]', '40'); wahr(/30°/.test(await p.textContent('#bankHinweis')), 'unmögliche Neigung');
     await p.fill('#dlgBank [data-mass=neigung]', '5');
-    wahr(/Zuschnitt 30,1 x 129,0 cm, Kantwinkel vorn und hinten 85,0°, Faltlinie vorn 42,5°/.test(await p.textContent('#bankHinweis')), await p.textContent('#bankHinweis'));
+    wahr(/Zuschnitt 30,1 x 129,0 cm, Kantwinkel vorn und hinten 85°, Faltlinie vorn 43°/.test(await p.textContent('#bankHinweis')), await p.textContent('#bankHinweis'));
     await p.click('#bankOk');
     const r = await ed(async () => {
       const a = window.aufmassApp, e = a.editor, el = e.auswahl[0], k = await import('./js/kaminkeil.js'), d = k.verwahrungVon(el);
@@ -2770,7 +2770,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich(await ed(() => window.aufmassApp.editor.elemente[0].konischMasse ?? null), null, 'Konisch aus');
   });
 
-  await test('Fassung 79: vier Falz-Vorlagen mit Maßabfrage, DWG, DXF und Schablone als PDF in 1:1', async () => {
+  await test('Fassung 79: vier Falz-Vorlagen mit Maßabfrage, DXF und Schablone als PDF in 1:1', async () => {
     await leeren();
     const pdfs = [];
     for (const [form, neigung, name] of [['traufe', null, 'Schwäbische Traufe'], ['wand', '22', 'Wandanschluss Bündnerfalz'], ['vorgekantet', '29', 'Falzabschluss vorgekantet'], ['einlaufend', '29', 'Falzabschluss einlaufend']]) {
@@ -2782,11 +2782,11 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       pdfs.push(name);
     }
     const r = await ed(async () => {
-      const d = await window.aufmassApp.dateienErzeugen(true), s = d.filter(x => /Schablone/.test(x.name));
+      const d = await window.aufmassApp.dateienErzeugen(true), s = d.filter(x => /Schablone.*pdf$/.test(x.name));
       const blatt = await Promise.all(s.map(async x => /MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(new TextDecoder('latin1').decode(await x.blob.arrayBuffer())).slice(1).map(Number)));
-      return { anzahl: window.aufmassApp.editor.verwahrungen().length, namen: s.map(x => x.name), cad: d.filter(x => /\.(dwg|dxf)$/.test(x.name)).length, doppelt: d.length - new Set(d.map(x => x.name)).size, blatt };
+      return { anzahl: window.aufmassApp.editor.verwahrungen().length, namen: s.map(x => x.name), cad: d.filter(x => /\.dxf$/.test(x.name) && x.unter === 'CAD').length, doppelt: d.length - new Set(d.map(x => x.name)).size, blatt };
     });
-    gleich([r.anzahl, r.cad, r.doppelt], [4, 8, 0], 'Anzahl');
+    gleich([r.anzahl, r.cad, r.doppelt], [4, 4, 0], 'Anzahl');
     r.namen.forEach((n, i) => wahr(n.includes(`Schablone ${pdfs[i]}`) && / \d{4}-\d\d-\d\d\.pdf$/.test(n), 'Datum am Ende: ' + n));
     gleich(r.blatt, Array(4).fill([595.28, 841.89]), 'A4 hoch');
     // Maße ändern: gleicher Platz, nicht doppelt; zu niedrige Aufkantung wird gemeldet
@@ -2919,9 +2919,9 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     const d = await ed(async () => {
       const l = await window.aufmassApp.dateienErzeugen(), t = async (x) => new TextDecoder('latin1').decode(await x.blob.arrayBuffer());
       const pdf = l.find(x => /^Aufmass(?!.*Schablone).*\.pdf$/.test(x.name)), dxf = await t(l.find(x => /\.dxf$/.test(x.name)));
-      return { namen: l.map(x => x.name.replace(/^Aufmass.*?((?:Schablone|Kaminbleche).*?)? ?\d{4}-\d\d-\d\d/, '$1')), seiten: +(await t(pdf)).match(/\/Count (\d+)/)[1], haften: (dxf.match(/LINE\r\n8\r\nZUGABE/g) || []).length, falze: (dxf.match(/LINE\r\n8\r\nKANTEN/g) || []).length };
+      return { namen: l.map(x => x.name.replace(/^Aufmass.*?((?:Schablone|Kaminbleche|Einteilung).*?)? ?\d{4}-\d\d-\d\d/, '$1')), seiten: +(await t(pdf)).match(/\/Count (\d+)/)[1], haften: (dxf.match(/LINE\r\n8\r\nZUGABE/g) || []).length, falze: (dxf.match(/LINE\r\n8\r\nKANTEN/g) || []).length };
     });
-    gleich(d.namen, ['.pdf', '.dwg', '.dxf', 'Kaminbleche 1.dwg', 'Kaminbleche 1.dxf', 'Schablone Schwäbische Traufe.pdf', 'Schablone Falzabschluss einlaufend.pdf', '.aufmass'], 'Dateien');
+    gleich(d.namen, ['.pdf', 'Einteilung.dxf', 'Einteilung.pdf', 'Kaminbleche 1.dxf', 'Kaminbleche 1.pdf', 'Schablone Schwäbische Traufe.pdf', 'Schablone Falzabschluss einlaufend.pdf', '.aufmass'], 'Dateien');
     wahr(d.seiten === 7 && d.haften > 200 && d.falze > 10, 'Seiten, Haften und Falze ' + JSON.stringify(d));
     // wieder öffnen, auf Fassade umstellen: Dachdetails fallen weg, Angaben bleiben
     await p.click('#auswahlVerwahrung');
@@ -3091,6 +3091,97 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     const b = await stand(); gleich([b.teile, b.stueck, b.seiten, await ort()], [a.teile, 6, 2, vor], 'geändert');
     await ed(() => window.aufmassApp.editor.rueckgaengig()); gleich((await stand()).stueck, 5, 'ein Schritt zurück');
     gleich(await ed(async () => { const m = await import('./js/kaminkeil.js'), d = await import('./js/dwg.js').catch(() => ({})), v = m.verwahrungVon(window.aufmassApp.editor.verwahrungen()[0]); return [v.cadBleche.length > 50, v.cadBleche.every(x => (x.punkte || [[x.x, x.y]]).flat().every(Number.isFinite))]; }), [true, true], 'CAD');
+  });
+
+  await test('Fassung 84: Attika mit Überstand außen und innen neben der Mauerdicke, eigener Standard, Werkszustand', async () => {
+    const auf = async () => { await p.click('#btnTemplates'); await p.click('#vorlageAttika'); }, wert = (k) => p.inputValue(`#atMauer [data-feld=${k}]`);
+    await leeren(); await auf();
+    gleich([await wert('ueber'), await wert('ueberInnen')], ['20', '20'], 'ab Werk');
+    await p.fill('#atMauer [data-feld=mauer]', '300'); await p.fill('#atMauer [data-feld=ueber]', '40'); await p.locator('#atMauer [data-feld=ueber]').blur();
+    gleich(await wert('ueberInnen'), '40', 'innen folgt außen');
+    await p.fill('#atMauer [data-feld=ueberInnen]', '30'); await p.fill('[data-wand="0"] [data-feld=l]', '5');
+    await p.click('#atStandard .stdMerken'); await p.click('#atOk');
+    const r = await ed(async () => { const A = await import('./js/attika.js'), w = window.aufmassApp.editor.verwahrungen()[0].werte; return [w.ueber, w.ueberInnen, A.attikaRechnen(w).p.zuschnitt - A.attikaRechnen({ ...w, ueber: 20, ueberInnen: null }).p.zuschnitt]; });
+    wahr(r[0] === 40 && r[1] === 30 && nahe(r[2], 30 / Math.cos(5 * Math.PI / 180), 0.05), 'Zuschnitt mit Überstand ' + r);
+    await auf();
+    gleich([await wert('mauer'), await wert('ueber'), await wert('ueberInnen')], ['', '40', '30'], 'neues Detail mit eigenem Standard, Baumaß leer');
+    await p.click('#atStandard .stdWerk'); await p.waitForTimeout(150);
+    gleich([await wert('ueber'), await wert('ueberInnen')], ['20', '20'], 'Werkszustand'); await p.click('#atAbbrechen');
+  });
+
+  await test('Fassung 84: Eigener Standard bei Fensterbank, Falz, Kaminkeil und Dach, übersteht das Neuladen', async () => {
+    await leeren();
+    const auf = async (knopf) => { await p.click('#btnTemplates'); await p.click(knopf); };
+    await auf('#vorlageFensterbank'); await p.fill('#dlgBank [data-mass=laenge]', '120'); await p.fill('#dlgBank [data-mass=tropfkante]', '4'); await p.click('#bankStandard .stdMerken'); await p.click('#bankAbbrechen');
+    await auf('[data-falz=wand]'); await p.fill('#falzRaster [data-mass=neigung]', '20'); await p.fill('#falzRaster [data-mass=auf]', '180'); await p.click('#falzStandard .stdMerken'); await p.click('#falzAbbrechen');
+    await auf('#vorlageKaminkeil'); await p.fill('#dlgKeil [data-mass=dachblech]', '25'); await p.selectOption('[data-zugabe=dach]', 'Falz'); await p.fill('[data-zugabe-mass=dach]', '2,5'); await p.click('#keilStandard .stdMerken'); await p.click('#keilAbbrechen');
+    await auf('#vorlageDach'); await p.click('#dlgEinteilung [data-band="650"]'); await p.click('#etStandard .stdMerken'); await p.click('#etAbbrechen');
+    await p.waitForTimeout(700); await p.reload(); await p.waitForFunction(() => window.aufmassApp); await p.waitForTimeout(600);
+    await auf('#vorlageFensterbank'); gleich([await p.inputValue('#dlgBank [data-mass=laenge]'), await p.inputValue('#dlgBank [data-mass=tropfkante]')], ['', '4'], 'Fensterbank'); await p.click('#bankStandard .stdWerk'); await p.waitForTimeout(150); gleich(await p.inputValue('#dlgBank [data-mass=tropfkante]'), '5', 'Fensterbank ab Werk'); await p.click('#bankAbbrechen');
+    await auf('[data-falz=wand]'); gleich([await p.inputValue('#falzRaster [data-mass=neigung]'), await p.inputValue('#falzRaster [data-mass=auf]')], ['', '180'], 'Falz'); await p.click('#falzStandard .stdWerk'); await p.click('#falzAbbrechen');
+    await auf('#vorlageKaminkeil'); gleich([await p.inputValue('#dlgKeil [data-mass=dachblech]'), await p.inputValue('[data-zugabe=dach]'), await p.inputValue('[data-zugabe-mass=dach]'), await p.inputValue('#dlgKeil [data-mass=keilhoehe]')], ['25', 'Falz', '2,5', ''], 'Kaminkeil'); await p.click('#keilStandard .stdWerk'); await p.click('#keilAbbrechen');
+    await auf('#vorlageDach'); gleich(await p.textContent('#dlgEinteilung [data-band].aktiv'), '650', 'Dach'); await p.click('#etStandard .stdWerk'); await p.click('#etAbbrechen');
+    gleich(await ed(async () => { const m = await import('./js/eigenstandard.js'); return ['attika', 'fensterbank', 'falz-wand', 'kaminkeil', 'dach'].map(m.hatEigene); }), [false, false, false, false, false], 'alles wieder ab Werk');
+  });
+
+  await test('Fassung 84: Neues Aufmaß und Neu sichern zuerst, alle zwei Minuten nach SharePoint, Umbenennen beim Speichern', async () => {
+    // eigenes Fenster mit nachgebautem SharePoint: Dateien liegen im Speicher des Browsers
+    const k2 = await browser.newContext({ viewport: { width: 1280, height: 858 }, serviceWorkers: 'block' }), q = await k2.newPage();
+    const attrappe = `const L=()=>JSON.parse(localStorage.getItem('sp')||'{}'),S=(x)=>localStorage.setItem('sp',JSON.stringify(x));
+      export const istEingerichtet=()=>true,angemeldet=()=>({username:'test',name:'Test'}),anmeldungStarten=async()=>{},anmelden=async()=>{},abmelden=async()=>{},ohneUmleitung=async()=>true;
+      export const ordnerPerPfad=async(p)=>({id:p}),ordnerSicherstellen=async(p)=>({id:p}),unterordnerHolen=async(e,n)=>({id:e+'/'+n}),unterordnerSicherstellen=async(e,n)=>({id:e+'/'+n}),unterordner=async()=>[];
+      export const dateienImOrdner=async(o,e)=>Object.keys(L()).filter(x=>x.startsWith(o+'/')&&!x.slice(o.length+1).includes('/')&&x.endsWith(e)).map(x=>({id:x,name:x.slice(o.length+1)}));
+      export async function hochladen(o,n,b,lw,ersetzen){await new Promise(r=>setTimeout(r,window.__langsam||5));const d=L();let w=n,i=0;while(!ersetzen&&d[o+'/'+w])w=n.replace(/(\\.[^.]+)$/,' '+(++i)+'$1');d[o+'/'+w]=/aufmass$/.test(n)?JSON.parse(await b.text()).daten.elemente.length:'x';S(d);return {id:o+'/'+w,name:w};}
+      export async function umbenennen(id,n){const d=L(),z=id.replace(/[^/]+$/,n);if(d[z])throw new Error('SharePoint meldet 409');d[z]=d[id];delete d[id];S(d);}
+      export const textLesen=async()=>null,textSchreiben=async()=>{},versionen=async()=>[],versionText=async()=>'',dateiText=async()=>'',dateiBlob=async()=>new Blob(),quickXorHash=async()=>'',dateiVorhanden=async()=>null;`;
+    await q.route('**/js/graph.js', r => r.fulfill({ contentType: 'text/javascript', body: attrappe }));
+    const laden = async (ordner) => { await q.goto(basis + '?ordner=' + encodeURIComponent(ordner) + '&baustelle=' + encodeURIComponent('Muster Bv. Test')); await q.waitForFunction(() => window.aufmassApp); await q.waitForTimeout(500); };
+    const zeichne = (x) => q.evaluate((x) => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[600, 800 + x], [600, 1200 + x], [1000, 1200 + x]], farbe: '#111111', breite: 8 }]), x);
+    const ablage = () => q.evaluate(() => JSON.parse(localStorage.getItem('sp') || '{}')), takt = (min) => q.evaluate((m) => window.aufmassApp.v70.zwischenTakt(Date.now() + m * 60000), min);
+    const heute = await q.evaluate(() => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); });
+    const O = 'Beispiele/Muster/04 Aufmaß', N = `Muster Bv. Test ${heute}`, zustand = () => q.evaluate(() => ({ n: window.aufmassApp.editor.elemente.length, g: window.aufmassApp.v70.zustand().geoeffnet, u: window.aufmassApp.v70.zustand().ungespeichert, frage: document.getElementById('dlgFrage').open }));
+    await laden(O); await zeichne(0);
+    // Takt: erst nach zwei Minuten, dann nur die bearbeitbare Zeichnung
+    gleich([await takt(0), Object.keys(await ablage()).length], [false, 0], 'nicht sofort');
+    gleich([await takt(2.1), await ablage()], [true, { [`${O}/Zeichnungen/Aufmass ${N}.aufmass`]: 1 }], 'nach zwei Minuten');
+    let z = await zustand(); gleich([z.g, z.u], [`Aufmass ${N}`, true], 'PDF steht noch aus');
+    gleich(await takt(5), false, 'ohne neue Änderung nichts');
+    await zeichne(300); await takt(6); gleich([await takt(8.2), (await ablage())[`${O}/Zeichnungen/Aufmass ${N}.aufmass`]], [true, 2], 'dieselbe Datei');
+    // Neues Aufmaß in derselben Mappe: alte Zeichnung mit PDF gesichert, leeres Blatt, keine Frage
+    await q.waitForTimeout(700); await laden(O); await q.waitForFunction(() => !window.aufmassApp.editor.elemente.length, null, { timeout: 8000 });
+    z = await zustand(); gleich([z.n, z.g, z.frage], [0, null, false], 'leeres Blatt');
+    gleich(Object.keys(await ablage()).sort(), [`${O}/Aufmass ${N}.pdf`, `${O}/Zeichnungen/Aufmass ${N}.aufmass`].sort(), 'alte Zeichnung in SharePoint');
+    // zweites Aufmaß am selben Tag bekommt einen eigenen Namen, beim Speichern mit Bezeichnung wird umbenannt
+    await zeichne(0); await takt(0); await takt(2.1); gleich((await zustand()).g, `Aufmass Muster Bv. Test 2 ${heute}`, 'eigener Name');
+    await q.fill('#skizzenName', 'Gaube'); await q.evaluate(() => window.aufmassApp.v70.autoSpeichern());
+    gleich(Object.keys(await ablage()).filter(x => /Gaube| 2 /.test(x)).sort(), [`${O}/Aufmass Gaube ${heute}.pdf`, `${O}/Zeichnungen/Aufmass Gaube ${heute}.aufmass`].sort(), 'umbenannt');
+    // Neu während des Hochladens: wartet, das neue Blatt bleibt leer und ohne Namen
+    await zeichne(300); await q.evaluate(() => { window.__langsam = 600; window.aufmassApp.v70.autoSpeichern(); }); await q.click('#btnNeu');
+    await q.waitForFunction(() => !window.aufmassApp.editor.elemente.length, null, { timeout: 9000 }); await q.waitForTimeout(700);
+    z = await zustand(); gleich([z.n, z.g, z.frage, (await ablage())[`${O}/Zeichnungen/Aufmass Gaube ${heute}.aufmass`]], [0, null, false, 2], 'Neu nach dem Hochladen');
+    await k2.close();
+  });
+
+  await test('Fassung 84: Nur DXF und PDF im Unterordner CAD, Winkel ganzzahlig, Zeichnungen größer', async () => {
+    await leeren();
+    const r = await ed(async () => {
+      const a = window.aufmassApp, e = a.editor, A = await import('./js/attika.js'), D = await import('./js/details.js'), K = await import('./js/kaminkeil.js');
+      const wand = (l, ecke = 'aussen') => ({ l, ecke, winkel: 90 });
+      e.verwahrungSetzen({ ...A.ATTIKA_STANDARD, mauer: 300, zu: false, waende: [wand(6000), wand(5000, 'ende')] }, null, 'attika', A.attikaTeile?.(A.attikaRechnen({ ...A.ATTIKA_STANDARD, mauer: 300, waende: [wand(6000), wand(5000, 'ende')] })));
+      const l = await a.dateienErzeugen(true), kurz = (x) => x.name.replace(/^Aufmass .*?(Attika.*?)? ?\d{4}-\d\d-\d\d/, '$1');
+      const g = D.DETAILS.map(d => { const t = D.vorlageTeile(d).flatMap(x => x.punkte), b = Math.max(...t.map(q => q[0])) - Math.min(...t.map(q => q[0])), h = Math.max(...t.map(q => q[1])) - Math.min(...t.map(q => q[1])); return Math.max(b, h) >= 990 && b <= 2410 && h <= 1310; });
+      const mass = D.vorlageFaktor({ punkte: [[0, 0], [100, 0], [100, 50]], masse: { 0: 10, 1: 5 } }), riese = D.vorlageFaktor({ punkte: [[0, 0], [100, 0]], masse: { 0: 90 } });
+      const texte = [K.kaminkeil({ ecke: 'rechts', modus: 'cm', neigung: 12.5, breite: 47, keilhoehe: 11, keiltiefe: 13, aufkantung: 15, dachblech: 25, ueberstand: 20, frei: 8, radius: 6, blech: 0.7, zugabe: Object.fromEntries(['oben', 'seite', 'dach', 'rand'].map(k => [k, { art: 'ohne' }])) }), (await import('./js/fensterbank.js')).fensterbank({ ...{ laenge: 126, ausladung: 21, tropfkante: 4, umschlag: 1.5, saum: 1, hinten: 2.5, seite: 1.5 }, neigung: 7.5 }), (await import('./js/falze.js')).falzvorlage({ form: 'wand', ...(await import('./js/falze.js')).FALZE.wand.standard, neigung: 22.5 })]
+        .flatMap(d => d.elemente.filter(x => x.typ === 'text').map(x => x.text)).filter(t => /\d,\d+°/.test(t) && !/Dachneigung|Neigung/.test(t));
+      return { haupt: l.filter(x => !x.unter).map(kurz), cad: l.filter(x => x.unter === 'CAD').map(kurz), alle: g.every(Boolean), mass, riese, texte };
+    });
+    gleich([r.haupt, r.cad], [['.pdf'], ['Attika.dxf', 'Attika.pdf', 'Attika Bleche.dxf', 'Attika Bleche.pdf']], 'Dateien');
+    gleich([r.alle, r.mass, r.riese, r.texte], [true, 5, 24, []], 'Größe und Winkel');
+    // Kommawinkel eintippen: aufgerundet auf ganze Grad
+    await leeren();
+    await ed(() => { const e = window.aufmassApp.editor; e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8 }]); window.aufmassApp.test.massDialog({ winkelVon: e.elemente[0], ecke: 1, wert: 90 }); });
+    await p.fill('#massEingabe', '54,8'); await p.click('#massOk');
+    gleich(await ed(() => { const e = window.aufmassApp.editor; return e.biegewinkelListe(e.elemente[0]); }), ['55°'], 'ganze Grad');
   });
 
   await test('Start aus dem Speicher, neue Version wird gemeldet', async () => {

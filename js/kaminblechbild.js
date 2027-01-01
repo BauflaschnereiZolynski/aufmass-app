@@ -56,7 +56,7 @@ function blechSeite(ctx, name, bleche, text) {
     if (b <= 2790 && h <= 1310) break;
   }
   const f = 10 / M, luecke = (2790 - b) / (teile.length + 1) + (teile.length > 1 ? 50 * (teile.length - 1) / (teile.length + 1) : 0);
-  titel(ctx, name, `Maßstab 1:${zahl(M, 1)} auf A4 quer. 1:1 in der DWG und DXF`);
+  titel(ctx, name, `Maßstab 1:${zahl(M, 1)} auf A4 quer. 1:1 in der DXF`);
   let x = 90 + luecke;
   for (const t of teile) {
     ctx.save(); ctx.translate(x + t.w / 2, 120 + 1310 / 2);

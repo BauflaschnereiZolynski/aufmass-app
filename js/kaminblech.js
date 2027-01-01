@@ -237,7 +237,7 @@ export function kaminbleche(p0) {
   if (UE && p.neigung < 10) hinweise.push('Rheinzink nennt den Einhangfalz mit Zusatzfalz ab 10°. Zwischen 7° und 10° ist es unsere eigene Ausführung.');
   return { bleche: aus, K, abzug: v, hinweise, werte: p, quer };
 }
-export const grad = (w) => (w / G).toFixed(1).replace('.', ',').replace(',0', '') + '°';
+export const grad = (w) => Math.round(w / G) + '°';
 
 function sauber(s) { s.kontur = s.kontur.filter((q, i, a) => { const z = a[(i + a.length - 1) % a.length]; return Math.hypot(q[0] - z[0], q[1] - z[1]) > 1e-4; }); }
 /** Überschneidet sich der geschlossene Zug? */
@@ -309,7 +309,7 @@ export function rahmenVon(el) {
 /** Elemente verschieben */
 export const verschoben = (el, dx, dy) => el.map(e => ({ ...e, ...(e.punkte ? { punkte: e.punkte.map(([x, y]) => [x + dx, y + dy]) } : { x: e.x + dx, y: e.y + dy }) }));
 
-/** Alle Bleche in 1:1 nebeneinander für DWG und DXF. Nach hinten gelegte Linien als einzelne Striche, Linienzüge als Strecken. */
+/** Alle Bleche in 1:1 nebeneinander für die DXF. Nach hinten gelegte Linien als einzelne Striche, Linienzüge als Strecken. */
 export function kaminCad(k) {
   let x = 0;
   const aus = [];
