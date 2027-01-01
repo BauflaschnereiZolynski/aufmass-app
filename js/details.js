@@ -4,7 +4,7 @@
 // Doppelte Falze sind mit einem kleinen Versatz von 4 mm gezeichnet.
 // Neue Profile: einfach einen Eintrag ergänzen.
 
-import { umschlagNachMass, strichAmUmschlag } from './winkel.js';
+import { umschlagNachMass, strichAmUmschlag, zugZuSchenkeln, schenkelZuZug } from './winkel.js';
 
 export const DETAIL_TYPEN = ['Traufe', 'Wandanschluss', 'Ortgang', 'Seitenbleche', 'Mauerabdeckung', 'Kehle', 'Verwahrungen'];
 
@@ -78,11 +78,7 @@ export function zugPfad(punkte, ohneMass = [], P = (p) => p) {
 // Kleines SVG für die Auswahl
 // v71: Vorschau mit demselben Spalt am Umschlag und derselben Strichstärke wie auf dem Blatt (Punkte dazu in Blattgröße gerechnet)
 export function detailSvg(d) {
-  const f = vorlageFaktor(d);
-  const teile = detailTeile(d).map(t => {
-    const punkte = t.punkte.map(p => [p[0] * f, p[1] * f]);
-    return { ...t, ...(umschlagNachMass(punkte, t.ohneMass, t.masse) || { punkte }) };
-  });
+  const teile = vorlageTeile(d).map(t => ({ ...t, ...umschlagNachMass(t.punkte, t.ohneMass, t.masse) }));
   const pts = teile.flatMap(t => t.punkte);
   const x0 = Math.min(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1]));
   const w = Math.max(...pts.map(p => p[0])) - x0, h = Math.max(...pts.map(p => p[1])) - y0;
@@ -93,19 +89,38 @@ export function detailSvg(d) {
 }
 
 /**
- * Faktor von den Punkten der Vorlage auf das Blatt. Eigene Vorlagen kommen in der Größe, in der sie gezeichnet
- * wurden (d.groesse = größte Ausdehnung in Blatteinheiten). Ältere eigene Vorlagen ohne diese Angabe: aus dem Spalt
- * eines Umschlags zurückgerechnet (auf dem Blatt immer spalt Einheiten). Sonst etwa 1:5, kleine Teile größer.
+ * Faktor von den Punkten der Vorlage auf das Blatt. v84 (Stefan, 01.01.2027: Zeichnungen größer im Verhältnis zu den Maßzahlen):
+ * Mit Maßen 1 cm Blech = 5 mm auf dem Blatt, ohne Maße mindestens 100 mm groß. Eigene Vorlagen nie kleiner als gezeichnet
+ * (d.groesse = größte Ausdehnung in Blatteinheiten), alle höchstens so groß, dass sie mit ihren Maßen aufs Blatt passen.
  */
-export function vorlageFaktor(d, spalt = 18) {
-  const teile = detailTeile(d);
-  const gross = Math.max(...teile.flatMap(t => t.punkte).flat()) || 1;
-  if (d.groesse > 0) return d.groesse / gross;
-  if (d.punkte || d.teile) {
-    const verb = [];
-    for (const t of teile) for (const i of t.ohneMass) if (t.punkte[i + 1]) verb.push(Math.hypot(t.punkte[i + 1][0] - t.punkte[i][0], t.punkte[i + 1][1] - t.punkte[i][1]));
-    const kurz = Math.min(...verb);
-    if (verb.length && kurz > 0) return spalt / kurz;
+export const VORLAGE_JE_CM = 50, VORLAGE_OHNE = 1000, VORLAGE_MAX = [2400, 1300]; // Blatteinheiten, 10 = 1 mm
+export function vorlageFaktor(d) {
+  const teile = detailTeile(d), alle = teile.flatMap(t => t.punkte), xs = alle.map(p => p[0]), ys = alle.map(p => p[1]);
+  const b = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), gross = Math.max(b, h) || 1;
+  let lang = 0, cm = 0;
+  for (const t of teile) for (const [i, m] of Object.entries(t.masse || {})) {
+    const p = t.punkte[+i], q = t.punkte[+i + 1];
+    if (p && q && m > 0) { lang += Math.hypot(q[0] - p[0], q[1] - p[1]); cm += m; }
   }
-  return Math.max(2, 400 / gross);
+  const f = Math.max(cm > 0 && lang > 0 ? cm * VORLAGE_JE_CM / lang : VORLAGE_OHNE / gross, d.groesse > 0 ? d.groesse / gross : 0);
+  return Math.min(f, VORLAGE_MAX[0] / (b || 1), VORLAGE_MAX[1] / (h || 1));
+}
+
+/** v84: Teile der Vorlage in Blattgröße. Nur die Schenkel wachsen, der Spalt am Umschlag bleibt wie gezeichnet (offen oder zugedrückt). */
+export function vorlageTeile(d, spalt = 18) {
+  const teile = detailTeile(d), f = vorlageFaktor(d), gross = Math.max(...teile.flatMap(t => t.punkte).flat()) || 1;
+  let alt = Math.max(2, 400 / gross); // Maßstab, in dem der Spalt stimmt: Standarddetails etwa 1:5, eigene wie gezeichnet
+  if (d.groesse > 0) alt = d.groesse / gross;
+  else if (d.punkte || d.teile) { // ältere eigene Vorlage ohne Größe: aus dem Spalt zurückgerechnet
+    const kurz = Math.min(...teile.flatMap(t => t.ohneMass.filter(i => t.punkte[i + 1]).map(i => Math.hypot(t.punkte[i + 1][0] - t.punkte[i][0], t.punkte[i + 1][1] - t.punkte[i][1]))));
+    if (kurz > 0 && kurz < Infinity) alt = spalt / kurz;
+  }
+  return teile.map(t => {
+    const punkte = t.punkte.map(p => [p[0] * f, p[1] * f]);
+    if (t.rund.length || !t.ohneMass.length) return { ...t, punkte };
+    const z = zugZuSchenkeln(punkte, t.ohneMass);
+    for (const x of z.schenkel) if (x.umschlag && x.spalt > 0) x.spalt *= alt / f;
+    const neu = schenkelZuZug(punkte[0], z.schenkel);
+    return { ...t, punkte: neu.punkte.length === punkte.length ? neu.punkte : punkte };
+  });
 }

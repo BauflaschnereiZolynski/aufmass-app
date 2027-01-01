@@ -7,14 +7,16 @@ import { MATERIAL } from './einteilung.js';
 import { windzoneVonOrt } from './windzonen.js';
 import { verwahrungZeichnen } from './kaminkeil.js';
 import { standardleiste, QUELLEN } from './standardmasse.js';
+import { eigene } from './eigenstandard.js';
 
 const $ = (id) => document.getElementById(id);
 const lesen = (t) => { const s = String(t).trim().replace(',', '.'); return /^(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : null; };
 const text = (x) => (x == null || !Number.isFinite(x) ? '' : String(Math.round(x * 1000) / 1000).replace('.', ','));
 const neu = (tag, attr = {}, ...kinder) => { const e = Object.assign(document.createElement(tag), attr); e.append(...kinder); return e; };
 const pos = (x) => Number.isFinite(x) && x > 0, istEck = (e) => e === 'aussen' || e === 'innen';
-const FELDER = { // [Schlüssel, Bezeichnung, Einheit, Faktor zur gespeicherten Zahl]
-  atProfil: [['aussen', 'Schenkel außen', 'mm', 1], ['innen', 'Schenkel innen', 'mm', 1], ['ueber', 'Tropfkante vor der Wand', 'mm', 1], ['gef', 'Gefälle nach innen', '°', 1], ['um', 'Umschlag 140°', 'mm', 1], ['rueck', 'davon zurückgekantet', 'mm', 1]],
+const FELDER = { // [Schlüssel, Bezeichnung, Einheit, Faktor zur gespeicherten Zahl, leer wie Feld]
+  atUeber: [['ueber', 'Überstand außen', 'mm', 1], ['ueberInnen', 'Überstand innen', 'mm', 1, 'ueber']], // v84 (Stefan, 30.12.2026): direkt neben der Mauerdicke
+  atProfil: [['aussen', 'Schenkel außen', 'mm', 1], ['innen', 'Schenkel innen', 'mm', 1], ['gef', 'Gefälle nach innen', '°', 1], ['um', 'Umschlag 140°', 'mm', 1], ['rueck', 'davon zurückgekantet', 'mm', 1]],
   atBleche: [['max', 'Größte Blechlänge', 'm', 1000], ['maxEck', 'Größtes Eckblech', 'm', 1000], ['luft', 'Luft am geraden Stoß', 'mm', 1], ['leiste', 'Umschlag für die Schiebleiste', 'mm', 1]],
   wind: [['gebHoehe', 'Gebäudehöhe', 'm', 1], ['gebLaenge', 'Gebäudelänge', 'm', 1000], ['gebBreite', 'Gebäudebreite', 'm', 1000]],
 };
@@ -22,15 +24,22 @@ const FELDER = { // [Schlüssel, Bezeichnung, Einheit, Faktor zur gespeicherten 
 export function attikadialog({ editor, toast, material }) {
   const dlg = $('dlgAttika'), bild = $('atBild'), ctx = bild.getContext('2d'), chips = [];
   let w = null, ziel = null, plan = null, vorab = null, felder = [];
-  const std = standardleiste(() => felder.filter(f => f.input.isConnected && f.quelle));
+  // v84: eigener Standard. Baumaße, Wände und Wind gehören nicht dazu
+  const MERKEN = [...FELDER.atUeber, ...FELDER.atProfil, ...FELDER.atBleche].map(([k]) => k);
+  const standard = () => ({ ...ATTIKA_STANDARD, ...eigene('attika') });
+  const std = standardleiste(() => felder.filter(f => f.input.isConnected && f.quelle && f.standard != null),
+    { toast, teile: () => (w ? [{ schluessel: 'attika', werk: ATTIKA_STANDARD, werte: { ...Object.fromEntries(MERKEN.map(k => [k, w[k]])), halter: w.halter } }] : []) });
   $('atStandard').append(std.el);
 
-  const feld = ([k, name, einheit, f], von = w, mehr = {}) => {
-    const i = neu('input', { className: 'filter', inputMode: 'decimal', autocomplete: 'off', value: text(von[k] == null ? null : von[k] / f), ...mehr });
+  const feld = ([k, name, einheit, f, wie], von = w, mehr = {}) => {
+    const lies = () => { const x = von[k] ?? (wie ? von[wie] : null); return x == null || Number.isNaN(x) ? '' : text(x / f); };
+    const i = neu('input', { className: 'filter', inputMode: 'decimal', autocomplete: 'off', value: lies(), ...mehr });
     i.dataset.feld = k;
     i.addEventListener('input', () => { von[k] = i.value.trim() ? (lesen(i.value) ?? NaN) * f : null; geaendert(); });
+    if (wie) i.addEventListener('blur', () => geaendert());
     const quelle = von === w && k !== 'last' ? QUELLEN.attika[k] : null;
-    felder.push({ input: i, von, k, f, name, einheit, quelle, standard: quelle ? ATTIKA_STANDARD[k] / f : null });
+    felder.push({ input: i, von, k, f, name, einheit, lies, get quelle() { return quelle && eigene('attika')[k] != null ? ['E', `Werk: ${text(ATTIKA_STANDARD[k] / f)} ${einheit}`] : quelle; },
+      get standard() { const s = standard(), x = s[k] ?? (wie ? s[wie] : null); return quelle && x != null ? x / f : null; } });
     return neu('label', {}, name + ' ', neu('span', { className: 'einheit', textContent: einheit }), i);
   };
   const auswahl = (name, k, werte, wert, tun) => {
@@ -43,12 +52,12 @@ export function attikadialog({ editor, toast, material }) {
   function geaendert() {
     rechnen();
     felder = felder.filter(f => f.input.isConnected);
-    for (const { input, von, k, f } of felder) if (input !== document.activeElement && !Number.isNaN(von[k])) input.value = text(von[k] == null ? null : von[k] / f);
+    for (const { input, von, k, lies } of felder) if (input !== document.activeElement && !Number.isNaN(von[k])) input.value = lies();
     std.pruefen();
   }
 
   function felderBauen() {
-    $('atMauer').replaceChildren(feld(['mauer', 'Mauerdicke', 'mm', 1]), auswahl('Material', 'material', Object.entries(MATERIAL).map(([k, m]) => [k, m.name]), w.material, v => { w.material = v; geaendert(); }));
+    $('atMauer').replaceChildren(feld(['mauer', 'Mauerdicke', 'mm', 1]), ...FELDER.atUeber.map(f => feld(f)), auswahl('Material', 'material', Object.entries(MATERIAL).map(([k, m]) => [k, m.name]), w.material, v => { w.material = v; geaendert(); }));
     for (const id of ['atProfil', 'atBleche']) $(id).replaceChildren(...FELDER[id].map(f => feld(f)));
     waendeBauen(); halterBauen(); std.pruefen();
   }
@@ -97,6 +106,7 @@ export function attikadialog({ editor, toast, material }) {
     const v = JSON.parse(JSON.stringify(w)), m = Math.max(...v.waende.map(x => (pos(x.l) ? x.l : 0)));
     for (const k of Object.keys(ATTIKA_STANDARD)) if (typeof ATTIKA_STANDARD[k] === 'number' && !(Number.isFinite(v[k]) && v[k] >= 0)) v[k] = ATTIKA_STANDARD[k];
     if (!pos(v.mauer)) v.mauer = 300;
+    if (!(v.ueberInnen >= 0)) v.ueberInnen = null;
     v.zu = false; v.waende.forEach((x, i) => { if (!pos(x.l)) x.l = m * 0.6; if (!(x.winkel >= 30 && x.winkel < 180)) x.winkel = 90; if (i === v.waende.length - 1 && istEck(x.ecke)) x.ecke = 'wand'; });
     if (w.zu) v.anfang = 'wand';
     try { return attikaplan(v); } catch { return null; }
@@ -160,7 +170,7 @@ export function attikadialog({ editor, toast, material }) {
   };
   return (el = null) => {
     ziel = el; felder = [];
-    w = JSON.parse(JSON.stringify({ ...ATTIKA_STANDARD, material: material(), ...(el?.werte || {}) }));
+    w = JSON.parse(JSON.stringify({ ...(el ? ATTIKA_STANDARD : standard()), material: material(), ...(el?.werte || {}) }));
     $('atOk').textContent = el ? 'Übernehmen' : 'Aufs Blatt';
     dlg.showModal(); felderBauen(); rechnen();
   };

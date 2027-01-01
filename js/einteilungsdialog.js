@@ -8,6 +8,7 @@ import { HAFT_MAX } from './haften.js';
 import { FALZE, falzvorlage } from './falze.js';
 import { verwahrungZeichnen } from './kaminkeil.js';
 import { standardleiste, QUELLEN } from './standardmasse.js';
+import { eigene } from './eigenstandard.js';
 import { HINTEN, KAMIN_STANDARD, QUERFALZ, kaminMasse, kaminVoll, querfalz } from './kaminblech.js';
 
 const $ = (id) => document.getElementById(id);
@@ -36,7 +37,17 @@ export function einteilungsdialog({ editor, toast }) {
   const dlg = $('dlgEinteilung'), bild = $('etBild'), ctx = bild.getContext('2d');
   let w = null, ziel = null, plan = null, sicht = null, gewaehlt = null, zug = null, einbau = null, vorab = null, felder = [];
   const fassade = () => w.art === 'fassade', chips = new Map();
-  const std = standardleiste(() => felder.filter(f => f.input.isConnected && f.standard != null));
+  // v84: eigener Standard, getrennt für Dach, Fassade und die Kaminbleche. Flächenmaße, Material, Ort und Wind gehören nicht dazu
+  const MERKEN = ['band', 'randBand', 'minRand', 'falzAbstand', 'zugUnten', 'zugOben', 'untergrund', 'haftlast', 'fest', 'haftMax'];
+  const waehle = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
+  const werkE = (art) => ({ ...STANDARD, lage: art === 'fassade' ? 'gleich' : STANDARD.lage });
+  const kaminNeu = () => ({ ...KAMIN_STANDARD, ...eigene('kamin') });
+  const std = standardleiste(() => felder.filter(f => f.input.isConnected && f.standard != null), { toast, teile: () => {
+    if (!w) return [];
+    const k = w.art === 'dach' ? w.oeffnungen.find(o => o.art === 'kamin' && o.bleche && o.bleche.hinten !== 'ohne')?.bleche : null;
+    return [{ schluessel: w.art, werk: werkE(w.art), werte: { ...waehle(w, MERKEN), ...(w.lage !== 'linie' && ARTEN[w.art].lagen.includes(w.lage) ? { lage: w.lage } : {}) } },
+      ...(k ? [{ schluessel: 'kamin', werk: KAMIN_STANDARD, werte: waehle(k, Object.keys(KAMIN_STANDARD).filter(x => x !== 'vorne' && x !== 'nacken')) }] : [])];
+  } });
 
   const feld = ([k, name, einheit, f], von = w, mehr = {}) => {
     const kamin = von !== w && 'hinten' in von, quelle = QUELLEN[kamin ? 'kamin' : 'einteilung'][k];
@@ -49,7 +60,15 @@ export function einteilungsdialog({ editor, toast }) {
       geaendert();
     });
     if (von !== w && !kamin) i.addEventListener('focus', () => { const n = w.oeffnungen.indexOf(von); if (n !== einbau) { einbau = n; zeichnen(); } });
-    felder.push({ input: i, von, k, f, name, einheit, standard: !quelle || (k === 'neigung' && !fassade()) || (von === w && k === 'neigung' && !fassade()) ? null : (kamin ? KAMIN_STANDARD[k] : k === 'neigung' ? 90 : k === 'dicke' ? MATERIAL[w.material].dicke : STANDARD[k]) / f, quelle });
+    felder.push({ input: i, von, k, f, name, einheit, 
+      get standard() {
+        const eig = eigene(kamin ? 'kamin' : w.art)[k];
+        if (von !== w && !kamin) return null;
+        if (eig != null) return eig / f;
+        const x = kamin ? KAMIN_STANDARD[k] : k === 'neigung' ? 90 : k === 'dicke' ? MATERIAL[w.material].dicke : STANDARD[k];
+        return !quelle || x == null || (k === 'neigung' && !fassade()) ? null : x / f;
+      },
+      get quelle() { const werk = (kamin ? KAMIN_STANDARD : STANDARD)[k]; return eigene(kamin ? 'kamin' : w.art)[k] != null ? ['E', werk == null ? 'ab Werk leer' : `Werk: ${text(werk / f)} ${einheit}`] : quelle; } });
     return neu('label', {}, name + ' ', neu('span', { className: 'einheit', textContent: einheit }), i);
   };
   function geaendert() { vorschlaege(); rechnen(); abgleichen(); }
@@ -115,7 +134,7 @@ export function einteilungsdialog({ editor, toast }) {
         neu('div', { className: 'keilRaster' }, ...[['x', 'ab links', 'm', 1000], ['y', 'ab unten', 'm', 1000], ['b', 'Breite', 'm', 1000], ['h', 'Höhe', 'm', 1000]].map(f => feld(f, o))), ...(o.art === 'kamin' && !fassade() ? [kaminFelder(o)] : []));
       z.dataset.einbau = i;
       return z;
-    }), neu('button', { type: 'button', id: 'etEinbauDazu', className: 'klein', textContent: fassade() ? 'Fenster oder Tür dazu' : 'Einbau dazu', onclick: () => { w.oeffnungen.push(fassade() ? { art: 'fenster', x: null, y: null, b: null, h: null } : { art: 'kamin', x: null, y: null, b: null, h: null, bleche: { ...KAMIN_STANDARD } }); einbau = w.oeffnungen.length - 1; felderBauen(); rechnen(); $('etEinbauten').querySelector('[data-einbau]:last-of-type input')?.focus(); } }));
+    }), neu('button', { type: 'button', id: 'etEinbauDazu', className: 'klein', textContent: fassade() ? 'Fenster oder Tür dazu' : 'Einbau dazu', onclick: () => { w.oeffnungen.push(fassade() ? { art: 'fenster', x: null, y: null, b: null, h: null } : { art: 'kamin', x: null, y: null, b: null, h: null, bleche: kaminNeu() }); einbau = w.oeffnungen.length - 1; felderBauen(); rechnen(); $('etEinbauten').querySelector('[data-einbau]:last-of-type input')?.focus(); } }));
   }
   // Vorgeschlagene Abstände zum Querfalz hängen an Neigung, Überlappung und Keil
   function vorschlaege() {
@@ -209,12 +228,13 @@ export function einteilungsdialog({ editor, toast }) {
     }
     raenderBauen();
     zeichnen();
+    std.pruefen();
   }
 
   function artSetzen(art) {
     w.art = art; w.laibung = art === 'fassade';
     if (!ARTEN[art].lagen.includes(w.lage)) w.lage = ARTEN[art].lagen[0];
-    if (art === 'dach') for (const o of w.oeffnungen) if (o.art === 'kamin') o.bleche ||= { ...KAMIN_STANDARD };
+    if (art === 'dach') for (const o of w.oeffnungen) if (o.art === 'kamin') o.bleche ||= kaminNeu();
     w.details = {}; gewaehlt = null; koepfe();
   }
   function koepfe() {
@@ -352,7 +372,7 @@ export function einteilungsdialog({ editor, toast }) {
     dlg.close();
     document.querySelector('.wz[data-wz="auswahl"]').click();
     editor.verwahrungSetzen(w, ziel, 'einteilung');
-    toast('Einteilung gezeichnet. Scharenliste, Haftenplan, DWG, DXF und Schablonen entstehen beim Speichern.');
+    toast('Einteilung gezeichnet. Scharenliste, Haftenplan, DXF und Schablonen entstehen beim Speichern.');
   };
 
   $('etStandard').append(std.el);
@@ -361,6 +381,7 @@ export function einteilungsdialog({ editor, toast }) {
     w = JSON.parse(JSON.stringify({ ...STANDARD, ...(el?.werte || {}) }));
     w.art = el ? (istFassade(w) ? 'fassade' : 'dach') : art || 'dach';
     if (!el && fassade()) { w.neigung = 90; w.laibung = true; w.lage = 'gleich'; }
+    if (!el) Object.assign(w, eigene(w.art));
     koepfe();
     if (!el) { // was der Blattkopf schon weiß
       const k = editor.kopf, m = String(k.material || '').toLowerCase(), z = windzoneVonOrt(k.baustelle);

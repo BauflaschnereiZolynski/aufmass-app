@@ -8,7 +8,7 @@ import { windsog } from './haften.js';
 
 const GRAD = Math.PI / 180, W40 = Math.sin(40 * GRAD);
 export const UMSCHLAG_GRAD = 140, LASCHE = 20, LEISTE_UM = 20, SPIEL = 10, MASCHINE = 6400; // SPIEL: Toleranz der Leiste, 5 je Seite
-export const ATTIKA_STANDARD = { mauer: null, ueber: 20, aussen: 80, innen: 80, um: 25, rueck: 15, gef: 5, leiste: 25, luft: 10, max: 5500, maxEck: 4000, anfang: 'ende', zu: false,
+export const ATTIKA_STANDARD = { mauer: null, ueber: 20, ueberInnen: null, aussen: 80, innen: 80, um: 25, rueck: 15, gef: 5, leiste: 25, luft: 10, max: 5500, maxEck: 4000, anfang: 'ende', zu: false,
   waende: [{ l: null, ecke: 'ende', winkel: 90 }], halter: 'alu', last: null, ort: '', zone: null, gebHoehe: null, gebLaenge: null, gebBreite: null, material: 'alu' };
 export const ENDEN = { aussen: 'Außenecke', innen: 'Innenecke', ende: 'freies Ende, Endstück', wand: 'stößt an eine Wand' };
 /**
@@ -26,17 +26,21 @@ const istEck = (e) => e === 'aussen' || e === 'innen';
 const zahl = (x, n = 0) => x.toFixed(n).replace('.', ',');
 export const laenge = (mm) => (mm / 1000).toFixed(3).replace('.', ',').replace(/0$/, '');
 
+/** v84 (Stefan, 30.12.2026): Überstand innen. Ohne eigene Angabe wie außen */
+export const ueberInnen = (w) => w.ueberInnen ?? w.ueber;
+
 export function attikaFehlt(w) {
   const f = [];
   for (const [k, name] of [['mauer', 'Mauerdicke'], ['aussen', 'Schenkel außen'], ['innen', 'Schenkel innen'], ['um', 'Umschlag'], ['leiste', 'Umschlag für die Schiebleiste'], ['max', 'größte Blechlänge'], ['maxEck', 'größtes Eckblech']]) if (!pos(w[k])) f.push(name);
-  for (const [k, name] of [['ueber', 'Tropfkante vor der Wand'], ['rueck', 'Rückkantung'], ['gef', 'Gefälle'], ['luft', 'Luft am geraden Stoß']]) if (!null0(w[k])) f.push(name);
+  for (const [k, name] of [['ueber', 'Überstand außen'], ['rueck', 'Rückkantung'], ['gef', 'Gefälle'], ['luft', 'Luft am geraden Stoß']]) if (!null0(w[k])) f.push(name);
+  if (w.ueberInnen != null && !null0(w.ueberInnen)) f.push('Überstand innen');
   w.waende.forEach((x, i) => { if (!pos(x.l)) f.push(`Länge Wand ${i + 1}`); if (istEck(x.ecke) && !(x.winkel >= 30 && x.winkel < 180)) f.push(`Winkel nach Wand ${i + 1} (30 bis unter 180°)`); });
   return f;
 }
 
 /** Abmessungen des Querschnitts. S = Abwicklung je Kante, d = Abstand jeder Kante zur Außenkante (waagrecht) */
 export function attikaProfil(w) {
-  const D = w.mauer + 2 * w.ueber, kopf = D / Math.cos(w.gef * GRAD), { um, rueck } = w;
+  const D = w.mauer + w.ueber + ueberInnen(w), kopf = D / Math.cos(w.gef * GRAD), { um, rueck } = w;
   if (rueck > um) throw new Error('Die Rückkantung darf nicht länger sein als der Umschlag.');
   if (w.gef > 30) throw new Error('Das Gefälle muss zwischen 0 und 30° liegen.');
   const teile = [rueck, um, w.aussen, kopf, w.innen, um, rueck], S = [0];
@@ -192,7 +196,7 @@ export function attikaRechnen(w) {
   const hoch = w.gebHoehe, min = !pos(hoch) ? 0 : hoch <= 8 ? 50 : hoch <= 20 ? 80 : 100;
   if (Math.min(w.aussen, w.innen) < min) warn(`Schenkel mindestens ${min / 10} cm bei ${zahl(hoch, 1).replace(',0', '')} m Gebäudehöhe (Klempnerfachregel, Tabelle 18).`);
   if (w.mauer < 100) warn('Die Mauerdicke ist unter 10 cm. Eingabe ist in mm.');
-  if (w.ueber < 20) warn('Die Tropfkante muss mindestens 2 cm vor der Wand liegen (Klempnerfachregel, Tabelle 18).');
+  if (Math.min(w.ueber, ueberInnen(w)) < 20) warn('Die Tropfkante muss mindestens 2 cm vor der Wand liegen (Klempnerfachregel, Tabelle 18).');
   if (w.maxEck > 4000) warn('Ab einer Ecke sind höchstens 4 m bis zum ersten Stoß erlaubt (Klempnerfachregel, Tabelle 19).');
   if (w.max > 8000) warn('Zwischen zwei Stößen sind höchstens 8 m erlaubt (Klempnerfachregel, Tabelle 19).');
   if (bleche.some(b => b.breit > MASCHINE)) warn('Mindestens ein Blech ist länger als 6,40 m, die Maschine kantet das nicht.');

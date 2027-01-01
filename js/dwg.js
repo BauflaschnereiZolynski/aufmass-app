@@ -1,3 +1,4 @@
+// VERALTET seit Fassung 84 (Stefan, 01.01.2027): Die App schreibt nur noch DXF. Die Datei wird nicht mehr geladen.
 // DWG-Schreiber (AutoCAD 2000, AC1015) für fertige Details, ohne fremde Bibliothek, läuft offline auf dem Tablet.
 // Grundlage ist eine leere Vorlage (Ebenen SCHNITT, KANTEN, ZUGABE, HILFSLINIE, MASSE, TEXT, Einheit mm),
 // erzeugt mit ACadSharp 3.8.67 (MIT).

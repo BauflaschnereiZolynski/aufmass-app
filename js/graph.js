@@ -50,6 +50,11 @@ export async function abmelden() {
   if (msalApp && konto) await msalApp.logoutRedirect({ account: konto });
 }
 
+/** v84: Anmeldung noch gültig? Ohne Umleitung, damit das Speichern zwischendurch nie vom Blatt wegführt */
+export async function ohneUmleitung() {
+  try { await msalApp.acquireTokenSilent({ scopes: CONFIG.scopes, account: konto }); return true; } catch { return false; }
+}
+
 async function token() {
   if (!konto) throw new Error('Nicht angemeldet');
   try {
@@ -226,6 +231,11 @@ export async function hochladen(ordnerId, dateiname, blob, lw, ersetzen = false)
     if (r.status === 200 || r.status === 201) ergebnis = await r.json();
   }
   return ergebnis;
+}
+
+/** v84: Datei umbenennen; gibt es den Namen schon, meldet SharePoint 409 */
+export async function umbenennen(dateiId, name, lw) {
+  return graph(`/drives/${lw || CONFIG.driveId}/items/${dateiId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
 }
 
 /** Dateien eines Ordners mit bestimmter Endung, neueste zuerst */

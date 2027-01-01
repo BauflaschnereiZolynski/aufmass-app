@@ -25,6 +25,8 @@ export const CONFIG = {
   dateiArt: 'Aufmass',
   // Eigene Standardprofile (für alle Geräte)
   profilDatei: '10_Vorlagen/Aufmass_App/Eigene_Profile.json',
+  // v84: eigene Standardmaße der Templates (für alle Geräte)
+  standardDatei: '10_Vorlagen/Aufmass_App/Eigene_Standards.json',
 
   // v78: Preise für Kantteile. Liegt in einem Ordner, den nur das Büro öffnen kann; ohne Recht erscheint kein Preis-Knopf.
   preisDatei: '01_Verwaltung/Kantteil_Preise.json',

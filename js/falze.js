@@ -104,7 +104,7 @@ function pruefen(w) {
   }
 }
 
-/** Für DXF und DWG: nach hinten gelegte Linien als einzelne Striche, damit die Angabe in der Zeichnung dort auch stimmt. */
+/** Für die DXF: nach hinten gelegte Linien als einzelne Striche, damit die Angabe in der Zeichnung dort auch stimmt. */
 function cadElemente(elemente) {
   return elemente.flatMap(e => {
     if (!e.hinten && !e.zange) return [e];
@@ -167,9 +167,9 @@ export function falzvorlage(w) {
     }
     return r;
   };
-  const flaeche = rahmenVon(), falten = w.form === 'traufe' ? null : faltWinkel(w.neigung).map(g => zahl(g / GRAD));
+  const flaeche = rahmenVon(), falten = w.form === 'traufe' ? null : faltWinkel(w.neigung).map(g => Math.round(g / GRAD));
   const zeilen = [`${falzName(w)}, Blick auf die Oberseite. Maße in mm, ohne Biegekorrektur`,
-    falten ? `Dachneigung ${zahl(w.neigung)}°. Faltlinien ${falten[0]}° und ${falten[1]}° ab der Dachfläche, ${w.form === 'wand' ? 'Wand' : 'Aufkantung'} ${zahl(90 - w.neigung)}° kanten` : 'Zuerst verfalzen, dann das Scharende umschlagen, zuletzt den Viertelkreis nach hinten abkanten',
+    falten ? `Dachneigung ${zahl(w.neigung)}°. Faltlinien ${falten[0]}° und ${falten[1]}° ab der Dachfläche, ${w.form === 'wand' ? 'Wand' : 'Aufkantung'} ${Math.ceil(90 - w.neigung - 0.15)}° kanten` : 'Zuerst verfalzen, dann das Scharende umschlagen, zuletzt den Viertelkreis nach hinten abkanten',
     `Schwarz schneiden, rot kanten${falten ? ', blau Quetschfalte' : ''}. Durchgezogen nach vorne, gestrichelt nach hinten`,
     ...(w.form === 'wand' ? ['Blau gepunktet: Ansatz der Quetschfaltenzange, am Rand 3 mm versetzt'] : [])];
   zeilen.forEach((z, i) => text(z, [flaeche.minX, flaeche.minY - 5 - i * 5], 0, 'TEXT', H * 0.9, true));

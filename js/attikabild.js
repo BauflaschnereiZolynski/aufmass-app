@@ -1,9 +1,10 @@
 // v83: Plan, Blechliste und Abwicklungen zur Attika. Der Plan liefert dieselben Elemente wie kaminkeil.js, damit gehen Blatt, PDF,
-// DWG und DXF ohne eigenen Weg. Liste und Abwicklungen sind eigene Seiten im PDF, die Bleche in voller Größe eine eigene DWG und DXF.
+// und DXF ohne eigenen Weg. Liste und Abwicklungen sind eigene Seiten im PDF, die Bleche in voller Größe eine eigene DXF.
 
-import { attikaRechnen, attikaBlech, laenge, ENDEN, LASCHE, LEISTE_UM, SPIEL } from './attika.js';
+import { attikaRechnen, attikaBlech, ueberInnen, laenge, ENDEN, LASCHE, LEISTE_UM, SPIEL } from './attika.js';
 import { tabelle, titel, absaetze } from './einteilungsbild.js';
 import { MATERIAL } from './einteilung.js';
+import { biegewinkelText } from './winkel.js';
 
 const zahl = (x, n = 1) => x.toFixed(n).replace('.', ',').replace(/,0$/, '');
 const W40 = 40 * Math.PI / 180;
@@ -64,12 +65,12 @@ export function attikaplan(w) {
   const um = (cx, cy, sg) => { const v = [sg * Math.sin(W40), Math.cos(W40)], n = [-sg * v[1], sg * v[0]], sp = Math.min(4, w.um / 6), z = [cx + v[0] * w.um, cy + v[1] * w.um], r = [z[0] + n[0] * sp, z[1] + n[1] * sp]; return w.rueck > 0 ? [[cx, cy], z, r, [r[0] - v[0] * w.rueck, r[1] - v[1] * w.rueck]] : [[cx, cy], z]; };
   const zug = [...um(0, -w.aussen, 1).reverse(), [0, 0], [D, fall], ...um(D, fall - w.innen, -1)].map(q => Q(...q));
   zug.forEach((q, i) => { if (i) linie(zug[i - 1], q, 'SCHNITT'); });
-  const mu = [[w.ueber, -w.aussen * 1.5], [w.ueber, fall * w.ueber / D - 4], [D - w.ueber, fall * (1 - w.ueber / D) - 4], [D - w.ueber, -w.aussen * 1.5]].map(q => Q(...q)); mu.forEach((q, i) => { if (i) linie(mu[i - 1], q, 'HILFSLINIE'); });
+  const mu = [[w.ueber, -w.aussen * 1.5], [w.ueber, fall * w.ueber / D - 4], [D - ueberInnen(w), fall * (1 - ueberInnen(w) / D) - 4], [D - ueberInnen(w), -w.aussen * 1.5]].map(q => Q(...q)); mu.forEach((q, i) => { if (i) linie(mu[i - 1], q, 'HILFSLINIE'); });
   mass(Q(0, 0), Q(D, fall), zahl(p.kopf), 1.2 * H); mass(Q(0, -w.aussen), Q(0, 0), zahl(w.aussen), 1.4 * H); mass(Q(D, fall), Q(D, fall - w.innen), zahl(w.innen), 1.4 * H);
   text('außen', ...Q(0, -w.aussen).map((v, i) => v - (i ? 1.2 * H : 1.3 * H)), { hoehe: H * 0.8 }); text('innen', ...Q(D, fall - w.innen).map((v, i) => v + (i ? -1.2 * H : 1.3 * H)), { hoehe: H * 0.8 });
   text(`Umschlag ${zahl(w.um)}${w.rueck > 0 ? ` + ${zahl(w.rueck)}` : ''}, Gefälle ${zahl(w.gef)}°`, ...Q(D / 2, -Math.max(w.aussen * 1.5, w.innen - fall) - 3 * H / f), { hoehe: H * 0.8 });
   const M = MATERIAL[w.material], hr = e.halter, zeilen = [
-    `Attika / Mauerabdeckung${M ? `, ${M.name}` : ''}. Mauer ${zahl(w.mauer)} mm, Tropfkante ${zahl(w.ueber)} mm vor der Wand, Zuschnitt ${zahl(p.zuschnitt)} mm. Maße im Plan in m, am Profil in mm`,
+    `Attika / Mauerabdeckung${M ? `, ${M.name}` : ''}. Mauer ${zahl(w.mauer)} mm, Überstand ${ueberInnen(w) === w.ueber ? `${zahl(w.ueber)} mm` : `außen ${zahl(w.ueber)}, innen ${zahl(ueberInnen(w))} mm`}, Zuschnitt ${zahl(p.zuschnitt)} mm. Maße im Plan in m, am Profil in mm`,
     `${e.bleche.length} Bleche, ${e.stoesse.length} gerade Stöße, ${e.ecken.length} Ecken, zusammen ${laenge(e.meter)} m an der Außenkante. Im Plan steht die Außenseite an den Maßen. Rot = Schiebleiste`,
     hr.punkte ? `${hr.punkte.length} ${hr.name} (blau), Eckbereich höchstens ${zahl(hr.abstandEck / 10)} cm, sonst ${zahl(hr.abstandRand / 10)} cm Abstand` : `Halter: ${hr.name}, ${laenge(hr.meter)} m`];
   const r1 = rahmenVon(el, H);
@@ -100,10 +101,10 @@ function leisteBild(e, l) {
   const kette = (m) => m.forEach(([a, z]) => mass([a, -ho], [z, -ho], zahl(z - a), -1.4 * H, { hoehe: H * 0.85 }));
   if (quer) { const s = [0, 10, 10 + w.aussen, 10 + w.aussen + e.p.kopf, l.laenge - 10, l.laenge]; kette(s.slice(1).map((z, i) => [s[i], z])); } else kette([[0, l.Lm], [l.Lm, l.X1], [l.X1, l.X2]]);
   if (quer) { const xm = l.laenge * 0.4; mass([xm, -b], [xm, b], zahl(l.breite), 0.01 * H, { hoehe: H * 0.85 }); mass([xm + 3 * H, b], [xm + 3 * H, ho], String(LEISTE_UM), 0.01 * H, { hoehe: H * 0.5 }); }
-  if (!quer) { if (l.mitte > 0.5) text(`Mitte ${zahl(l.mitte)}° nach ${l.art === 'aussen' ? 'vorne' : 'hinten'}`, l.Lm * 0.72, 0.8 * H, { hoehe: H * 0.8 }); text(`${zahl(l.quer)}°`, l.X1 + 1.6 * H, 0.6 * H, { hoehe: H * 0.8 }); text(`${zahl(l.breite)} breit, Umschläge ${LEISTE_UM}, vorne Abkantung 18 (eine Lasche 10), hinten Einhang 30`, l.X2 / 2, ho + 1.2 * H, { hoehe: H * 0.8 }); }
+  if (!quer) { if (l.mitte > 0.5) text(`Mitte ${biegewinkelText(l.mitte)} nach ${l.art === 'aussen' ? 'vorne' : 'hinten'}`, l.Lm * 0.72, 0.8 * H, { hoehe: H * 0.8 }); text(biegewinkelText(l.quer), l.X1 + 1.6 * H, 0.6 * H, { hoehe: H * 0.8 }); text(`${zahl(l.breite)} breit, Umschläge ${LEISTE_UM}, vorne Abkantung 18 (eine Lasche 10), hinten Einhang 30`, l.X2 / 2, ho + 1.2 * H, { hoehe: H * 0.8 }); }
   return { elemente: el, rahmen: rahmenVon(el, H) };
 }
-/** Alle Bleche und Leisten in voller Größe untereinander, für DWG und DXF */
+/** Alle Bleche und Leisten in voller Größe untereinander, für die DXF */
 function blecheCad(e) {
   const el = [];
   let y = 0;
