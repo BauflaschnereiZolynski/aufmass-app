@@ -29,7 +29,7 @@ export function attikadialog({ editor, toast, material }) {
   let werkzeug = 'attika', sicht = null, gewaehlt = null, strich = null, offen = [], verlauf = [], getauscht = false, einpassen = true;
   const LEER = () => ({ f: 0.06, mx: 0, my: 0 }), FANG = 30; // 6 cm je Bildpunkt am Anfang: 1000 Punkte = 16 m, Fang in Bildpunkten
   // v84: eigener Standard. Baumaße, Wände und Wind gehören nicht dazu
-  const MERKEN = [...FELDER.atUeber, ...FELDER.atProfil, ...FELDER.atBleche].map(([k]) => k);
+  const MERKEN = [...FELDER.atUeber, ...FELDER.atProfil, ...FELDER.atBleche].map(([k]) => k).concat('anschluss');
   const standard = () => ({ ...ATTIKA_STANDARD, waende: [], ...eigene('attika') }); // v85: beginnt ohne Wand, sie wird gezeichnet
   const std = standardleiste(() => felder.filter(f => f.input.isConnected && f.quelle && f.standard != null),
     { toast, teile: () => (w ? [{ schluessel: 'attika', werk: ATTIKA_STANDARD, werte: { ...Object.fromEntries(MERKEN.map(k => [k, w[k]])), halter: w.halter } }] : []) });
@@ -68,7 +68,7 @@ export function attikadialog({ editor, toast, material }) {
   }
   // Anschlusshöhe: nur, wenn die Attika eine Hauswand berührt. Leer = Mindesthöhe nach der Fachregel
   function wandfeldBauen() {
-    const ort = $('atHauswand'), an = mitHauswand(w) || w.anschluss != null;
+    const ort = $('atHauswand'), an = mitHauswand(w);
     ort.hidden = !an;
     if (!an) { ort.replaceChildren(); return; }
     if (!ort.firstChild) ort.replaceChildren(feld(['anschluss', 'Anschlusshöhe an der Hauswand (leer = Fachregel)', 'mm', 1]), neu('p', { className: 'hinweis' }));

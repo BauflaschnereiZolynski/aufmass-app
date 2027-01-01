@@ -3143,6 +3143,9 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich([(await waende()).length, await p.isDisabled('#atOk')], [4, false], 'wieder geöffnet');
     await p.click('#atWaende [data-wand="3"] .warn'); gleich(await waende(), ['anschluss gerade', 'attika aussen', 'attika ende'], 'Wand weg');
     await p.click('#atZurueck'); gleich(await waende(), ['anschluss gerade', 'attika aussen', 'attika aussen', 'attika wand'], 'Zurück');
+    await p.fill('#atHauswand input', '120'); await p.click('#atStandard .stdMerken'); await p.waitForTimeout(150);
+    gleich(await ed(async () => (await import('./js/eigenstandard.js')).eigene('attika').anschluss), 120, 'eigene Anschlusshöhe als Standard');
+    await p.click('#atStandard .stdWerk'); await p.waitForTimeout(150);
     await p.click('#atTauschen'); gleich(await waende(), ['attika innen', 'attika innen', 'attika gerade', 'anschluss wand'], 'außen und innen getauscht');
     await p.click('#atAbbrechen');
     // geschlossener Umlauf, Hauswand ohne Berührung bleibt ohne Wirkung, Radieren mit dem Stift
