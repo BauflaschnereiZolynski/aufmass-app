@@ -3133,7 +3133,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       export const dateienImOrdner=async(o,e)=>Object.keys(L()).filter(x=>x.startsWith(o+'/')&&!x.slice(o.length+1).includes('/')&&x.endsWith(e)).map(x=>({id:x,name:x.slice(o.length+1)}));
       export async function hochladen(o,n,b,lw,ersetzen){await new Promise(r=>setTimeout(r,window.__langsam||5));const d=L();let w=n,i=0;while(!ersetzen&&d[o+'/'+w])w=n.replace(/(\\.[^.]+)$/,' '+(++i)+'$1');d[o+'/'+w]=/aufmass$/.test(n)?JSON.parse(await b.text()).daten.elemente.length:'x';S(d);return {id:o+'/'+w,name:w};}
       export async function umbenennen(id,n){const d=L(),z=id.replace(/[^/]+$/,n);if(d[z])throw new Error('SharePoint meldet 409');d[z]=d[id];delete d[id];S(d);}
-      export const textLesen=async()=>null,textSchreiben=async()=>{},versionen=async()=>[],versionText=async()=>'',dateiText=async()=>'',dateiBlob=async()=>new Blob(),quickXorHash=async()=>'',dateiVorhanden=async()=>null;`;
+      export const fern={text:null},textLesen=async()=>fern.text?{text:fern.text,eTag:'1'}:null,textSchreiben=async(p,t)=>{fern.text=t;},versionen=async()=>[],versionText=async()=>'',dateiText=async()=>'',dateiBlob=async()=>new Blob(),quickXorHash=async()=>'',dateiVorhanden=async()=>null;`;
     await q.route('**/js/graph.js', r => r.fulfill({ contentType: 'text/javascript', body: attrappe }));
     const laden = async (ordner) => { await q.goto(basis + '?ordner=' + encodeURIComponent(ordner) + '&baustelle=' + encodeURIComponent('Muster Bv. Test')); await q.waitForFunction(() => window.aufmassApp); await q.waitForTimeout(500); };
     const zeichne = (x) => q.evaluate((x) => window.aufmassApp.editor.einfuegen([{ typ: 'linienzug', punkte: [[600, 800 + x], [600, 1200 + x], [1000, 1200 + x]], farbe: '#111111', breite: 8 }]), x);
@@ -3159,6 +3159,17 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await zeichne(300); await q.evaluate(() => { window.__langsam = 600; window.aufmassApp.v70.autoSpeichern(); }); await q.click('#btnNeu');
     await q.waitForFunction(() => !window.aufmassApp.editor.elemente.length, null, { timeout: 9000 }); await q.waitForTimeout(700);
     z = await zustand(); gleich([z.n, z.g, z.frage, (await ablage())[`${O}/Zeichnungen/Aufmass Gaube ${heute}.aufmass`]], [0, null, false, 2], 'Neu nach dem Hochladen');
+    // hängt das Hochladen zu lange: Frage statt stillem Leeren, Kopie unter entwurfVorher
+    await zeichne(0); await q.evaluate(() => { window.__langsam = 1500; window.aufmassApp.v70.warteSetzen(2); window.aufmassApp.v70.autoSpeichern(); });
+    await q.waitForTimeout(300); await q.click('#btnNeu'); await q.waitForSelector('#dlgFrage[open]', { timeout: 5000 }); await q.click('#frageNein');
+    gleich([(await zustand()).n, await q.evaluate(async () => (await (await import('./js/speicher.js')).lesen('entwurfVorher')).daten.elemente.length)], [1, 1], 'Zeichnung bleibt');
+    // eigener Standard: ein Gerät mit vorgehender Uhr war vorher dran, die spätere Fassung gilt trotzdem
+    gleich(await q.evaluate(async () => {
+      const m = await import('./js/eigenstandard.js'), sp = await import('./js/graph.js');
+      sp.fern.text = JSON.stringify({ standards: { attika: { werte: { ueber: 50 }, geaendert: Date.now() + 9e6 } } });
+      const ok = await m.sichern('attika', { ueber: 30 });
+      return [ok, m.eigene('attika').ueber, JSON.parse(sp.fern.text).standards.attika.werte.ueber];
+    }), [true, 30, 30], 'Uhr geht vor');
     await k2.close();
   });
 

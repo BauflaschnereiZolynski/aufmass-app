@@ -2656,12 +2656,14 @@ async function autoSpeichern() {
   return r.wartet ? 'wartet' : 'gespeichert';
 }
 // ---------- v84 (Stefan, 01.01.2027): vor einem neuen Blatt sichern, dazu alle zwei Minuten nach SharePoint ----------
-async function speichernAbwarten() { for (let i = 0; speichertGerade && i < 300; i++) await new Promise(ok => setTimeout(ok, 200)); }
+let warteSchritte = 300; // mal 200 ms
+async function speichernAbwarten() { for (let i = 0; speichertGerade && i < warteSchritte; i++) await new Promise(ok => setTimeout(ok, 200)); }
 /** Zeichnung an ihrem Platz sichern. 'entwurf' = liegt nur auf dem Gerät (dann steht sie zusätzlich unter entwurfVorher) */
 async function vorherSichern() {
   if (editor.istLeer()) return 'nichts';
   await speichernAbwarten();
-  const erg = ungespeichert ? await autoSpeichern().catch(() => 'entwurf') : 'nichts';
+  // Läuft das Hochladen nach einer Minute immer noch, gilt die Zeichnung als nicht gesichert: fragen und aufheben
+  const erg = !ungespeichert ? 'nichts' : speichertGerade ? 'entwurf' : await autoSpeichern().catch(() => 'entwurf');
   if (erg === 'entwurf') await speicher.schreiben('entwurfVorher', { daten: editor.daten(), name: $('skizzenName').value, ordner, geoeffnet, zeit: Date.now() }).catch(() => {});
   return erg;
 }
@@ -3512,4 +3514,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, v70: { schreibfelder, schreibLesen, minusTeilen, vorlageHolen, zumDashboard, autoSpeichern, zwischenTakt, vorherSichern, einzeichnungSetzen, zuruecksetzen: () => { gehtZurueck = false; }, zustand: () => ({ einzeichnung, geoeffnet, ungespeichert, ordner }) }, v67: { autoSpeichern, bildAusBlob, pdfSeitenBilder, zustand: () => ({ ungespeichert, geoeffnet, autoGesperrt }) }, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, keilDialog, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };
+window.aufmassApp = { editor, v70: { schreibfelder, schreibLesen, minusTeilen, vorlageHolen, zumDashboard, autoSpeichern, zwischenTakt, vorherSichern, warteSetzen: (n) => { warteSchritte = n; }, einzeichnungSetzen, zuruecksetzen: () => { gehtZurueck = false; }, zustand: () => ({ einzeichnung, geoeffnet, ungespeichert, ordner }) }, v67: { autoSpeichern, bildAusBlob, pdfSeitenBilder, zustand: () => ({ ungespeichert, geoeffnet, autoGesperrt }) }, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, keilDialog, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };

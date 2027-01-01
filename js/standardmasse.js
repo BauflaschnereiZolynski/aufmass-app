@@ -46,10 +46,10 @@ export function standardleiste(felder, eigene = null) {
   const neuer = (t) => Object.entries(t.werte).some(([k, x]) => x !== undefined && x !== null && !Number.isNaN(x) && x !== ({ ...t.werk, ...eigen.eigene(t.schluessel) }[k] ?? null));
   const sichern = async (liste_, werte, meldung) => {
     merken.disabled = werk.disabled = true;
-    let ok = true;
-    try { for (const t of liste_) ok = (await eigen.sichern(t.schluessel, werte(t))) && ok; } finally { merken.disabled = werk.disabled = false; }
+    let ok = true, fehler = false;
+    try { for (const t of liste_) ok = (await eigen.sichern(t.schluessel, werte(t))) && ok; } catch { fehler = true; } finally { merken.disabled = werk.disabled = false; }
     eigene.neu?.(); pruefen();
-    eigene.toast(meldung + (ok ? ' Gilt auch auf den anderen Geräten.' : ' Liegt auf diesem Gerät, SharePoint folgt beim nächsten Start mit Anmeldung.'));
+    eigene.toast(fehler ? 'Der Standard ließ sich nicht speichern.' : meldung + (ok ? ' Gilt auch auf den anderen Geräten.' : ' Liegt auf diesem Gerät, SharePoint folgt beim nächsten Start mit Anmeldung.'));
   };
   merken.onclick = () => sichern(teile().filter(neuer), abweichend, 'Als dein Standard gespeichert, gilt für jedes neue Template dieser Art.');
   const anders = (f) => wert(f.input.value) !== wert(alsText(f.standard));

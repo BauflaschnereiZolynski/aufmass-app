@@ -52,7 +52,13 @@ export async function abgleichen() {
 
 /** Werte zum eigenen Standard machen; werte = {} stellt den Werkszustand wieder her. true = auch in SharePoint */
 export async function sichern(schluessel, werte) {
-  standards[schluessel] = { werte: sauber(werte), geaendert: Math.max(Date.now(), (standards[schluessel]?.geaendert || 0) + 1) };
-  await speicher.schreiben('eigeneStandards', standards);
-  try { return await abgleichen(); } catch { return false; }
+  try { await abgleichen(); } catch { /* ohne Netz */ } // erst den Stand der anderen Geräte holen: danach ist diese Fassung die neueste, auch wenn eine Uhr falsch geht
+  const vorher = standards[schluessel];
+  standards[schluessel] = { werte: sauber(werte), geaendert: Math.max(Date.now(), (vorher?.geaendert || 0) + 1) };
+  let lokal = true;
+  try { await speicher.schreiben('eigeneStandards', standards); } catch { lokal = false; }
+  let fern = false;
+  try { fern = await abgleichen(); } catch { /* SharePoint folgt beim nächsten Start */ }
+  if (!lokal && !fern) { if (vorher) standards[schluessel] = vorher; else delete standards[schluessel]; throw new Error('Nirgends gespeichert'); }
+  return fern;
 }
