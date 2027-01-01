@@ -383,8 +383,17 @@ p.kantHinweisZeile { max-width: none; margin: 8px 0; }
 .etRand .filter { margin: 0; }
 @media (max-width: 860px) { .etTeile { display: flex; flex-direction: column; overflow-y: auto; } .etAngaben, .etRechts { overflow: visible; flex: none; } .etPlan { flex: none; height: 46vh; } .etRechts { order: -1; } }
 
+.atWand .atKopf { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0; border: 0; background: none; text-align: left; font-size: 16px; }
+.atWand .atKopf::before { content: '▸'; width: 1em; color: var(--blau); }
+.atWand.auf .atKopf::before { content: '▾'; }
+.atWand .atAnders { font-size: 13px; font-weight: 400; color: #b45309; }
+.atWand .etZeile label { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
+.atWand .etZeile input { width: 92px; }
+.atWand .atDetails { display: none; }
+.atWand.auf .atDetails { display: block; }
 .atWand.aktiv { border: 3px solid #d97706; padding: 4px 8px; background: #fff6ea; }
-.atWand .keilRaster label:nth-child(3):last-child { grid-column: 1 / -1; }
+/* Ecke ohne Winkel: ganze Breite */
+.atWand .keilRaster label.breit { grid-column: 1 / -1; }
 .etMass.aktiv { border: 3px solid #d97706; }
 .atWerkzeug { display: flex; flex-wrap: wrap; gap: 6px; }
 .atWerkzeug button { min-height: 42px; padding: 4px 12px; font-size: 15px; }

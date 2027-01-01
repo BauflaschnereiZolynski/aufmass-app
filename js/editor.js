@@ -1301,17 +1301,28 @@ export class Editor {
     this.elemente = this.elemente.filter(x => x.teilVon !== el.teileKey);
     let nr = 0;
     while (this.elemente.some(x => { const r = this._rahmen(x); return r.maxY > nr * SEITE && r.minY < nr * SEITE + BLATT_HOEHE; })) nr++;
+    // v86: bei ungleichen Wänden stehen mehrere Profile links und die Leisten rechts, was nicht passt, kommt auf die nächste Seite
+    const viele = teile.some(t => t.rolle.includes('-'));
+    const platz = (t) => { // erster Platz, an dem nichts steht, auch auf den folgenden Seiten
+      for (let k = 0; ; k++) {
+        const [x0, x1, x, y, hoch] = t.art ? [0, 0.56, 0.28, (nr + (k >> 1)) * SEITE + KOPF_HOEHE + 330 + (k % 2) * 820, 300] : [0.56, 1, 0.78, (nr + (k >> 2)) * SEITE + KOPF_HOEHE + 230 + (k % 4) * 400, 195];
+        if (!this.elemente.some(e => { const r = this._rahmen(e); return r.maxX > x0 * BLATT_BREITE && r.minX < x1 * BLATT_BREITE && r.maxY > y - hoch && r.minY < y + hoch; })) return [BLATT_BREITE * x, y];
+      }
+    };
+    const folge = teile.map(t => t.rolle), vorher = this.elemente.length;
+    if (viele) teile = [...teile.filter(t => orte.has(t.rolle)), ...teile.filter(t => !orte.has(t.rolle))]; // wer schon einen Platz hat, behält ihn
     teile.forEach((t, i) => {
       // v84: 1 cm Blech = 5 mm auf dem Blatt, höchstens so groß wie der Platz auf der Seite
       const bauen = (f) => t.schenkel.map(([l, biege, umschlag], k) => ({ laenge: l * f, umschlag: !!umschlag, ohne: false, seite: biege < 0 ? -1 : 1, ...(k ? { winkel: umschlag ? 0 : 180 - Math.abs(biege) } : { richtung: t.richtung }) })), r1 = rahmenVon({ typ: 'linienzug', punkte: schenkelZuZug([0, 0], bauen(1)).punkte, ohneMass: [] }, this);
-      const schenkel = bauen(Math.min(VORLAGE_JE_CM / 10, (i ? 1000 : 1500) / (r1.maxX - r1.minX || 1), (i ? 300 : 1100) / (r1.maxY - r1.minY || 1))), seg = schenkelSegmente(schenkel), z = schenkelZuZug([0, 0], schenkel);
+      const schenkel = bauen(Math.min(VORLAGE_JE_CM / 10, (viele ? 1200 : i ? 1000 : 1500) / (r1.maxX - r1.minX || 1), (viele ? 380 : i ? 300 : 1100) / (r1.maxY - r1.minY || 1))), seg = schenkelSegmente(schenkel), z = schenkelZuZug([0, 0], schenkel);
       const neu = { typ: 'linienzug', punkte: z.punkte, ohneMass: z.ohneMass, masse: Object.fromEntries(t.schenkel.map(([l], k) => [seg[k], Math.round(l) / 10])), farbe: this.farbe, breite: STAERKEN[this.staerke], name: t.name, teilVon: el.teileKey, teilRolle: t.rolle };
       if (t.abschnitte.length > 1) neu.abschnitte = t.abschnitte; else { const a = t.abschnitte[0]; neu.laenge = a.laenge; if (a.stueck > 1) neu.stueck = a.stueck; if (a.lage) neu.lage = a.lage; }
       this._umschlagSpalt(neu);
-      const m = mitte(rahmenVon(neu, this)), ziel = orte.get(t.rolle) || (i ? [BLATT_BREITE * 0.78, nr * SEITE + KOPF_HOEHE + 330 + (i - 1) * 420] : [BLATT_BREITE * 0.3, nr * SEITE + KOPF_HOEHE + 700]);
+      const m = mitte(rahmenVon(neu, this)), ziel = orte.get(t.rolle) || (viele ? platz(t) : i ? [BLATT_BREITE * 0.78, nr * SEITE + KOPF_HOEHE + 330 + (i - 1) * 420] : [BLATT_BREITE * 0.3, nr * SEITE + KOPF_HOEHE + 700]);
       verschieben(neu, ziel[0] - m[0], ziel[1] - m[1]);
       this.elemente.push(neu);
     });
+    this.elemente.push(...this.elemente.splice(vorher).sort((a, b) => folge.indexOf(a.teilRolle) - folge.indexOf(b.teilRolle))); // Reihenfolge der Kantliste bleibt
   }
   /** v80: Seiten, die eine Einteilung im PDF hinten anhängt (Scharenliste, Haftenplan) */
   _einteilungSeiten() {

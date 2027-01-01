@@ -1,7 +1,7 @@
 // v83: Plan, Blechliste und Abwicklungen zur Attika. Der Plan liefert dieselben Elemente wie kaminkeil.js, damit gehen Blatt, PDF,
 // und DXF ohne eigenen Weg. Liste und Abwicklungen sind eigene Seiten im PDF, die Bleche in voller Größe eine eigene DXF.
 
-import { attikaRechnen, attikaBlech, attikaProfil, ueberInnen, KAPPLEISTE, laenge, ENDEN, LASCHE, LEISTE_UM, SPIEL } from './attika.js';
+import { attikaRechnen, attikaBlech, ueberInnen, KAPPLEISTE, laenge, ENDEN, LASCHE, LEISTE_UM, SPIEL } from './attika.js';
 import { tabelle, titel, absaetze } from './einteilungsbild.js';
 import { MATERIAL } from './einteilung.js';
 import { biegewinkelText } from './winkel.js';
@@ -34,6 +34,7 @@ function stift(H) {
   return { el, linie, text, mass };
 }
 
+const mauerText = (w) => `Mauer ${zahl(w.mauer)} mm, Überstand ${ueberInnen(w) === w.ueber ? `${zahl(w.ueber)} mm` : `außen ${zahl(w.ueber)}, innen ${zahl(ueberInnen(w))} mm`}`;
 /** Der Plan als Zeichnung: {elemente, cad, cadBleche, rahmen, ergebnis} in mm */
 export function attikaplan(w) {
   const e = attikaRechnen(w), D = e.p.D, HAUS = Math.max(e.p.D * 0.55, 200), ecken = e.waende.flatMap(x => [x.P, x.Q]), xs = ecken.map(p => p[0]), ys = ecken.map(p => p[1]);
@@ -42,8 +43,8 @@ export function attikaplan(w) {
   for (const x of e.waende) {
     // u entlang der Wand ab der Wandecke, d ab der Außenkante der Mauer nach innen (beim Überstand unter null)
     const P = (u, d) => [x.P[0] + x.r[0] * u + x.innen[0] * d, x.P[1] + x.r[1] * u + x.innen[1] * d], winkel = lesbar(Math.atan2(x.r[1], x.r[0]));
-    const kl = x.li.k || 0, kr = x.re.k || 0, o = x.p.o, D = x.p.D, haus = x.art === 'anschluss';
-    linie(P(0, 0), P(x.l, 0), 'HILFSLINIE'); linie(P(-kl * w.mauer, w.mauer), P(x.l + kr * w.mauer, w.mauer), 'HILFSLINIE'); // Mauer
+    const kl = x.li.km || 0, kr = x.re.km || 0, o = x.p.o, D = x.p.D, haus = x.art === 'anschluss';
+    linie(P(0, 0), P(x.l, 0), 'HILFSLINIE'); linie(P(-kl * x.w.mauer, x.w.mauer), P(x.l + kr * x.w.mauer, x.w.mauer), 'HILFSLINIE'); // Mauer
     const ab = (en, d) => (en.k || 0) * Math.max(0, d - (en.flach ? o : 0));
     for (const b of x.bleche) {
       const a = b.a, z = b.a + b.L, knick = (en) => (en.flach ? [o] : []);
@@ -62,18 +63,20 @@ export function attikaplan(w) {
     for (const [en, u, r] of [[x.li, 0, x.r.map(v => -v)], [x.re, x.l, x.r]]) if (en.art === 'wand') schraffur(P(u, -o - HAUS * 0.7), x.innen, r, D + HAUS * 1.4);
     mass(P(0, -o), P(x.l, -o), `${laenge(x.l)} m`, (x.bleche.length > 1 ? 3.6 : 1.4) * H + (haus ? HAUS : 0), { wand: x.nr });
   }
-  for (const st of e.stoesse) { // Schiebleiste am geraden Stoß
+  for (const st of e.stoesse.filter(y => !y.sprung)) { // Schiebleiste am geraden Stoß
     const x = st.wand, b = w.leiste + w.luft / 2 + SPIEL / 2, o = st.uebergang ? 0 : x.p.o, D = st.uebergang ? x.p.D - x.p.o : x.p.D, P = (u, d) => [x.P[0] + x.r[0] * u + x.innen[0] * (d - o), x.P[1] + x.r[1] * u + x.innen[1] * (d - o)];
     linie(P(st.s - b, 0), P(st.s - b, D), 'KANTEN', { vorn: true }); linie(P(st.s + b, 0), P(st.s + b, D), 'KANTEN', { vorn: true });
   }
   const halter = e.halter.punkte || [];
-  for (const p of halter) { const x = e.waende[p.wand - 1], i = x.innen, g = (d) => [p.x[0] + i[0] * d, p.x[1] + i[1] * d]; linie(g(D * 0.03), g(D * 0.17), 'KANTEN', { falte: true }); linie(g(D * 0.83), g(D * 0.97), 'KANTEN', { falte: true }); }
+  for (const p of halter) { const x = e.waende[p.wand - 1], i = x.innen, D = x.p.D, g = (d) => [p.x[0] + i[0] * d, p.x[1] + i[1] * d]; linie(g(D * 0.03), g(D * 0.17), 'KANTEN', { falte: true }); linie(g(D * 0.83), g(D * 0.97), 'KANTEN', { falte: true }); }
   const plan = rahmenVon(el, H), nurPlan = el.length;
-  // Profile rechts daneben, vergrößert: Attika und, wenn es eine Hauswand gibt, das Wandanschlussblech
-  const profile = [...new Set(e.waende.map(x => x.art))].sort().reverse(), f = Math.max(1, 15 * H / D), tan = Math.tan(w.gef * Math.PI / 180), x0 = plan.maxX + 7 * H;
-  profile.forEach((art, nr) => {
-    const p = attikaProfil(w, art), { D, an } = p, auf = p.teile[2], fall = -D * tan, hoehe = (w.innen + D * tan + (an ? auf : 0)) * f;
-    const mitte = (plan.minY + plan.maxY) / 2 + (profile.length < 2 ? 0 : (nr ? -1 : 1) * (hoehe / 2 + 4.5 * H)), y0 = mitte + hoehe / 2 - (an ? auf * f : 0), Q = (x, y) => [x0 + x * f, y0 + y * f];
+  // Profile rechts daneben, vergrößert und untereinander: Attika, bei Hauswand das Wandanschlussblech, bei ungleichen Wänden jedes Profil
+  const f = Math.max(1, 15 * H / D), unter = ({ w, p, name }) => (name ? `${name}${p.an ? ', Wandanschlussblech' : ''}: Gefälle ${zahl(w.gef)}°, Zuschnitt ${zahl(p.zuschnitt)}` : p.an ? `Wandanschlussblech, Zuschnitt ${zahl(p.zuschnitt)}, oben Kappleiste` : `Umschlag ${zahl(w.um)}${w.rueck > 0 ? ` + ${zahl(w.rueck)}` : ''}, Gefälle ${zahl(w.gef)}°`);
+  const x0 = plan.maxX + Math.max(7 * H, ...e.typen.filter(t => t.name).map(t => unter(t).length * 0.33 * H - t.p.D * f / 2 + 2 * H)), LUFT = 4.5 * H, hoehen = e.typen.map(({ w, p }) => (w.innen + p.D * Math.tan(w.gef * Math.PI / 180) + (p.an ? p.teile[2] : 0)) * f);
+  let oben = (plan.minY + plan.maxY) / 2 + hoehen.reduce((a, h) => a + h / 2 + LUFT, 0);
+  e.typen.forEach(({ w, p, name }, nr) => {
+    const { D, an } = p, auf = p.teile[2], tan = Math.tan(w.gef * Math.PI / 180), fall = -D * tan, y0 = oben - LUFT - (an ? auf * f : 0), Q = (x, y) => [x0 + x * f, y0 + y * f];
+    oben -= hoehen[nr] + 2 * LUFT;
     const um = (cx, cy, sg) => { const v = [sg * Math.sin(W40), Math.cos(W40)], n = [-sg * v[1], sg * v[0]], sp = Math.min(4, w.um / 6), z = [cx + v[0] * w.um, cy + v[1] * w.um], r = [z[0] + n[0] * sp, z[1] + n[1] * sp]; return w.rueck > 0 ? [[cx, cy], z, r, [r[0] - v[0] * w.rueck, r[1] - v[1] * w.rueck]] : [[cx, cy], z]; };
     const zug = [...(an ? [[0, auf]] : um(0, -w.aussen, 1).reverse()), [0, 0], [D, fall], ...um(D, fall - w.innen, -1)].map(q => Q(...q));
     zug.forEach((q, i) => { if (i) linie(zug[i - 1], q, 'SCHNITT'); });
@@ -83,11 +86,12 @@ export function attikaplan(w) {
     mass(Q(0, 0), Q(D, fall), zahl(p.kopf), 1.2 * H, an ? { hoehe: H * 0.9 } : {}); mass(Q(D, fall), Q(D, fall - w.innen), zahl(w.innen), 1.4 * H);
     if (!an) text('außen', ...Q(0, -w.aussen).map((v, i) => v - (i ? 1.2 * H : 1.3 * H)), { hoehe: H * 0.8 });
     text('innen', ...Q(D, fall - w.innen).map((v, i) => v + (i ? -1.2 * H : 1.3 * H)), { hoehe: H * 0.8 });
-    text(an ? `Wandanschlussblech, Zuschnitt ${zahl(p.zuschnitt)}, oben Kappleiste` : `Umschlag ${zahl(w.um)}${w.rueck > 0 ? ` + ${zahl(w.rueck)}` : ''}, Gefälle ${zahl(w.gef)}°`, ...Q(D / 2, -Math.max(tief, w.innen - fall) - 3 * H / f), { hoehe: H * 0.8 });
+    text(unter({ w, p, name }), ...Q(D / 2, -Math.max(tief, w.innen - fall) - 3 * H / f), { hoehe: H * 0.8 });
   });
   const p = e.p;
   const M = MATERIAL[w.material], hr = e.halter, zeilen = [
-    `Attika / Mauerabdeckung${M ? `, ${M.name}` : ''}. Mauer ${zahl(w.mauer)} mm, Überstand ${ueberInnen(w) === w.ueber ? `${zahl(w.ueber)} mm` : `außen ${zahl(w.ueber)}, innen ${zahl(ueberInnen(w))} mm`}, Zuschnitt ${zahl(p.zuschnitt)} mm. Maße im Plan in m, am Profil in mm`,
+    `Attika / Mauerabdeckung${M ? `, ${M.name}` : ''}. ${e.mehrere ? '' : `${mauerText(w)}, Zuschnitt ${zahl(p.zuschnitt)} mm. `}Maße im Plan in m, am Profil in mm`,
+    ...(e.mehrere ? e.typen.map(t => `${t.name}: ${mauerText(t.w)}, Zuschnitt ${zahl(t.p.zuschnitt)} mm`) : []),
     `${e.bleche.length} Bleche, ${e.stoesse.length} gerade Stöße, ${e.ecken.length} Ecken, zusammen ${laenge(e.meter)} m an der Außenkante. Im Plan steht die Außenseite an den Maßen. Rot = Schiebleiste`,
     hr.punkte ? `${hr.punkte.length} ${hr.name} (blau), Eckbereich höchstens ${zahl(hr.abstandEck / 10)} cm, sonst ${zahl(hr.abstandRand / 10)} cm Abstand` : `Halter: ${hr.name}, ${laenge(hr.meter)} m`,
     ...(e.anschluss ? [`Hauswand: ${zahl(e.anschluss.hoehe)} mm hochgekantet, Kappleiste ${laenge(e.anschluss.kapp)} m, überdeckt mindestens ${KAPPLEISTE.ueberdeckung} mm, befestigt alle ${KAPPLEISTE.abstand} mm`] : [])];
@@ -99,7 +103,7 @@ const lesbar = (g) => { let w = g; if (w > Math.PI / 2 + 1e-6) w -= Math.PI; if 
 
 // ---------- Abwicklungen ----------
 const kantlinien = (linie, kanten, V = (p) => p) => { for (const [a, b, vorn, falte] of kanten) linie(V(a), V(b), 'KANTEN', falte ? { falte: true, hinten: !vorn } : vorn ? { vorn: true } : {}); };
-const seite = (b) => (b.art === 'stoss' ? (b.uebergang ? 'Übergang Hauswand' : 'gerader Stoß') : b.art === 'ende' ? 'Endstück' : b.art === 'wand' ? 'an der Hauswand hochgekantet' : `${ENDEN[b.art]}${Math.abs(b.winkel - 90) > 0.01 ? ` ${zahl(b.winkel)}°` : ''}${b.laschen ? ', mit Laschen' : ', ohne Laschen'}`);
+const seite = (b) => (b.art === 'stoss' ? (b.uebergang ? 'Übergang Hauswand' : b.sprung ? 'Stoß, Profil wechselt' : 'gerader Stoß') : b.art === 'ende' ? 'Endstück' : b.art === 'wand' ? 'an der Hauswand hochgekantet' : `${ENDEN[b.art]}${Math.abs(b.winkel - 90) > 0.01 ? ` ${zahl(b.winkel)}°` : ''}${b.laschen ? ', mit Laschen' : ', ohne Laschen'}`);
 
 /** Ein Blech oder eine Leiste mit Maßen. Lange Bleche sind im PDF gekürzt gezeichnet, die Maße stimmen trotzdem. */
 function blechBild(e, b, voll = false) {

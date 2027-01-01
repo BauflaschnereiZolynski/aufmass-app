@@ -37,6 +37,23 @@ export const laenge = (mm) => (mm / 1000).toFixed(3).replace('.', ',').replace(/
 /** v84 (Stefan, 30.12.2026): Überstand innen. Ohne eigene Angabe wie außen */
 export const ueberInnen = (w) => w.ueberInnen ?? w.ueber;
 
+// v86 (Stefan, 01.01.2027): Alle Wände sind gleich. Eine Wand kann eigene Maße tragen, sie stehen dann direkt an der Wand.
+export const WAND_EIGEN = ['mauer', 'ueber', 'ueberInnen', 'aussen', 'innen'];
+export const eigenAn = (x) => WAND_EIGEN.filter(k => x[k] != null);
+const wandBreite = (x) => x.mauer + x.ueber + ueberInnen(x);
+/**
+ * Maße je Wand. Außen- und Innenkante laufen überall auf gleicher Höhe durch, damit jede Ecke auf einen Punkt läuft:
+ * Die breiteste Wand hat das eingestellte Gefälle, schmalere sind entsprechend steiler. typ = gleiche Maße, gleiche Nummer.
+ */
+export function wandWerte(w) {
+  const roh = w.waende.map(x => ({ ...w, ...Object.fromEntries(eigenAn(x).map(k => [k, x[k]])), anschluss: anschlussHoehe(w) })), breit = Math.max(...roh.map(wandBreite)), typen = [];
+  return roh.map(x => {
+    const D = wandBreite(x), key = [...WAND_EIGEN.slice(0, 2), ...WAND_EIGEN.slice(3)].map(k => x[k]).concat(ueberInnen(x)).join('|');
+    if (!typen.includes(key)) typen.push(key);
+    return { ...x, gef: breit - D < 1e-9 ? w.gef : Math.atan(Math.tan(w.gef * GRAD) * breit / D) / GRAD, typ: typen.indexOf(key) };
+  });
+}
+
 export function attikaFehlt(w) {
   const f = [];
   for (const [k, name] of [['mauer', 'Mauerdicke'], ['aussen', 'Schenkel außen'], ['innen', 'Schenkel innen'], ['um', 'Umschlag'], ['leiste', 'Umschlag für die Schiebleiste'], ['max', 'größte Blechlänge'], ['maxEck', 'größtes Eckblech']]) if (!pos(w[k])) f.push(name);
@@ -44,6 +61,7 @@ export function attikaFehlt(w) {
   if (w.ueberInnen != null && !null0(w.ueberInnen)) f.push('Überstand innen');
   if (w.anschluss != null && !pos(w.anschluss)) f.push('Anschlusshöhe an der Hauswand');
   if (!w.waende.length) f.push('Grundriss');
+  w.waende.forEach((x, i) => { if (eigenAn(x).some(k => !(k.startsWith('ueber') ? null0 : pos)(x[k]))) f.push(`eigene Maße an Wand ${i + 1}`); });
   w.waende.forEach((x, i) => { if (!pos(x.l)) f.push(`Länge Wand ${i + 1}`); if (istEck(x.ecke) && !(x.winkel >= 30 && x.winkel < 180)) f.push(`Winkel nach Wand ${i + 1} (30 bis unter 180°)`); });
   return f;
 }
@@ -65,21 +83,23 @@ const plus = (a, b, f = 1) => [a[0] + b[0] * f, a[1] + b[1] * f], mal = (a, b) =
  * Rechtes Ende eines Blechs in der Abwicklung: x = 0 an der Außenkante des Kopfs, y nach oben negativ (oben = außen).
  * @returns {{rand:number[][], x:number[], kanten:Array}} rand von oben nach unten, x = Ende jeder Kantlinie, kanten = [p, q, vorn, falte]
  */
-function endrand(p, w, { art: ende, k = 0, laschen = false, flach = false, uebergang = false }) {
+function endrand(p, w, { art: ende, k = 0, ks = k, nachbar = null, laschen = false, flach = false, uebergang = false }) {
   const y = p.S.map(s => -s), kanten = [], zick = (x) => [[x[0], y[0]], [x[1], y[1]]], zack = (x) => [[x[6], y[6]], [x[7], y[7]]];
   if (istEck(ende)) {
     // flach: Die Ecke liegt an der Hauswand. Der Überstand endet stumpf an ihr, die Gehrung beginnt an der Mauer
-    const ab = flach ? p.o : 0, x = p.d.map(d => k * Math.max(0, d - ab)), A = [x[3], y[3] - ab / Math.cos(w.gef * GRAD)], B = [x[4], y[4]], t = einheit([B[0] - A[0], B[1] - A[1]]), n = t[1] < 0 ? [-t[1], t[0]] : [t[1], -t[0]];
-    const las = (xx, o, u, mit = laschen) => (mit ? [[xx, y[o] - 2], [xx + LASCHE, y[o] - 6], [xx + LASCHE, y[u] + 6], [xx, y[u] + 2]] : []);
+    const ab = flach ? p.o : 0, x = p.d.map((d, i) => (i < 4 ? ks * Math.max(0, d - ab) : k * (p.D - ab) + ks * (d - p.D))), A = [x[3], y[3] - ab / Math.cos(w.gef * GRAD)], B = [x[4], y[4]], t = einheit([B[0] - A[0], B[1] - A[1]]), n = t[1] < 0 ? [-t[1], t[0]] : [t[1], -t[0]];
+    // v86: Die Lasche reicht nur so weit wie der kürzere der beiden Schenkel
+    const yo = nachbar ? y[3] + Math.min(p.teile[2], nachbar.aussen) : y[2], yu = nachbar ? y[4] - Math.min(p.teile[4], nachbar.innen) : y[5];
+    const las = (xx, o, u, mit = laschen) => (mit ? [[xx, o - 2], [xx + LASCHE, o - 6], [xx + LASCHE, u + 6], [xx, u + 2]] : []);
     const a = plus(A, n, w.leiste), b = plus(B, n, w.leiste); // Außenkante des Umschlags, an den Schenkeln und am Kopfrand gekappt
     const beiX = (q, xx) => plus(q, t, (xx - q[0]) / t[0]), beiY = (q, yy) => plus(q, t, (yy - q[1]) / t[1]);
     const F = k < 0 ? [beiX(a, A[0]), beiY(b, B[1])] : [beiY(a, A[1]), beiX(b, B[0])];
     if (F[0][1] <= F[1][1]) throw new Error('Der Kopf ist zu schmal für den Umschlag der Schiebleiste an der Ecke.');
     kanten.push([A, B, true]);
     const vorne = laschen && !flach && !p.an;
-    if (vorne) kanten.push([[x[3], y[2] - 2], [x[3], y[3] + 2], k > 0]);
-    if (laschen) kanten.push([[x[4], y[4] - 2], [x[4], y[5] + 2], k < 0]);
-    return { rand: [...zick(x), [x[2], y[2]], ...las(x[2], 2, 3, vorne), [x[3], y[3]], A, ...F, B, ...las(x[5], 4, 5), [x[5], y[5]], ...zack(x)], x, kanten };
+    if (vorne) kanten.push([[x[3], yo - 2], [x[3], y[3] + 2], ks > 0]);
+    if (laschen) kanten.push([[x[4], y[4] - 2], [x[4], yu + 2], ks < 0]);
+    return { rand: [...zick(x), [x[2], y[2]], ...las(x[2], yo, y[3], vorne), [x[3], y[3]], A, ...F, B, ...las(x[5], y[4], yu), [x[5], y[5]], ...zack(x)], x, kanten };
   }
   const x = p.S.map(() => 0);
   if (ende === 'stoss') {
@@ -106,8 +126,8 @@ function endrand(p, w, { art: ende, k = 0, laschen = false, flach = false, ueber
 
 const ohneDoppelte = (l) => l.filter((q, i) => { const v = l[(i + l.length - 1) % l.length]; return Math.hypot(q[0] - v[0], q[1] - v[1]) > 1e-6; });
 /** Abwicklung eines Blechs, Blick auf die Oberseite. b = {L, art, links:{art,k}, rechts:{art,k,laschen}}; L = Länge an der Außenkante */
-export function attikaBlech(w, b, L = b.L) {
-  const p = attikaProfil(w, b.art), re = endrand(p, w, b.rechts), li = endrand(p, w, b.links);
+export function attikaBlech(alle, b, L = b.L) {
+  const w = b.w || alle, p = attikaProfil(w, b.art), re = endrand(p, w, b.rechts), li = endrand(p, w, b.links);
   const R = (q) => [L + q[0], q[1]], M = (q) => [-q[0], q[1]];
   for (let i = 0; i < 8; i++) if (L + re.x[i] + li.x[i] < 20) throw new Error('Eine Wand ist zu kurz für die beiden Ecken.');
   const kanten = [];
@@ -125,19 +145,26 @@ function knabber(c, g, h, links, rechts) {
   const a = P(g + Math.PI / 2 + h), b = P(g - Math.PI / 2 - h), bogen = Array.from({ length: 9 }, (_, i) => P(g + Math.PI / 2 + h + (Math.PI - 2 * h) * i / 8));
   return [treffer(a, g + h, links), ...bogen, treffer(b, g - h, rechts)];
 }
-/** Leiste für eine 90°-Ecke in einem Stück, 60 breit. x = 0 am vorspringenden, Lm am zurückspringenden Eck */
-export function eckleiste(w, art) {
-  const p = attikaProfil(w), breite = 2 * w.leiste + SPIEL, b = breite / 2, f = p.kopf, Lm = Math.hypot(p.D, f), phi = Math.acos(p.D / Lm), H = art === 'aussen' ? w.innen : w.aussen, h = LEISTE_UM, r = Math.SQRT1_2, AB = 18, la = 10, E = 30;
-  const d = [Math.cos(phi), Math.sin(phi)], n = [-d[1], d[0]], ww = b / Math.tan(phi), X1 = Lm + b, X2 = X1 + H, W = X2 + b, q = (l, s) => plus(plus([0, 0], n, s), d, l);
-  const oben = [[plus([0, 0], n, AB), d], [[0, b + h], [1, 0]], [plus([X2, b], [r, r], E), [r, -r]]]; // Außenkanten: Abkantung, Umschlag, Einhang
-  const halb = [...knabber([ww, b], (phi + Math.PI / 2) / 2 + Math.PI / 4, phi / 2 + 4 * GRAD, oben[0], oben[1]), ...knabber([X1, b], Math.PI / 2, 14 * GRAD, oben[1], oben[1]), ...knabber([X2, b], 67.5 * GRAD, 26.5 * GRAD, oben[1], oben[2]), plus([W, 0], [r, r], E)];
-  const kontur = [[0, 0], q(-la, 2), q(-la, AB - 2), q(0, AB), ...halb, [W, 0], ...[...halb].reverse().map(([x, y]) => [x, -y]), [n[0] * AB, -n[1] * AB]];
-  const mitte = 2 * Math.asin(Math.sin(w.gef * GRAD) * Math.SQRT1_2) / GRAD, kanten = [];
+/**
+ * Leiste für eine 90°-Ecke in einem Stück, 60 breit. x = 0 am vorspringenden, Lm am zurückspringenden Eck.
+ * v86: Bei ungleichen Wänden läuft die Gehrung von Punkt zu Punkt, beide Seiten haben dann eigene Winkel. links/rechts = {w, k}, gesehen vom vorspringenden Eck
+ */
+export function eckleiste(w, art, links = { w, k: 1 }, rechts = links) {
+  const breite = 2 * w.leiste + SPIEL, b = breite / 2, H = Math.max(...[links, rechts].map(x => (art === 'aussen' ? x.w.innen : x.w.aussen))), h = LEISTE_UM, r = Math.SQRT1_2, AB = 18, la = 10, E = 30;
+  const pl = attikaProfil(links.w), Lm = Math.hypot(Math.abs(links.k) * pl.D, pl.kopf), X1 = Lm + b, X2 = X1 + H, W = X2 + b;
+  const seite = (x) => {
+    const p = attikaProfil(x.w), phi = Math.atan2(p.kopf, Math.abs(x.k) * p.D), d = [Math.cos(phi), Math.sin(phi)], n = [-d[1], d[0]], ww = b / Math.tan(phi);
+    const oben = [[plus([0, 0], n, AB), d], [[0, b + h], [1, 0]], [plus([X2, b], [r, r], E), [r, -r]]]; // Außenkanten: Abkantung, Umschlag, Einhang
+    return { n, ww, q: (l, s) => plus(plus([0, 0], n, s), d, l), halb: [...knabber([ww, b], (phi + Math.PI / 2) / 2 + Math.PI / 4, phi / 2 + 4 * GRAD, oben[0], oben[1]), ...knabber([X1, b], Math.PI / 2, 14 * GRAD, oben[1], oben[1]), ...knabber([X2, b], 67.5 * GRAD, 26.5 * GRAD, oben[1], oben[2]), plus([W, 0], [r, r], E)] };
+  };
+  const L = seite(links), R = seite(rechts), q = L.q;
+  const kontur = [[0, 0], q(-la, 2), q(-la, AB - 2), q(0, AB), ...L.halb, [W, 0], ...[...R.halb].reverse().map(([x, y]) => [x, -y]), [R.n[0] * AB, -R.n[1] * AB]];
+  const [ta, tb] = [links, rechts].map(x => Math.tan(x.w.gef * GRAD)), mitte = Math.acos(Math.min(1, 1 / Math.hypot(1, ta) / Math.hypot(1, tb))) / GRAD, kanten = [];
   if (mitte > 0.5) kanten.push([[0, 0], [X1, 0], art === 'aussen']);
-  for (const z of [1, -1]) kanten.push([[0, 0], [ww, z * b]], [[ww + 3, z * b], [X1 - 3, z * b]], [[X1 + 3, z * b], [X2 - 3, z * b]], [[X2, z * b], [W, 0]]);
+  for (const [z, { ww }] of [[1, L], [-1, R]]) kanten.push([[0, 0], [ww, z * b]], [[ww + 3, z * b], [X1 - 3, z * b]], [[X1 + 3, z * b], [X2 - 3, z * b]], [[X2, z * b], [W, 0]]);
   kanten.push([[X1, -b], [X1, b]], [[X2, -b], [X2, b]], [[0, 0], q(0, AB)]);
   const xs = kontur.map(c => c[0]), ys = kontur.map(c => c[1]);
-  return { kontur, kanten, breite, Lm, X1, X2, laenge: Math.max(...xs) - Math.min(...xs), quer: 90 + (art === 'aussen' ? -1 : 1) * Math.asin(Math.sin(w.gef * GRAD) * Math.SQRT1_2) / GRAD, mitte, hoch: Math.max(...ys) - Math.min(...ys) };
+  return { kontur, kanten, breite, Lm, X1, X2, laenge: Math.max(...xs) - Math.min(...xs), quer: 90 + (art === 'aussen' ? -1 : 1) * Math.asin(pl.D * ta / Lm) / GRAD, mitte, hoch: Math.max(...ys) - Math.min(...ys) };
 }
 /** Leiste für den geraden Stoß: Breite = 2 Umschläge + Luft + Spiel */
 export function querleiste(w, art = 'attika') {
@@ -173,38 +200,41 @@ export function teilen(L, ecken, w) {
 export function attikaRechnen(w) {
   const fehlt = attikaFehlt(w);
   if (fehlt.length) throw new Error('Es fehlt: ' + fehlt.join(', ') + '.');
-  const p = attikaProfil(w), n = w.waende.length, hinweise = [], warn = (text) => hinweise.push({ art: 'warnung', text }), info = (text) => hinweise.push({ art: 'hinweis', text });
+  const werte = wandWerte(w), profil = (i) => attikaProfil(werte[i], istAnschluss(w.waende[i]) ? 'anschluss' : 'attika'), n = w.waende.length, hinweise = [], warn = (text) => hinweise.push({ art: 'warnung', text }), info = (text) => hinweise.push({ art: 'hinweis', text });
   const nach = (i) => (i < n - 1 ? i + 1 : w.zu ? 0 : -1);
   // Ecke nach Wand i, gesehen von Wand "von" (i oder die danach). k < 0: Blech wird nach innen kürzer
+  // ks = Gehrung gleicher Wände, k = Gehrung des Kopfs von Punkt zu Punkt, km dasselbe für die Mauer
   const ecke = (i, von) => {
-    const x = w.waende[i], andere = w.waende[von === i ? nach(i) : i], haus = istAnschluss(x) || istAnschluss(w.waende[nach(i)]);
-    if (x.ecke === 'gerade') return { art: 'stoss', k: 0, dreh: 0, gerade: true, uebergang: istAnschluss(x) !== istAnschluss(w.waende[nach(i)]) };
-    const g = (180 - x.winkel) * (x.ecke === 'aussen' ? 1 : -1);
-    return { art: x.ecke, winkel: x.winkel, dreh: g, k: -Math.tan(g / 2 * GRAD), haus, flach: !istAnschluss(w.waende[von]) && istAnschluss(andere) };
+    const x = w.waende[i], j = nach(i), zweite = von === i ? j : i, andere = w.waende[zweite], haus = istAnschluss(x) || istAnschluss(w.waende[j]), A = werte[von], B = werte[zweite];
+    if (x.ecke === 'gerade') { const uebergang = istAnschluss(x) !== istAnschluss(w.waende[j]); return { art: 'stoss', k: 0, dreh: 0, gerade: true, uebergang, sprung: !uebergang && A.typ !== B.typ }; }
+    const g = (180 - x.winkel) * (x.ecke === 'aussen' ? 1 : -1), c = Math.cos(g * GRAD), q = Math.sin(g * GRAD), ks = -Math.tan(g / 2 * GRAD), gehrung = (a, b) => (Math.abs(a - b) < 1e-9 ? ks : -(b - a * c) / (a * q));
+    // an der Hauswand gibt es außen keinen Überstand, dort zählt die Breite ab der Mauer
+    const tief = (v) => v.mauer + ueberInnen(v) + (haus ? 0 : v.ueber), vor = haus ? 0 : Math.abs(A.ueber - B.ueber) < 1e-9 ? -A.ueber * ks : (B.ueber - A.ueber * c) / q;
+    return { art: x.ecke, winkel: x.winkel, dreh: g, ks, k: gehrung(tief(A), tief(B)), km: gehrung(A.mauer, B.mauer), vor, typen: [A.typ, B.typ], nachbar: A.typ === B.typ ? null : { aussen: B.aussen, innen: B.innen }, haus, flach: !istAnschluss(w.waende[von]) && istAnschluss(andere) };
   };
   const istLetzte = (i) => !w.zu && i === n - 1, ende = (i) => (istLetzte(i) ? { art: w.waende[i].ecke, k: 0 } : ecke(i, i));
   if (w.zu && n < 3) throw new Error('Ein geschlossener Umlauf braucht mindestens drei Wände.');
   w.waende.forEach((x, i) => { const weiter = istEck(x.ecke) || x.ecke === 'gerade'; if (!istLetzte(i) && !weiter) throw new Error(`Nach Wand ${i + 1} fehlt die Ecke.`); if (istLetzte(i) && weiter) throw new Error('Nach der letzten Wand kommt ein Ende oder der Umlauf ist geschlossen.'); });
   // so weit steht das Blech über die Wandecke hinaus
-  const halb = (e, o) => (istEck(e.art) ? (e.flach ? 0 : -o * e.k) : e.gerade ? -w.luft / 2 : e.art === 'ende' ? w.ueber : 0);
+  const halb = (e, i) => (istEck(e.art) ? e.vor : e.gerade ? -w.luft / 2 : e.art === 'ende' ? werte[i].ueber : 0);
   const istLetzteZu = (i) => w.zu && i === n - 1, waende = [], bleche = [], stoesse = [];
   const start = (w.richtung || 0) * GRAD;
   let P = [0, 0], r = [Math.cos(start), Math.sin(start)], summe = 0;
   w.waende.forEach((x, i) => {
-    const art = istAnschluss(x) ? 'anschluss' : 'attika', p = attikaProfil(w, art);
+    const art = istAnschluss(x) ? 'anschluss' : 'attika', p = profil(i);
     const li = i ? ecke(i - 1, i) : w.zu ? ecke(n - 1, 0) : { art: w.anfang, k: 0 }, re = ende(i), innen = [r[1], -r[0]];
-    const v = halb(li, p.o), h = halb(re, p.o), L = x.l + v + h, cap = (e) => (istEck(e.art) ? Math.max(0, e.k * (p.D - (e.flach ? p.o : 0))) : null);
-    const teile = teilen(L, [cap(li), cap(re)], w), wand = { nr: i + 1, art, p, l: x.l, L, v, P, r, innen, li, re, bleche: [], Q: plus(P, r, x.l) };
+    const v = halb(li, i), h = halb(re, i), L = x.l + v + h, cap = (e) => (istEck(e.art) ? Math.max(0, e.k * (p.D - (e.flach ? p.o : 0))) : null);
+    const teile = teilen(L, [cap(li), cap(re)], w), wand = { nr: i + 1, art, typ: werte[i].typ, w: werte[i], p, l: x.l, L, v, P, r, innen, li, re, bleche: [], Q: plus(P, r, x.l) };
     let a = -v;
     teile.forEach((t, j) => {
-      const b = { nr: bleche.length + 1, wand: i + 1, art, L: t, a, links: j ? { art: 'stoss', k: 0 } : { ...li }, rechts: j < teile.length - 1 ? { art: 'stoss', k: 0 } : { ...re, laschen: istEck(re.art) } };
+      const b = { nr: bleche.length + 1, wand: i + 1, art, typ: werte[i].typ, w: werte[i], L: t, a, links: j ? { art: 'stoss', k: 0 } : { ...li }, rechts: j < teile.length - 1 ? { art: 'stoss', k: 0 } : { ...re, laschen: istEck(re.art) } };
       Object.assign(b, attikaBlech(w, b)); bleche.push(b); wand.bleche.push(b);
       a += t;
       if (j < teile.length - 1) { stoesse.push({ wand, s: a + w.luft / 2, bleche: [bleche.length - 1, bleche.length] }); a += w.luft; }
     });
     waende.push(wand);
     P = wand.Q;
-    if (re.gerade) stoesse.push({ wand, s: x.l, bleche: [bleche.length - 1, istLetzteZu(i) ? 0 : bleche.length], uebergang: re.uebergang });
+    if (re.gerade) stoesse.push({ wand, s: x.l, bleche: [bleche.length - 1, istLetzteZu(i) ? 0 : bleche.length], uebergang: re.uebergang, sprung: re.sprung });
     if (istEck(re.art)) { const g = -re.dreh * GRAD; summe += re.dreh; r = [r[0] * Math.cos(g) - r[1] * Math.sin(g), r[0] * Math.sin(g) + r[1] * Math.cos(g)]; }
   });
   if (w.zu) {
@@ -213,26 +243,37 @@ export function attikaRechnen(w) {
     if (ab > 20) warn(`Der Umlauf schließt nicht: Am Ende fehlen ${zahl(ab / 10, 1)} cm. Bitte die Wandlängen prüfen.`);
   }
   // Gleiche Bleche zusammenfassen
-  const gruppen = new Map(), art = (e) => [e.art, Math.round(e.k * 1e4), !!e.laschen, !!e.flach, !!e.uebergang].join();
-  for (const b of bleche) { const k = [b.art, Math.round(b.L * 10), art(b.links), art(b.rechts)].join('|'); if (!gruppen.has(k)) gruppen.set(k, { ...b, nummern: [] }); gruppen.get(k).nummern.push(b.nr); }
-  const ecken = waende.map(x => x.re).filter(e => istEck(e.art));
-  const leisten = [];
+  const gruppen = new Map(), art = (e) => [e.art, Math.round(e.k * 1e4), e.nachbar ? Object.values(e.nachbar).join('/') : '', !!e.laschen, !!e.flach, !!e.uebergang].join();
+  for (const b of bleche) { const k = [b.art, b.typ, Math.round(b.L * 10), art(b.links), art(b.rechts)].join('|'); if (!gruppen.has(k)) gruppen.set(k, { ...b, nummern: [] }); gruppen.get(k).nummern.push(b.nr); }
+  const ecken = waende.map(x => ({ ...x.re, nach: x.nr })).filter(e => istEck(e.art));
+  // Typen: je Profil ein Eintrag. Gibt es mehrere, steht die Wand dabei
+  const typen = [];
+  for (const x of [...waende].sort((a, c) => (a.art === c.art ? 0 : a.art === 'attika' ? -1 : 1))) { const t = typen.find(y => y.art === x.art && y.typ === x.typ); if (t) t.waende.push(x.nr); else typen.push({ art: x.art, typ: x.typ, w: x.w, p: x.p, waende: [x.nr] }); }
+  const mehrere = new Set(waende.map(x => x.typ)).size > 1, wandText = (l) => `Wand ${l.join(', ')}`;
+  for (const t of typen) t.name = mehrere ? wandText(t.waende) : '';
+  const buendeln = (liste, schluessel) => { const m = new Map(); for (const x of liste) { const k = schluessel(x); m.set(k, [...(m.get(k) || []), x]); } return [...m.values()]; };
+  const leisten = [], leiste = (name, art, l, wo, bild) => leisten.push({ name: name + (mehrere ? ` (${wo})` : ''), art, rolle: leisten.some(x => x.art === art) ? `${art}-${leisten.length}` : art, stueck: l.length, ...bild });
   for (const a of ['aussen', 'innen']) {
-    const frei = ecken.filter(e => e.art === a && !e.haus), z = frei.filter(e => Math.abs(e.winkel - 90) < 0.01).length, andere = frei.length - z;
-    if (z) leisten.push({ name: `Schiebleiste ${ENDEN[a]}`, art: a, stueck: z, ...eckleiste(w, a) });
+    const frei = ecken.filter(e => e.art === a && !e.haus), z = frei.filter(e => Math.abs(e.winkel - 90) < 0.01), andere = frei.length - z.length;
+    for (const l of buendeln(z, e => e.typen.join())) {
+      const e = l[0], i = e.nach - 1, A = { w: werte[i], k: e.k }, B = { w: werte[nach(i)], k: ecke(i, nach(i)).k };
+      leiste(`Schiebleiste ${ENDEN[a]}`, a, l, `nach ${wandText(l.map(x => x.nach))}`, { ungleich: e.typen[0] !== e.typen[1], ...(a === 'aussen' ? eckleiste(w, a, B, A) : eckleiste(w, a, A, B)) });
+    }
     if (andere) warn(`${andere} ${andere === 1 ? 'Ecke ist' : 'Ecken sind'} nicht 90°. Die Schiebleiste dafür zeichnet die App noch nicht.`);
   }
-  const gerade = stoesse.filter(x => !x.uebergang), amHaus = gerade.filter(x => x.wand.art === 'anschluss').length;
-  if (gerade.length > amHaus) leisten.push({ name: 'Schiebleiste gerader Stoß', art: 'stoss', stueck: gerade.length - amHaus, ...querleiste(w) });
-  if (amHaus) leisten.push({ name: 'Schiebleiste Stoß Wandanschluss', art: 'stossWand', stueck: amHaus, ...querleiste(w, 'anschluss') });
-  const sonder = ecken.filter(e => e.haus).length + stoesse.length - gerade.length;
+  if (leisten.some(l => l.ungleich)) warn('Ecke zwischen ungleichen Wänden: Die Gehrung läuft von Punkt zu Punkt. Die Eckleiste dafür bitte zuerst in Papier falten.');
+  const sprung = stoesse.filter(x => x.sprung).length, gerade = stoesse.filter(x => !x.uebergang && !x.sprung);
+  for (const [art, name] of [['attika', 'Schiebleiste gerader Stoß'], ['anschluss', 'Schiebleiste Stoß Wandanschluss']])
+    for (const l of buendeln(gerade.filter(x => x.wand.art === art), x => x.wand.typ)) leiste(name, art === 'attika' ? 'stoss' : 'stossWand', l, wandText([...new Set(l.map(x => x.wand.nr))]), querleiste(l[0].wand.w, art));
+  if (sprung) warn(`An ${sprung} ${sprung === 1 ? 'geraden Stoß' : 'geraden Stößen'} wechselt das Profil. Den Übergang dort zeichnet die App noch nicht.`);
+  const sonder = ecken.filter(e => e.haus).length + stoesse.filter(x => x.uebergang).length;
   if (sonder) warn(`${sonder} ${sonder === 1 ? 'Schiebleiste' : 'Schiebleisten'} an der Hauswand (Ecke oder Übergang zum Wandanschlussblech) zeichnet die App noch nicht.`);
   if (ecken.some((e, i) => e.haus && e.flach && e.art === 'innen')) warn('An einer Innenecke trifft die Attika auf ein Wandanschlussblech. Bitte die Hauswand prüfen.');
   // Hinweise zu Maßen
   const hoch = w.gebHoehe, min = !pos(hoch) ? 0 : hoch <= 8 ? 50 : hoch <= 20 ? 80 : 100;
-  if (Math.min(w.aussen, w.innen) < min) warn(`Schenkel mindestens ${min / 10} cm bei ${zahl(hoch, 1).replace(',0', '')} m Gebäudehöhe (Klempnerfachregel, Tabelle 18).`);
-  if (w.mauer < 100) warn('Die Mauerdicke ist unter 10 cm. Eingabe ist in mm.');
-  if (Math.min(w.ueber, ueberInnen(w)) < 20) warn('Die Tropfkante muss mindestens 2 cm vor der Wand liegen (Klempnerfachregel, Tabelle 18).');
+  if (Math.min(...werte.flatMap(x => [x.aussen, x.innen])) < min) warn(`Schenkel mindestens ${min / 10} cm bei ${zahl(hoch, 1).replace(',0', '')} m Gebäudehöhe (Klempnerfachregel, Tabelle 18).`);
+  if (werte.some(x => x.mauer < 100)) warn('Die Mauerdicke ist unter 10 cm. Eingabe ist in mm.');
+  if (Math.min(...werte.flatMap(x => [x.ueber, ueberInnen(x)])) < 20) warn('Die Tropfkante muss mindestens 2 cm vor der Wand liegen (Klempnerfachregel, Tabelle 18).');
   if (w.maxEck > 4000) warn('Ab einer Ecke sind höchstens 4 m bis zum ersten Stoß erlaubt (Klempnerfachregel, Tabelle 19).');
   if (w.max > 8000) warn('Zwischen zwei Stößen sind höchstens 8 m erlaubt (Klempnerfachregel, Tabelle 19).');
   if (bleche.some(b => b.breit > MASCHINE)) warn('Mindestens ein Blech ist länger als 6,40 m, die Maschine kantet das nicht.');
@@ -247,13 +288,16 @@ export function attikaRechnen(w) {
     if (hoehe < soll) warn(`Die Anschlusshöhe an der Hauswand ist ${zahl(hoehe)} mm, nötig sind mindestens ${soll} mm bei ${zahl(w.gef, 1).replace(',0', '')}° Gefälle (Klempnerfachregel, Tabelle 16).`);
     hinweise.push({ art: 'gut', text: `Hauswand: ${zahl(hoehe)} mm hochgekantet. Kappleiste ${laenge(anschluss.kapp)} m, überdeckt mindestens ${KAPPLEISTE.ueberdeckung} mm, befestigt alle ${KAPPLEISTE.abstand} mm (${anschluss.schrauben} Stück).` });
   }
-  const e = { w, p, anschluss, waende, bleche, gruppen: [...gruppen.values()], stoesse, ecken, leisten, hinweise, dehn, meter: waende.reduce((a, x) => a + x.L, 0) };
+  if (mehrere && new Set(werte.map(x => x.gef.toFixed(3))).size > 1) info('Ungleiche Breiten: Innen- und Außenkante laufen auf gleicher Höhe durch. Schmalere Wände haben deshalb etwas mehr Gefälle.');
+  // maßgebend für Halter und Plan ist das Profil mit dem größten Zuschnitt
+  const p = typen.filter(t => t.art === 'attika').map(t => t.p).concat(typen.every(t => t.art !== 'attika') ? attikaProfil(w) : []).reduce((a, x) => (x.zuschnitt > a.zuschnitt ? x : a));
+  const e = { w, p, typen, mehrere, anschluss, waende, bleche, gruppen: [...gruppen.values()], stoesse, ecken, leisten, hinweise, dehn, meter: waende.reduce((a, x) => a + x.L, 0) };
   e.halter = halter(e, warn, info);
   if (anschluss?.lang) info('Die Halter sind nur für die Attika gerechnet, nicht für das Wandanschlussblech.');
   return e;
 }
 
-const haltekraft = (w) => HALTER[w.halter].kraft.find(([s]) => Math.max(w.aussen, w.innen) <= s);
+const haltekraft = (w) => HALTER[w.halter].kraft.find(([s]) => Math.max(...[w, ...w.waende].flatMap(x => [x.aussen || 0, x.innen || 0])) <= s);
 /** Haltekraft in kN ohne eigene Angabe, null wenn es für die Schenkelhöhe keinen Wert gibt */
 export const haltekraftStandard = (w) => HALTER[w.halter].last ?? haltekraft(w)?.[1] ?? null;
 /** Halter aus Windsog und Haltekraft: Abstand = Kraft / (Sog x Zuschnitt). Eckbereich e/4 enger, je Ecke, Ende und Stoß ein Halter */
@@ -299,15 +343,17 @@ const hinweisGut = (e, text) => e.hinweise.push({ art: 'gut', text });
 /** Schenkel [cm, Biegewinkel davor, Umschlag] je Kantteil, dazu die Stücke. Länge = über alles, also samt Gehrung und Laschen, auf ganze cm aufgerundet (so zeigt sie die Kantliste) */
 export function attikaKantteile(e) {
   const { w } = e, rand = w.rueck > 0, teile = [];
-  const stuecke = (art) => {
+  const stuecke = (t) => {
     const lagen = new Map();
-    for (const g of e.gruppen.filter(g => g.art === art)) { const l = Math.ceil(g.breit / 10 - 1e-6) / 100; lagen.set(l, [...(lagen.get(l) || []), ...g.nummern]); }
+    for (const g of e.gruppen.filter(g => g.art === t.art && g.typ === t.typ)) { const l = Math.ceil(g.breit / 10 - 1e-6) / 100; lagen.set(l, [...(lagen.get(l) || []), ...g.nummern]); }
     return [...lagen].map(([l, n]) => ({ laenge: l, stueck: n.length, lage: `Blech ${n.sort((a, b) => a - b).join(', ')}` }));
   };
-  const innen = [[w.innen, 90 - w.gef], [w.um, 140], ...(rand ? [[w.rueck, 0, true]] : [])], attika = stuecke('attika'), haus = stuecke('anschluss');
-  if (attika.length) teile.push({ rolle: 'profil', name: 'Attika Abdeckung', richtung: rand ? -50 : 130, schenkel: [...(rand ? [[w.rueck], [w.um, 0, true]] : [[w.um]]), [w.aussen, 140], [e.p.kopf, 90 + w.gef], ...innen], abschnitte: attika });
-  // Aufkantung und Schenkel innen stehen auf verschiedenen Seiten des Kopfs: die Kantung an der Wand geht in die andere Richtung
-  if (haus.length) { const p = attikaProfil(w, 'anschluss'); teile.push({ rolle: 'anschluss', name: 'Wandanschlussblech', richtung: 90, schenkel: [[p.teile[2]], [p.kopf, -(90 - w.gef)], ...innen], abschnitte: haus }); }
-  for (const l of e.leisten) teile.push({ rolle: l.art, name: l.name.replace('Schiebleiste', 'Leiste').replace('gerader ', ''), richtung: 180, schenkel: [[LEISTE_UM], [l.breite, 0, true], [LEISTE_UM, 0, true]], abschnitte: [{ laenge: Math.ceil(l.laenge / 10 - 1e-6) / 100, stueck: l.stueck }] });
+  for (const t of e.typen) {
+    const { w, p } = t, an = t.art === 'anschluss', erste = teile.every(x => x.art !== t.art), rolle = (an ? 'anschluss' : 'profil') + (erste ? '' : `-${t.typ}`), name = (an ? 'Wandanschlussblech' : 'Attika Abdeckung') + (t.name ? ` ${t.name}` : '');
+    const innen = [[w.innen, 90 - w.gef], [w.um, 140], ...(rand ? [[w.rueck, 0, true]] : [])], abschnitte = stuecke(t);
+    // Aufkantung und Schenkel innen stehen auf verschiedenen Seiten des Kopfs: die Kantung an der Wand geht in die andere Richtung
+    teile.push({ art: t.art, rolle, name, abschnitte, ...(an ? { richtung: 90, schenkel: [[p.teile[2]], [p.kopf, -(90 - w.gef)], ...innen] } : { richtung: rand ? -50 : 130, schenkel: [...(rand ? [[w.rueck], [w.um, 0, true]] : [[w.um]]), [w.aussen, 140], [p.kopf, 90 + w.gef], ...innen] }) });
+  }
+  for (const l of e.leisten) teile.push({ rolle: l.rolle, name: l.name.replace('Schiebleiste', 'Leiste').replace('gerader ', ''), richtung: 180, schenkel: [[LEISTE_UM], [l.breite, 0, true], [LEISTE_UM, 0, true]], abschnitte: [{ laenge: Math.ceil(l.laenge / 10 - 1e-6) / 100, stueck: l.stueck }] });
   return teile;
 }

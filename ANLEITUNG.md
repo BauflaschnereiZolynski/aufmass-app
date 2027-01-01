@@ -200,3 +200,9 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - **Anschlusshöhe:** Vorgabe aus der Klempnerfachregel 03/2020, 4.9.1, Tabelle 16, seitlicher Anschluss: unter 5° Gefälle 150 mm, 5° bis unter 22° 100 mm, ab 22° 80 mm, gemessen rechtwinklig zum Kopf. Die Übertragung auf die Attika ist eine Annahme. Überschreibbar, zu niedrig wird gemeldet. Kappleiste: Länge und Stückzahl der Befestigung (alle 250 mm), überdeckt mindestens 30 mm.
 - **Zeichnet die App noch nicht:** Schiebleisten an der Ecke zur Hauswand und am Übergang zum Wandanschlussblech, die Kappleiste als Kantteil, Halter für das Wandanschlussblech.
 - Bausteine: `js/attikazeichnen.js` (Striche deuten, Hauswand, Radieren), dazu `js/attika.js`, `js/attikabild.js`, `js/attikadialog.js`.
+
+## Fassung 86 (01.01.2027)
+- **Attika, alle Wände gleich:** Mauerdicke, Überstand und Profil gelten für alle Wände. In der Wandliste steht je Wand nur die Länge. Erst nach dem Antippen (links oder im Plan) klappt die Wand auf, dort stehen eigene Maße, Blechart und Ecke. Leere Felder gelten wie bei allen, "Wie alle" nimmt eigene Maße zurück.
+- **Ungleiche Wände:** Jede Ecke läuft außen und innen auf einen Punkt, der Winkel der Gehrung ändert sich (Stefan, 01.01.2027). Innen- und Außenkante laufen auf gleicher Höhe durch: Die breiteste Wand hat das eingestellte Gefälle, schmalere sind steiler. Jedes Profil bekommt eine eigene Position in der Kantliste. Die Eckleiste zwischen ungleichen Wänden zuerst in Papier falten.
+- **Zeichnet die App noch nicht:** den geraden Stoß, an dem das Profil wechselt (nur Warnung).
+- **Zurück:** führt in den Ordner, aus dem das Aufmaß geöffnet wurde (Dashboard ab Fassung 41).

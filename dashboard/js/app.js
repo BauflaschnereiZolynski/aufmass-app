@@ -1966,6 +1966,8 @@ async function aufmassOeffnen(zeichnung, vorlage = null, bauteil = '') {
   // v32: Bild oder PDF zum Einzeichnen mitgeben (die Zeichen-App legt es als Hintergrund auf ein neues Blatt)
   if (vorlage?.id) { ziel.searchParams.set('vorlage', vorlage.id); ziel.searchParams.set('vorlageName', vorlage.name || ''); }
   // v32: ersetzen statt anhängen, damit die Zurück-Taste nicht zwischen Dashboard und Zeichen-App pendelt (die Zeichen-App führt selbst zurück)
+  // v41 (Stefan, 01.01.2027): zurück aus der Zeichen-App landet wieder in diesem Ordner, nicht in der Übersicht
+  try { sessionStorage.setItem(`${SCHL}-ruecksprung`, JSON.stringify({ bereich: zustand.bereich, baustelle: zustand.baustelle, ordner: zustand.ordner })); } catch { /* dann wie bisher die Baustelle */ }
   location.replace(ziel.href);
 }
 
@@ -2140,9 +2142,11 @@ async function start() {
     if (!bereiche.length) melden(navigator.onLine ? `${W.viele} konnten nicht geladen werden: ${e.message}` : `Kein Netz. ${W.viele} werden geladen, sobald Netz da ist.`, 8000);
   }
   try {
-    const alt = JSON.parse(localStorage.getItem(`${SCHL}-zustand`) || 'null');
+    const sprung = JSON.parse(sessionStorage.getItem(`${SCHL}-ruecksprung`) || 'null');
+    sessionStorage.removeItem(`${SCHL}-ruecksprung`); // gilt nur für dieses eine Zurück
+    const alt = sprung || JSON.parse(localStorage.getItem(`${SCHL}-zustand`) || 'null');
     const b = bereiche.find(x => x.name === alt?.bereich);
-    if (b) { zustand.bereich = b.name; if (b.baustellen.some(p => p.name === alt.baustelle)) zustand.baustelle = alt.baustelle; }
+    if (b) { zustand.bereich = b.name; if (b.baustellen.some(p => p.name === alt.baustelle)) { zustand.baustelle = alt.baustelle; if (typeof sprung?.ordner === 'string') zustand.ordner = sprung.ordner; } }
   } catch { /* alter Stand unlesbar */ }
   if (!zustand.bereich && bereiche.length) zustand.bereich = bereiche[0].name;
   linksZu(!!zustand.baustelle); listeSchmal(!!zustand.baustelle);
