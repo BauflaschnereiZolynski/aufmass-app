@@ -16,7 +16,7 @@ import { MATERIAL } from './einteilung.js';
 import { BANK_MASSE, BANK_STANDARD, bankFehlt, fensterbank } from './fensterbank.js';
 import { LAENGE_M } from './kantpruefung.js';
 import { FALZE, falzName, falzFehlt, falzvorlage, schabloneBlatt, schabloneZeichnen } from './falze.js';
-import { detailWerte } from './einteilung.js';
+import { detailListe } from './einteilung.js';
 import { einteilungsdialog } from './einteilungsdialog.js';
 import { attikadialog } from './attikadialog.js';
 import { kaminCad } from './kaminblech.js';
@@ -1035,16 +1035,18 @@ function detailsAufbauen() {
 // v85 (Stefan, 01.01.2027): Attika, Dachfläche und Fassade wählt man im Dashboard im Ordner Aufmaß. Kantschablonen gibt es nur auf Zuruf
 // über den Knopf "Kantschablone" in der Dachfläche und der Fassade, jeweils nur die, die dazugehören.
 const SCHABLONEN = {
-  kaminkeil: ['Kaminkeil', () => KEIL_SYMBOL, () => keilDialog()], fensterbank: ['Fensterbank', () => BANK_SYMBOL, () => bankDialog()],
+  kaminkeil: ['Kaminverwahrung Blechdach', () => KEIL_SYMBOL, () => keilDialog()], fensterbank: ['Fensterbank', () => BANK_SYMBOL, () => bankDialog()],
   ...Object.fromEntries(Object.entries(FALZE).map(([form, f]) => [form, [f.name, () => FALZ_SYMBOL[form], () => falzDialog(form)]])),
 };
 const SCHABLONEN_FUER = { dach: [...Object.keys(FALZE), 'kaminkeil'], fassade: ['fensterbank', 'wand'] };
 function schablonenDialog(art) {
-  $('schablonenListe').replaceChildren(...SCHABLONEN_FUER[art].map((k) => {
-    const [name, symbol, tun] = SCHABLONEN[k], b = document.createElement('button'), t = document.createElement('small');
+  let gruppe = '';
+  $('schablonenListe').replaceChildren(...SCHABLONEN_FUER[art].flatMap((k) => {
+    const [name, symbol, tun] = SCHABLONEN[k], g = FALZE[k]?.gruppe || '', kopf = g !== gruppe, b = document.createElement('button'), t = document.createElement('small');
     b.title = name; b.dataset.schablone = k; b.innerHTML = symbol(); t.textContent = name; b.append(t);
     b.onclick = () => { $('dlgSchablonen').close(); tun(); };
-    return b;
+    gruppe = g;
+    return kopf ? [Object.assign(document.createElement('h3'), { textContent: g || 'Weitere', className: 'schabGruppe' }), b] : [b]; // v88: First und Grat mit Unterkategorien
   }));
   $('dlgSchablonen').showModal();
 }
@@ -1146,19 +1148,20 @@ $('keilOk').onclick = () => {
   $('dlgKeil').close();
   document.querySelector('.wz[data-wz="auswahl"]').click();
   editor.verwahrungSetzen(w, keilZiel);
-  toast('Kaminkeil gezeichnet. DXF und PDF entstehen beim Speichern.');
+  toast('Kaminverwahrung gezeichnet. DXF und PDF entstehen beim Speichern.');
 };
 $('auswahlVerwahrung').onclick = () => { const el = editor.auswahl[0]; if (el?.typ === 'verwahrung') { if (el.art === 'einteilung') einteilungDialog(el); else if (el.art === 'attika') attikaDialog(el); else if (el.art === 'falz') falzDialog(el.werte.form, el); else (el.art === 'fensterbank' ? bankDialog : keilDialog)(el); } };
-const vorlageName = (el) => (el.art === 'einteilung' ? 'Einteilung' : el.art === 'attika' ? 'Attika' : el.art === 'falz' ? falzName(el.werte) : el.art === 'fensterbank' ? 'Fensterbank' : 'Kaminkeil');
+const vorlageName = (el) => (el.art === 'einteilung' ? 'Einteilung' : el.art === 'attika' ? 'Attika' : el.art === 'falz' ? falzName(el.werte) : el.art === 'fensterbank' ? 'Fensterbank' : 'Kaminverwahrung Blechdach');
 // v79: Zu jedem Falz eine Schablone in 1:1 als eigenes PDF
 async function schablonenDateien() {
   const dateien = [], falze = editor.verwahrungen().map((el, i) => ({ el, i })).filter(({ el }) => el.art === 'falz');
   // v80: die an den Rändern einer Einteilung gewählten Details, jedes einmal, mit der Neigung der Fläche
   const schon = new Set();
-  for (const { werte } of editor.verwahrungen().filter(el => el.art === 'einteilung')) for (const form of new Set(Object.values(werte.details || {}))) {
-    if (schon.has(form + werte.neigung)) continue;
-    schon.add(form + werte.neigung);
-    try { falze.push({ el: { art: 'falz', werte: detailWerte(form, werte.neigung) }, i: falze.some(f => f.el.werte.form === form) ? falze.length : 0 }); } catch { /* Neigung für dieses Detail nicht möglich */ }
+  for (const { werte } of editor.verwahrungen().filter(el => el.art === 'einteilung')) for (const v of detailListe(werte)) {
+    const k = JSON.stringify(v);
+    if (schon.has(k)) continue;
+    schon.add(k);
+    falze.push({ el: { art: 'falz', werte: v }, i: falze.some(f => f.el.werte.form === v.form) ? falze.length : 0 });
   }
   for (const { el, i } of falze) {
     let d;
@@ -1242,6 +1245,7 @@ const FALZ_SYMBOL = {
   traufe: falzSymbol('M44 8V76H30A20 20 0 0 1 12 58L10 76H4 M56 8V74L64 76H70A20 20 0 0 0 88 58L90 76H96'),
   wand: falzSymbol('M42 8V42L28 44V46L42 48V82 M58 8V42L68 44V46L58 48V82 M12 45L42 26 M88 45L58 26 M4 45H12 M96 45H88'),
   vorgekantet: falzSymbol('M4 14H18V26H30V48L44 56V82 M96 14H70V46H58V82 M18 60L30 48 M84 60L70 46'),
+  grat: falzSymbol('M4 62L34 22L40 40L50 48V84 M50 84V54L60 40L66 12L96 46 M34 22V84 M66 12V84'),
   einlaufend: falzSymbol('M4 14H18V26H28L36 44H44V82 M96 14H70V30L58 46V82 M18 60L44 44 M84 60L58 46'),
 };
 const einteilungDialog = einteilungsdialog({ editor, toast, schablonen: schablonenDialog }); // v80
@@ -1297,7 +1301,7 @@ function dreiDialog(el) {
   let netz, titel, info = '', blick = [-35, 28];
   try {
     if (el.typ === 'verwahrung' && el.art === 'fensterbank') { netz = bankNetz(el.werte); titel = 'Fensterbank'; blick = [-145, 24]; }
-    else if (el.typ === 'verwahrung') { netz = keilNetz(verwahrungVon(el), el.werte.ecke === 'links'); titel = 'Kaminkeil'; info = `Kaminecke ${el.werte.ecke}. `; blick = [el.werte.ecke === 'links' ? 150 : -150, 30]; }
+    else if (el.typ === 'verwahrung') { netz = keilNetz(verwahrungVon(el), el.werte.ecke === 'links'); titel = 'Kaminverwahrung Blechdach'; info = `Kaminecke ${el.werte.ecke}. `; blick = [el.werte.ecke === 'links' ? 150 : -150, 30]; }
     else {
       const teile = editor.profilEcht(el), ende = editor.konischEnde(el), k = editor.kantliste().find(x => x.el === el);
       const meter = k?.laenge ?? (k?.abschnitte?.[0] ? laengeGesamt(k.abschnitte[0]) : null);

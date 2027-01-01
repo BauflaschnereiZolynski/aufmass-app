@@ -1302,10 +1302,10 @@ export class Editor {
     let nr = 0;
     while (this.elemente.some(x => { const r = this._rahmen(x); return r.maxY > nr * SEITE && r.minY < nr * SEITE + BLATT_HOEHE; })) nr++;
     // v86: bei ungleichen Wänden stehen mehrere Profile links und die Leisten rechts, was nicht passt, kommt auf die nächste Seite
-    const viele = teile.some(t => t.rolle.includes('-'));
+    const viele = teile.some(t => t.rolle.includes('-')), klein = !teile.some(t => t.art); // klein: nur kleine Profile (Fassade), beide Spalten nutzen
     const platz = (t) => { // erster Platz, an dem nichts steht, auch auf den folgenden Seiten
       for (let k = 0; ; k++) {
-        const [x0, x1, x, y, hoch] = t.art ? [0, 0.56, 0.28, (nr + (k >> 1)) * SEITE + KOPF_HOEHE + 330 + (k % 2) * 820, 300] : [0.56, 1, 0.78, (nr + (k >> 2)) * SEITE + KOPF_HOEHE + 230 + (k % 4) * 400, 195];
+        const [x0, x1, x, y, hoch] = t.art ? [0, 0.56, 0.28, (nr + (k >> 1)) * SEITE + KOPF_HOEHE + 330 + (k % 2) * 820, 300] : klein && !(k & 1) ? [0, 0.5, 0.25, (nr + (k >> 3)) * SEITE + KOPF_HOEHE + 270 + ((k >> 1) % 4) * 400, 195] : klein ? [0.5, 1, 0.75, (nr + (k >> 3)) * SEITE + KOPF_HOEHE + 270 + ((k >> 1) % 4) * 400, 195] : [0.56, 1, 0.78, (nr + (k >> 2)) * SEITE + KOPF_HOEHE + 230 + (k % 4) * 400, 195];
         if (!this.elemente.some(e => { const r = this._rahmen(e); return r.maxX > x0 * BLATT_BREITE && r.minX < x1 * BLATT_BREITE && r.maxY > y - hoch && r.minY < y + hoch; })) return [BLATT_BREITE * x, y];
       }
     };

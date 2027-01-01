@@ -17,8 +17,8 @@ function ausduennen(l, eps) { // Douglas-Peucker
   return weit <= eps ? [l[0], l[l.length - 1]] : [...ausduennen(l.slice(0, i + 1), eps).slice(0, -1), ...ausduennen(l.slice(i), eps)];
 }
 
-/** Freier Strich -> Strecken [{g, l}]. je = mm je Bildpunkt, damit Zittern und kurze Haken wegfallen */
-export function begradigen(punkte, je = 1) {
+/** Freier Strich -> Eckpunkte. je = mm je Bildpunkt, damit Zittern und kurze Haken wegfallen */
+export function ecken(punkte, je = 1) {
   const xs = punkte.map(p => p[0]), ys = punkte.map(p => p[1]), diag = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
   let l = ausduennen(punkte, Math.max(9 * je, Math.min(22 * je, diag * 0.045)));
   const kurz = Math.max(28 * je, diag * 0.07);
@@ -27,7 +27,11 @@ export function begradigen(punkte, je = 1) {
     if (i === 0) l.splice(1, 1); else if (i === l.length - 2) l.splice(i, 1); else l.splice(i, 2, [(l[i][0] + l[i + 1][0]) / 2, (l[i][1] + l[i + 1][1]) / 2]);
     i = Math.max(0, i - 1);
   }
-  const aus = [];
+  return l;
+}
+/** Freier Strich -> Strecken [{g, l}] in 90° und 45° */
+export function begradigen(punkte, je = 1) {
+  const l = ecken(punkte, je), aus = [];
   for (let i = 1; i < l.length; i++) {
     const roh = Math.atan2(l[i][1] - l[i - 1][1], l[i][0] - l[i - 1][0]) / GRAD, achse = Math.round(roh / 90) * 90, g = norm(Math.abs(norm(roh - achse)) <= 30 ? achse : Math.round(roh / 45) * 45);
     const s = { g, l: laenge(l[i - 1], l[i]) * Math.cos(norm(roh - g) * GRAD) }, v = aus[aus.length - 1];

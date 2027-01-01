@@ -216,7 +216,7 @@ export function kaminkeil(w) {
   }
   const angaben = `Dachneigung ${zahl(w.neigung).replace(',0', '')}°, Kaminbreite ${cm(B)}, Keilhöhe ${cm(h)}, Keiltiefe ${cm(t)}, Aufkantung ${cm(AUF)}, Dachblech ${cm(DACH)}, Überstand ${cm(UEB)}, freie Fläche ${cm(FL)}, Radius ${cm(R)}`;
   const zugText = ZUGABEN.filter(([n]) => zug(n)).map(([n, name]) => `${name} ${w.zugabe[n].art} ${cm(zug(n))}`);
-  const zeilen = [`Kaminkeil, Kaminecke ${w.ecke}, Sichtseite. Maße in cm am Bau, Zeichnung in mm. auf = zur Sichtseite`, angaben,
+  const zeilen = [`Kaminverwahrung Blechdach, Kaminecke ${w.ecke}, Sichtseite. Maße in cm am Bau, Zeichnung in mm. auf = zur Sichtseite`, angaben,
     'Zugaben: ' + (zugText.join(', ') || 'keine'),
     `Blech ${zahl(s)} mm, ` + (korrektur ? 'Umriss mit Biegekorrektur (Schröder POS3000), Kantlinie = Biegemitte' : 'ohne Biegekorrektur (unter 1 mm)')];
   const unten = rahmen.minY - 2.5 * H, links = rahmen.minX;

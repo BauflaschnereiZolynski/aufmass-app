@@ -2599,7 +2599,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     // Umriss des Musters "Kaminkeil Muster 10 Grad", ohne Biegekorrektur
     gleich(r.kontur, [[0, 230], [-400, 230], [-425, 230], [-425, 81.15], [-435.54, -33.11], [-474.5, -279.23], [-449.81, -283.14], [-453.72, -307.84], [138.9, -401.66], [142.81, -376.97], [201.75, -4.68], [203.6, 75.3], [138.61, 76.81], [80, 136.79], [80, 230]], 'Umriss');
     gleich([r.typ, r.anzahl, r.korrektur, r.art], ['verwahrung', 1, false, '%PDF-'], 'Element und PDF');
-    gleich(r.namen, ['.dxf', '.pdf'].map(x => r.pdf.replace(/( \d{4}-\d\d-\d\d)\.pdf$/, ` Kaminkeil$1${x}`)), 'DXF und PDF mit gleichem Namen');
+    gleich(r.namen, ['.dxf', '.pdf'].map(x => r.pdf.replace(/( \d{4}-\d\d-\d\d)\.pdf$/, ` Kaminverwahrung Blechdach$1${x}`)), 'DXF und PDF mit gleichem Namen');
     wahr(/POLYLINE/.test(r.dxf) && r.dxf.includes('Kaminrückseite') && r.dxf.trim().endsWith('EOF'), 'DXF vollständig');
     // Maße ändern: dasselbe Detail, dickeres Blech bekommt die Biegekorrektur; ein Zurück-Schritt
     await p.click('#auswahlVerwahrung');
@@ -2634,7 +2634,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(nahe(r.summe, 360) && nahe(r.h, 200) && nahe(r.t, 300) && r.spiegel, `Summe ${r.summe}, Höhe ${r.h}, Tiefe ${r.t}`);
     wahr(nahe(r.excel, 171.7, 0.1), 'Excel-Beispiel ' + r.excel);
     gleich(r.seiten, [0, 1], 'je Detail ein Blatt');
-    wahr(/ Kaminkeil 2 \d{4}-\d\d-\d\d\.dxf$/.test(r.namen[1]) && r.namen.length === 2, 'Datum am Ende: ' + r.namen);
+    wahr(/ Kaminverwahrung Blechdach 2 \d{4}-\d\d-\d\d\.dxf$/.test(r.namen[1]) && r.namen.length === 2, 'Datum am Ende: ' + r.namen);
   });
 
   await test('Fassung 78: Kantprüfung weist nur hin (Länge, Zuschnitt, Winkel, Schenkel, Blechdicke), Umschläge zählen nicht', async () => {
@@ -2787,7 +2787,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
   await test('Fassung 79: vier Falz-Vorlagen mit Maßabfrage, DXF und Schablone als PDF in 1:1', async () => {
     await leeren();
     const pdfs = [];
-    for (const [form, neigung, name] of [['traufe', null, 'Schwäbische Traufe'], ['wand', '22', 'Wandanschluss Bündnerfalz'], ['vorgekantet', '29', 'Falzabschluss vorgekantet'], ['einlaufend', '29', 'Falzabschluss einlaufend']]) {
+    for (const [form, neigung, name] of [['traufe', null, 'Traufabschlüsse'], ['wand', '22', 'Wandanschluss'], ['vorgekantet', '29', 'First, Falzabschluss vorgekantet'], ['einlaufend', '29', 'First, Falzabschluss einlaufend']]) {
       await vorlage(form);
       gleich(await p.textContent('#falzTitel'), name, 'Titel');
       if (neigung) { wahr(/Es fehlt noch: Dachneigung/.test(await p.textContent('#falzHinweis')) && await p.locator('#falzOk').isDisabled(), 'fragt die Dachneigung ab'); await p.fill('#falzRaster [data-mass=neigung]', neigung); }
@@ -2833,11 +2833,11 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const linie = ctx.ops.findIndex((o, i) => / m$/.test(o) && / l$/.test(ctx.ops[i + 1] || '') && Math.abs(parseFloat(ctx.ops[i + 1]) - parseFloat(o) - 1000) < 0.01);
       // Linienregel: nach vorne durchgezogen, nach hinten gestrichelt; Bezeichnungen nie in der Zeichnung; DXF und DWG mit einzelnen Strichen
       const arten = Object.keys(f.FALZE).map(form => { const d = bau(form, form === 'traufe' ? null : 22), k = d.elemente.filter(e => e.ebene === 'KANTEN'); return [k.every(e => !!e.vorn !== !!e.hinten), k.filter(e => e.hinten).length, d.cad.length > d.elemente.length]; });
-      const innen = Object.keys(f.FALZE).flatMap(form => { const d = bau(form, form === 'traufe' ? null : 22), g = d.elemente.filter(e => e.ebene === 'SCHNITT' && e.punkte).flatMap(e => e.punkte), y = g.map(p => p[1]), x = g.map(p => p[0]);
+      const innen = Object.keys(f.FALZE).filter(x => x !== 'grat').flatMap(form => { const d = bau(form, form === 'traufe' ? null : 22), g = d.elemente.filter(e => e.ebene === 'SCHNITT' && e.punkte).flatMap(e => e.punkte), y = g.map(p => p[1]), x = g.map(p => p[0]);
         return d.elemente.filter(e => e.typ === 'text' && e.x > Math.min(...x) && e.x < Math.max(...x) && e.y > Math.min(...y) && e.y < Math.max(...y)).map(e => form + ' ' + e.text); });
       return { arten, innen, fehlt, offen, kaputt, faktor: Math.round(mass * 1e3) / 1e3, linie: linie > 0 && strecke > 10, gross: f.schabloneBlatt(f.falzvorlage({ form: 'wand', ...f.FALZE.wand.standard, auf: 250, neigung: 10 })) };
     });
-    gleich(r, { arten: [[true, 6, true], [true, 5, true], [true, 5, true], [true, 7, true]], innen: [], fehlt: [], offen: [[90, 90], [100, 100], [112, 112], [135, 135]], kaputt: [], faktor: 0.283, linie: true, gross: [297, 420] }, 'Falze');
+    gleich(r, { arten: [[true, 6, true], [true, 5, true], [true, 5, true], [true, 7, true], [true, 5, true]], innen: [], fehlt: [], offen: [[90, 90], [100, 100], [112, 112], [135, 135]], kaputt: [], faktor: 0.283, linie: true, gross: [297, 420] }, 'Falze');
   });
 
   await test('Tempo: 400 Striche neu zeichnen unter 30 ms, Zurück-Schritt unter 10 ms', async () => {
@@ -2907,7 +2907,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
 
   await test('Fassung 80: Fenster Einteilung, Detail am Rand antippen, PDF mit Liste und Haftenplan, DXF, Schablonen', async () => {
     await leeren();
-    await vorlage('dach');
+    await vorlage('dach'); await p.selectOption('#etFlaeche [data-feld=formwahl]', 'rechteck');
     wahr(/Es fehlt noch: Neigung, Breite, Höhe/.test(await p.textContent('#etHinweise')) && await p.locator('#etOk').isDisabled(), 'fragt die Maße ab');
     const f = (k, v) => p.fill(`#dlgEinteilung [data-feld=${k}]`, v);
     await f('neigung', '22'); await f('b', '8,4'); await f('h', '6');
@@ -2935,7 +2935,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
       const pdf = l.find(x => /^Aufmass(?!.*Schablone).*\.pdf$/.test(x.name)), dxf = await t(l.find(x => /\.dxf$/.test(x.name)));
       return { namen: l.map(x => x.name.replace(/^Aufmass.*?((?:Schablone|Kaminbleche|Einteilung).*?)? ?\d{4}-\d\d-\d\d/, '$1')), seiten: +(await t(pdf)).match(/\/Count (\d+)/)[1], haften: (dxf.match(/LINE\r\n8\r\nZUGABE/g) || []).length, falze: (dxf.match(/LINE\r\n8\r\nKANTEN/g) || []).length };
     });
-    gleich(d.namen, ['.pdf', 'Einteilung.dxf', 'Einteilung.pdf', 'Kaminbleche 1.dxf', 'Kaminbleche 1.pdf', 'Schablone Schwäbische Traufe.pdf', 'Schablone Falzabschluss einlaufend.pdf', '.aufmass'], 'Dateien');
+    gleich(d.namen, ['.pdf', 'Einteilung.dxf', 'Einteilung.pdf', 'Kaminbleche 1.dxf', 'Kaminbleche 1.pdf', 'Schablone Traufabschlüsse.pdf', 'Schablone First, Falzabschluss einlaufend.pdf', '.aufmass'], 'Dateien');
     wahr(d.seiten === 7 && d.haften > 200 && d.falze > 10, 'Seiten, Haften und Falze ' + JSON.stringify(d));
     // wieder öffnen, auf Fassade umstellen: Dachdetails fallen weg, Angaben bleiben
     await p.click('#auswahlVerwahrung');
@@ -2944,7 +2944,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(/Ab 70° ist es eine Fassade/.test(await p.textContent('#etHinweise')) && await p.locator('#etOk').isDisabled(), 'Dach-Template nimmt keine Fassade'); await p.click('#etWechsel');
     gleich(await p.textContent('#etArt'), 'Fassade, Winkelstehfalz', 'Fassade ab 70°');
     await p.click('#etOk');
-    gleich(await ed(() => { const v = window.aufmassApp.editor.verwahrungen(); return [v.length, Object.keys(v[0].werte.details).length]; }), [1, 0], 'geändert statt neu, ohne Dachdetails');
+    gleich(await ed(() => { const v = window.aufmassApp.editor.verwahrungen(); return [v.length, Object.values(v[0].werte.details).sort()]; }), [1, ['decke', 'ecke', 'ecke', 'sockel']], 'geändert statt neu, Details der Fassade statt Dachdetails');
   });
 
   await test('Fassung 80: Kaminbleche: Flächen passen im Raum, Radius, Biegeabzug, Querfalz und Falze nach dem Kamin', async () => {
@@ -3014,8 +3014,8 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
 
   await test('Fassung 82: Fassade als Template: Plan wächst mit, Maße im Plan ändern, ",8" sind 80 cm, alte Einteilung bleibt', async () => {
     await leeren();
-    await vorlage('fassade');
-    gleich([await p.textContent('#etTitel'), await p.inputValue('#etFlaeche [data-feld=neigung]'), await p.isVisible('#etRaenderTeil')], ['Einteilung Fassade', '90', false], 'nur Felder der Fassade');
+    await vorlage('fassade'); await p.selectOption('#etFlaeche [data-feld=formwahl]', 'rechteck');
+    gleich([await p.textContent('#etTitel'), await p.inputValue('#etFlaeche [data-feld=neigung]'), await p.isVisible('#etRaenderTeil')], ['Einteilung Fassade', '90', true], 'nur Felder der Fassade');
     gleich(await p.locator('.etMass').count(), 0, 'noch kein Plan');
     const farbig = () => ed(() => { const c = document.getElementById('etBild'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i + 1] < 120 && d[i + 3] > 200) n++; return n; });
     await p.fill('#etFlaeche [data-feld=b]', '9,6');
@@ -3032,7 +3032,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich([w.art, w.laibung, w.b, w.oeffnungen[0].y, w.oeffnungen[0].b], ['fassade', true, 10000, 800, 1260], 'gespeichert');
     // zweites Template: eigene Seite. Vorher gespeicherte Fassade behält ihre Falze, bis man den Knopf drückt
     await vorlage('fensterbank'); await p.fill('#dlgBank [data-mass=laenge]', '120'); await p.fill('#dlgBank [data-mass=ausladung]', '20'); await p.click('#bankOk');
-    gleich(await ed(() => window.aufmassApp.editor.benutzteSeiten()), 2, 'jedes Template auf eigener Seite');
+    gleich(await ed(() => window.aufmassApp.editor.benutzteSeiten()), 3, 'jedes Template auf eigener Seite, dazu die Kantteile der Fassade');
     await ed(() => { const e = window.aufmassApp.editor, el = e.verwahrungen()[0]; delete el.werte.laibung; delete el.werte.art; el.werte.lage = 'symmetrisch'; e.auswahl = [el]; e._auswahlMelden(); });
     await p.click('#auswahlVerwahrung'); await p.click('#etLaibung'); await p.click('#etOk');
     gleich(await ed(() => window.aufmassApp.editor.verwahrungen()[0].werte.laibung), true, 'Knopf für ältere Einteilungen');
@@ -3052,11 +3052,11 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await p.click('#keilAbbrechen');
     await vorlage('wand'); await p.fill('#falzRaster [data-mass=auf]', '180'); await p.click('#falzStandard .stdZurueck');
     gleich(await p.inputValue('#falzRaster [data-mass=auf]'), '150', 'Falz zurück'); await p.click('#falzAbbrechen');
-    await vorlage('dach'); await p.fill('#etFlaeche [data-feld=b]', '8'); await p.click('#etEinbauDazu');
+    await vorlage('dach'); await p.selectOption('#etFlaeche [data-feld=formwahl]', 'rechteck'); await p.fill('#etFlaeche [data-feld=b]', '8'); await p.click('#etEinbauDazu');
     gleich([await p.inputValue('[data-einbau="0"] [data-feld=auf]'), await p.inputValue('[data-einbau="0"] [data-feld=keilhoehe]')], ['150', ''], 'Kamin: Standard und offenes Maß');
     await p.fill('[data-einbau="0"] [data-feld=radius]', '85'); await p.click('#etStandard .stdZurueck'); gleich(await p.inputValue('[data-einbau="0"] [data-feld=radius]'), '90', 'Einteilung zurück');
     // v85: Kantschablone nur auf Zuruf, die Einteilung bleibt offen
-    await p.click('#etSchablonen'); gleich(await p.locator('#schablonenListe button').evaluateAll(l => l.map(b => b.dataset.schablone)), ['traufe', 'wand', 'vorgekantet', 'einlaufend', 'kaminkeil'], 'Schablonen fürs Dach');
+    await p.click('#etSchablonen'); gleich(await p.locator('#schablonenListe button').evaluateAll(l => l.map(b => b.dataset.schablone)), ['traufe', 'wand', 'vorgekantet', 'einlaufend', 'grat', 'kaminkeil'], 'Schablonen fürs Dach');
     await p.click('[data-schablone=kaminkeil]'); wahr(await p.isVisible('#dlgKeil'), 'Kaminkeil offen'); await p.click('#keilAbbrechen'); wahr(await p.isVisible('#dlgEinteilung'), 'Einteilung noch offen');
     await p.click('#etAbbrechen');
   });
@@ -3212,6 +3212,89 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     });
     const soll = { spalt: true, dach: true, schenkel: [80, 80], recht: true, liegt: true, masse: true, da: true };
     gleich(r, [66.1, 24.4, 24.4, 45.1].map(winkel => ({ ...soll, winkel })).map(({ da, ...x }) => ({ ...x, da })), 'vier Ecken');
+  });
+
+  await test('Fassung 88: Zeichnung und Maße: schräge Kanten bleiben, fehlende Maße, Widerspruch, gleiche Seiten', async () => {
+    const r = await ed(async () => {
+      const f = await import('./js/flaechezeichnen.js'), je = 10, zit = (l) => l.flatMap((q, i) => (i ? Array.from({ length: 20 }, (_, k) => { const a = l[i - 1], t = (k + 1) / 20; return [a[0] + (q[0] - a[0]) * t + Math.sin(k * 2.1 + i) * 25, a[1] + (q[1] - a[1]) * t + Math.cos(k * 1.7 + i) * 25]; }) : [q]));
+      const aus = {}, rund = (l) => l.map(q => q.map(v => Math.round(v)));
+      // Giebel in zwei Strichen, der zweite beginnt am anderen Ende
+      let e = f.umrissStrich(null, zit([[0, 0], [30, 1700], [2100, 3000], [4200, 1750], [4220, 20]]), 260, je);
+      aus.offen = [e.pfad.length, !!e.zu]; aus.weit = f.umrissStrich(e.pfad, zit([[9000, 0], [9000, 2000]]), 260, je).text;
+      e = f.umrissStrich(e.pfad, zit([[30, -20], [4200, 10]]), 260, je);
+      const s = f.skizzeAus(e.pfad); aus.art = s.art.join(''); aus.gleich = s.gleich;
+      aus.fehlt0 = f.loesen(s).offen.length;
+      s.l[0] = 3000; s.l[1] = 1200; aus.fehlt1 = f.loesen(s).offen;
+      s.h = 2100; let l = f.loesen(s); aus.fertig = [l.offen.length, rund(l.punkte)];
+      s.h = null; s.g[2] = 45; l = f.loesen(s); aus.neigung = rund(l.punkte)[3]; s.g[2] = null; s.l[2] = 2500; l = f.loesen(s); aus.laenge = [l.offen.length, rund(l.punkte)[3]];
+      // Messungenauigkeit wird gemittelt, ein grober Fehler gemeldet
+      s.h = 3206; l = f.loesen(s); aus.knapp = [l.streit.length, l.abweichung > 1]; s.h = 3800; aus.streit = f.loesen(s).streit.includes('Gesamthöhe');
+      // Abgetreppt mit Pultdach, nicht spiegelgleich: jede Kante nachmessen
+      const z = f.skizzeAus([[0, 0], [6000, 0], [6000, 2000], [4000, 2000], [4000, 4000], [0, 3000]]); [6000, 2000, 2000, 2000].forEach((v, i) => { z.l[i] = v; }); aus.pult0 = [z.art.join(''), z.sym, f.loesen(z).offen]; z.l[5] = 3300; l = f.loesen(z); aus.pult = [l.offen.length, rund(l.punkte)];
+      // Hand gezeichnetes Rechteck braucht nur zwei Maße, verkehrt herum gezeichnet geht auch
+      const q = f.skizzeAus([[0, 0], [20, 2000], [3050, 2050], [3000, 30]]); q.l[0] = 5000; q.l[1] = 2500; aus.recht = [f.loesen(q).offen.length, rund(f.loesen(q).punkte)];
+      aus.nichts = f.skizzeAus([[0, 0], [10, 0], [20, 1]]);
+      return aus;
+    });
+    gleich([r.offen, r.weit, r.art, r.gleich, r.fehlt0], [[5, false], 'Bitte an einem Ende des Umrisses weiterzeichnen.', 'wsffs', true, 5], 'Giebel');
+    gleich([r.fehlt1, r.fertig, r.neigung, r.laenge], [[2, 3], [0, [[0, 0], [3000, 0], [3000, 1200], [1500, 2100], [0, 1200]]], [1500, 2700], [0, [1500, 3200]]], 'Maße');
+    gleich([r.knapp, r.streit], [[0, true], true], 'Widerspruch');
+    gleich([r.pult0, r.pult], [['wswsfs', null, [4, 5]], [0, [[0, 0], [6000, 0], [6000, 2000], [4000, 2000], [4000, 4000], [0, 3300]]]], 'Pultdach');
+    gleich([r.recht, r.nichts], [[0, [[0, 0], [5000, 0], [5000, 2500], [0, 2500]]], null], 'Rechteck');
+  });
+
+  await test('Fassung 88: Gaubenfront zeichnen, Fenster und Tür, bemaßen, Details von selbst, Kantteile, Zurück, Radieren, wieder öffnen', async () => {
+    await leeren(); await vorlage('fassade');
+    gleich([await p.inputValue('[data-feld=formwahl]'), await p.locator('#etMasse .etMass').count(), await p.textContent('#etHinweise')], ['zeichnen', 0, 'Zuerst die Fassade zeichnen.'], 'leeres Zeichenfeld');
+    await p.selectOption('[data-feld=ansicht]', 'gaube');
+    const auf = async (...pts) => { const b = await p.locator('#etBild').boundingBox(); await p.mouse.move(b.x + pts[0][0], b.y + pts[0][1]); await p.mouse.down(); for (const q of pts.slice(1)) await p.mouse.move(b.x + q[0], b.y + q[1], { steps: 8 }); await p.mouse.up(); };
+    const ort = (x, y) => ed(([x, y]) => { const l = [...document.querySelectorAll('.etMass')].find(c => c.dataset.mass === x); const b = document.getElementById('etBild').getBoundingClientRect(), r = l.getBoundingClientRect(); return [r.x + r.width / 2 - b.x + y[0], r.y + r.height / 2 - b.y + y[1]]; }, [x, y]);
+    await auf([150, 380], [152, 230], [330, 110], [510, 232], [512, 384]); wahr(await p.isVisible('#etSchliessen'), 'noch offen');
+    await p.click('#etSchliessen'); gleich(await p.locator('.etMass.fehlt').count(), 5, 'jede Kante fragt ihr Maß ab');
+    await p.click('#etZurueck'); wahr(await p.isVisible('#etSchliessen'), 'Zurück'); await auf([510, 384], [151, 381]);
+    await p.click('[data-et=fenster]'); await auf([280, 260], [370, 262], [368, 330], [282, 328], [281, 260]); const u = await ort('k0', [0, -26]); await p.click('[data-et=tuer]'); await auf([u[0] + 90, u[1] - 90], [u[0] + 140, u[1] - 88], [u[0] + 140, u[1] - 6], [u[0] + 91, u[1] - 8]);
+    gleich(await ed(() => [...document.querySelectorAll('#etEinbauten [data-einbau]')].map(e => [e.querySelector('select').value, e.querySelector('[data-feld=y]').value])), [['fenster', ''], ['tuer', '0']], 'Tür steht unten auf');
+    await p.click('[data-et=weg]'); const t = await ort('1b', [0, 30]); await auf(t, t); gleich(await p.locator('#etEinbauten [data-einbau]').count(), 1, 'Tür wegradiert'); await p.click('[data-et=schieben]');
+    await p.fill('[data-kante="0"]', '3'); await p.fill('[data-mass=k1]', '1,2'); gleich(await p.inputValue('[data-kante="1"]'), '1,2', 'links und im Plan gleich');
+    wahr(/Kante 3, Maß an Kante 4, Maße von Fenster 1. An schrägen/.test(await p.textContent('#etHinweise')), 'fragt den Rest ab: ' + await p.textContent('#etHinweise'));
+    await p.fill('[data-mass=sh]', '2,1'); gleich(await p.getAttribute('[data-mass=k2]', 'placeholder'), '1,749', 'schräge Länge gerechnet');
+    for (const [k, v] of [['0b', '1'], ['0h', '0,9'], ['0x', '1'], ['0y', '0,5']]) await p.fill(`[data-mass="${k}"]`, v);
+    wahr(/Für die Kantteile fehlt noch: Neigung Hauptdach\./.test(await p.textContent('#etHinweise')), 'fragt das Hauptdach ab'); await p.fill('[data-feld=hauptdach]', '35');
+    wahr(/Brustblech auf dem Ziegeldach; Seitenrand: Außenecke mit Eckblende; Schräger Rand: U-Profil/.test(await p.textContent('#etHinweise')), 'Details vorgeschlagen');
+    // Fenster mit dem Stift verschieben: rastet auf 5 cm, das Maß läuft mit
+    const o = await ort('0b', [0, 25]); await auf(o, [o[0] + 12, o[1]], [o[0] + 30, o[1]]); wahr(+(await p.inputValue('[data-mass="0x"]')).replace(',', '.') > 1.05, 'verschoben'); await p.click('#etZurueck'); gleich(await p.inputValue('[data-einbau="0"] [data-feld=x]'), '1', 'Zurück auch hier');
+    await p.click('#etRaenderTeil summary'); await p.selectOption('[data-rand=k1] select', 'innen'); await p.fill('[data-kante="1"]', '1,25');
+    await p.click('#etOk');
+    const r = await ed(async () => { const e = window.aufmassApp.editor, w = e.verwahrungen()[0].werte, d = await window.aufmassApp.dateienErzeugen(); return { details: w.details, falze: (await import('./js/einteilung.js')).falzlagen(w).map(Math.round), teile: e.elemente.filter(x => x.teilVon).map(x => [x.name, x.stueck || 1, x.laenge]), seiten: e.benutzteSeiten(), namen: d.length }; });
+    gleich(r.details, { k0: 'brust', k1: 'innen', k2: 'uprofil', k3: 'uprofil', k4: 'ecke' }, 'eigene Wahl bleibt');
+    wahr(r.falze.includes(1000) && r.falze.includes(2000), 'Falz auf beiden Laibungen ' + r.falze);
+    gleich(r.teile.map(x => x.slice(0, 2)), [['Brustblech mit Einhang', 1], ['Brustband', 1], ['U-Profil ungleich', 2], ['Eckblende', 1]], 'Kantteile'); gleich([r.teile[0][2], r.teile[3][2], r.seiten], [3, 1.25, 2], 'Längen');
+    // wieder öffnen: Zeichnung und Maße sind da, eine Kante wegradiert öffnet den Umriss
+    await p.click('#auswahlVerwahrung'); gleich([await p.inputValue('[data-kante="0"]'), await p.inputValue('[data-feld=ansicht]'), await p.isDisabled('#etOk')], ['3', 'gaube', false], 'steht wieder da');
+    await p.click('[data-et=weg]'); const k = await ort('k0', [60, -26]); await auf(k, k); wahr(await p.isVisible('#etSchliessen') && await p.isDisabled('#etOk'), 'Umriss wieder offen'); await p.click('#etZurueck'); gleich(await p.inputValue('[data-kante="0"]'), '3', 'Zurück');
+    await p.selectOption('[data-feld=formwahl]', 'rechteck'); gleich([await p.inputValue('#etFlaeche [data-feld=b]'), await p.inputValue('#etFlaeche [data-feld=h]')], ['3', '2,1'], 'Größe geht mit'); await p.click('#etAbbrechen');
+  });
+
+  await test('Fassung 88: Dachfläche mit Grat, Falz V2, Zuschnitte der Fassadenprofile', async () => {
+    const r = await ed(async () => {
+      const f = await import('./js/falze.js'), E = await import('./js/einteilung.js'), F = await import('./js/fassadendetails.js'), W = await import('./js/winkel.js'), GR = 180 / Math.PI;
+      const bau = (form, mehr = {}) => f.falzvorlage({ form, ...f.FALZE[form].standard, ...mehr }), falten = (d) => d.elemente.filter(e => e.falte).map(e => { const [a, b] = e.punkte; return Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) * GR); });
+      const ecke = (d, x, y) => d.elemente.some(e => e.ebene === 'SCHNITT' && e.punkte?.some(q => Math.hypot(q[0] - x, q[1] - y) < 0.05));
+      const tr = bau('traufe'), g = bau('grat', { neigung: 22 });
+      // Gegenprobe Grat: die vier Winkel um den Knotenpunkt sind im Raum zusammen 360° minus das doppelt gelegte Blech
+      const summe = [[22, 45], [35, 60], [10, 30]].map(([n, b]) => { const v = f.gratWinkel(n, b); return ['unten', 'oben'].every(s => v[s].rest > 0 && Math.abs(v[s].grat + v[s].psi + v[s].rest + 90 + n - 360) < 1e-9); });
+      const w = { ...E.STANDARD, neigung: 25, form: 'trapez', b: 10000, h: 5000, oben: 6000, versatz: 2000, auto: true, eigen: {}, details: {} }; E.detailsVorschlagen(w);
+      const ohne = E.einteilen({ ...w, details: {} }), mit = E.einteilen(w), schar = (e) => e.scharen[Math.floor(e.scharen.length / 2)].laenge;
+      let flach = ''; try { bau('grat', { neigung: 2 }); } catch (e) { flach = e.message; }
+      const profil = Object.fromEntries(Object.entries(F.FASSADE).flatMap(([k, d]) => d.teile({ hauptdach: 35, gaubendach: 15 }, { art: 'oben' }).map(t => {
+        const z = W.schenkelZuZug([0, 0], t.schenkel.map(([l, a, u], i) => ({ laenge: l, umschlag: !!u, seite: a < 0 ? -1 : 1, ...(i ? { winkel: u ? 0 : 180 - Math.abs(a) } : { richtung: t.richtung }) })), 1).punkte;
+        return [t.name, [t.schenkel.reduce((s, [l]) => s + l, 0), Math.round(z[z.length - 1][0]), Math.round(z[z.length - 1][1])]]; })));
+      return { wand: falten(bau('wand', { neigung: 22 })), traufe: [ecke(tr, -23.46, 6), ecke(tr, -16.95, 0)], grat: [ecke(g, -86.15, -4.67), ecke(g, -24.26, 40.02), ecke(g, 10.36, 31.15), ecke(g, 45, 2.02)], summe, kanten: f.gratWinkel(22, 0).kanten, details: w.details, liste: E.detailListe(w).map(d => [d.form, d.beta ?? null]), zugabe: Math.round(schar(mit) - schar(ohne)), flach, profil };
+    });
+    gleich(r.wand, [0, 34, 180, 146], 'Wand: erste Falte auf der Kantlinie, zweite 34° darüber'); gleich(r.traufe, [true, true], 'Traufe: Spitzen gekappt'); gleich(r.grat, [true, true, true, true], 'Grat wie die gefaltete Schablone'); gleich([r.summe, Math.round(r.kanten)], [[true, true, true], 68], 'Gratwinkel');
+    gleich(r.details, { k0: 'traufe', k1: 'grat', k2: 'vorgekantet', k3: 'grat' }, 'Details von selbst'); gleich(r.liste, [['traufe', null], ['grat', 66.2], ['vorgekantet', null]], 'Gratwinkel aus der Zeichnung'); gleich(r.zugabe, 85, 'Traufumschlag 25 und Aufkantung 60'); wahr(/mindestens 3°/.test(r.flach), 'zu flach');
+    // Zuschnitt und Lage des letzten Punkts: so liegt jede Kantung auf der richtigen Seite
+    gleich(r.profil, { 'Sockelprofil gelocht': [278, -86, 110], 'Brustblech mit Einhang': [263, 80, 137], Brustband: [170, 130, 1], 'Taschenprofil gelocht': [255, 52, 54], 'Lüftungswinkel gelocht': [134, 44, 50], 'U-Profil ungleich': [143, 30, -33], Eckblende: [67, 30, -3] }, 'Kantprofile');
   });
 
   await test('Fassung 84: Attika mit Überstand außen und innen neben der Mauerdicke, eigener Standard, Werkszustand', async () => {
