@@ -1,7 +1,7 @@
 // v83 (Stefan, 30.12.2026): Fenster "Attika / Mauerabdeckung". v85 (Stefan, 01.01.2027): Den Grundriss zeichnet man rechts selbst, links werden
 // die Wände bemaßt. Gerechnet wird in attika.js, die Striche deutet attikazeichnen.js, den fertigen Plan zeichnet attikabild.js.
 
-import { ATTIKA_STANDARD, ENDEN, ARTEN, HALTER, anschlussSoll, mitHauswand, ueberInnen, attikaFehlt, attikaKantteile, haltekraftStandard } from './attika.js';
+import { ATTIKA_STANDARD, WAND_EIGEN, eigenAn, ENDEN, ARTEN, HALTER, anschlussSoll, mitHauswand, ueberInnen, attikaFehlt, attikaKantteile, haltekraftStandard } from './attika.js';
 import { attikaplan } from './attikabild.js';
 import { lage, attikaStrich, hauswandStrich, hauswandAnlegen, hauswandWeg, wandWeg, umkehren, ausrichten } from './attikazeichnen.js';
 import { MATERIAL } from './einteilung.js';
@@ -19,6 +19,7 @@ const FELDER = { // [Schlüssel, Bezeichnung, Einheit, Faktor zur gespeicherten 
   atUeber: [['ueber', 'Überstand außen', 'mm', 1], ['ueberInnen', 'Überstand innen', 'mm', 1, 'ueber']], // v84 (Stefan, 30.12.2026): direkt neben der Mauerdicke
   atProfil: [['aussen', 'Schenkel außen', 'mm', 1], ['innen', 'Schenkel innen', 'mm', 1], ['gef', 'Gefälle nach innen', '°', 1], ['um', 'Umschlag 140°', 'mm', 1], ['rueck', 'davon zurückgekantet', 'mm', 1]],
   atBleche: [['max', 'Größte Blechlänge', 'm', 1000], ['maxEck', 'Größtes Eckblech', 'm', 1000], ['luft', 'Luft am geraden Stoß', 'mm', 1], ['leiste', 'Umschlag für die Schiebleiste', 'mm', 1]],
+  wand: [['mauer', 'Mauerdicke', 'mm', 1], ['ueber', 'Überstand außen', 'mm', 1], ['ueberInnen', 'Überstand innen', 'mm', 1], ['aussen', 'Schenkel außen', 'mm', 1], ['innen', 'Schenkel innen', 'mm', 1]], // v86: nur für diese Wand
   wind: [['gebHoehe', 'Gebäudehöhe', 'm', 1], ['gebLaenge', 'Gebäudelänge', 'm', 1000], ['gebBreite', 'Gebäudebreite', 'm', 1000]],
 };
 
@@ -26,7 +27,7 @@ export function attikadialog({ editor, toast, material }) {
   const dlg = $('dlgAttika'), bild = $('atBild'), ctx = bild.getContext('2d'), chips = [];
   let w = null, ziel = null, plan = null, felder = [];
   // v85: Zeichnen. sicht = Lage des Plans im Fenster, offen = Hauswände, die noch keine Attika berühren (mm, wie der Plan)
-  let werkzeug = 'attika', sicht = null, gewaehlt = null, strich = null, offen = [], verlauf = [], getauscht = false, einpassen = true;
+  let werkzeug = 'attika', sicht = null, gewaehlt = null, auf = null, strich = null, offen = [], verlauf = [], getauscht = false, einpassen = true; // auf = aufgeklappte Wand
   const LEER = () => ({ f: 0.06, mx: 0, my: 0 }), FANG = 30; // 6 cm je Bildpunkt am Anfang: 1000 Punkte = 16 m, Fang in Bildpunkten
   // v84: eigener Standard. Baumaße, Wände und Wind gehören nicht dazu
   const MERKEN = [...FELDER.atUeber, ...FELDER.atProfil, ...FELDER.atBleche].map(([k]) => k).concat('anschluss');
@@ -58,13 +59,13 @@ export function attikadialog({ editor, toast, material }) {
     rechnen();
     felder = felder.filter(f => f.input.isConnected);
     for (const { input, von, k, lies } of felder) if (input !== document.activeElement && !Number.isNaN(von[k])) input.value = lies();
-    std.pruefen();
+    wandZeigen(); std.pruefen();
   }
 
   function felderBauen() {
     $('atMauer').replaceChildren(feld(['mauer', 'Mauerdicke', 'mm', 1]), ...FELDER.atUeber.map(f => feld(f)), auswahl('Material', 'material', Object.entries(MATERIAL).map(([k, m]) => [k, m.name]), w.material, v => { w.material = v; geaendert(); }));
     for (const id of ['atProfil', 'atBleche']) $(id).replaceChildren(...FELDER[id].map(f => feld(f)));
-    waendeBauen(); wandfeldBauen(); halterBauen(); std.pruefen();
+    waendeBauen(); wandfeldBauen(); wandZeigen(); halterBauen(); std.pruefen();
   }
   // Anschlusshöhe: nur, wenn die Attika eine Hauswand berührt. Leer = Mindesthöhe nach der Fachregel
   function wandfeldBauen() {
@@ -76,6 +77,18 @@ export function attikadialog({ editor, toast, material }) {
     ort.querySelector('input').placeholder = String(soll);
     ort.querySelector('p').textContent = `Mindestens ${soll} mm bei ${text(w.gef)}° Gefälle: Klempnerfachregel, Tabelle 16, seitlicher Anschluss. Auf die Attika übertragen ist eine Annahme. Oben Kappleiste.`;
   }
+  // v86 (Stefan, 01.01.2027): Alle Wände sind gleich. Eigene Maße einer Wand erst nach dem Antippen, leer = wie alle
+  const wieAlle = (x, k) => (k === 'ueberInnen' ? x.ueber ?? ueberInnen(w) : w[k]);
+  function wandZeigen() {
+    for (const z of $('atWaende').querySelectorAll('[data-wand]')) {
+      const i = Number(z.dataset.wand), x = w.waende[i], eigen = eigenAn(x);
+      if (!x) continue;
+      z.classList.toggle('auf', i === auf); z.classList.toggle('aktiv', i === gewaehlt); z.querySelector('.atKopf').setAttribute('aria-expanded', String(i === auf));
+      z.querySelector('.atAnders').textContent = [x.art === 'anschluss' ? 'Wandanschluss' : '', eigen.length ? 'eigene Maße' : ''].filter(Boolean).join(', ');
+      z.querySelector('.atGleich').hidden = !eigen.length;
+      for (const k of WAND_EIGEN) { const f = z.querySelector(`[data-feld=${k}]`), a = wieAlle(x, k); f.placeholder = a == null || Number.isNaN(a) ? '' : text(a); f.classList.toggle('stdGeaendert', x[k] != null); }
+    }
+  }
   function waendeBauen() {
     const n = w.waende.length, letzte0 = w.waende[n - 1];
     const ende = (k) => [k, ENDEN[k]];
@@ -85,14 +98,17 @@ export function attikadialog({ editor, toast, material }) {
       ...(n ? [] : [neu('p', { className: 'hinweis', textContent: 'Rechts mit dem Stift zeichnen, am Stück oder Wand für Wand. Die App macht die Linien gerade.' })]),
       ...w.waende.map((x, i) => {
         const letzte = i === n - 1 && !w.zu, weiter = letzte ? ['ende', 'wand'] : ['aussen', 'innen', 'gerade'];
-        const z = neu('div', { className: 'etEinbau atWand' + (i === gewaehlt ? ' aktiv' : '') },
-          neu('div', { className: 'etZeile' }, neu('b', { textContent: `Wand ${i + 1}` }), neu('button', { type: 'button', className: 'warn', textContent: '×', title: `Wand ${i + 1} entfernen`, onclick: () => radieren(i) })),
-          neu('div', { className: 'keilRaster' }, feld(['l', 'Länge an der Wand außen', 'm', 1000], x, { placeholder: '?' }),
-            auswahl('Blech', 'art', Object.entries(ARTEN), x.art || 'attika', v => { merken(); if (v === 'anschluss') x.art = v; else delete x.art; geaendert(); }),
-            auswahl(letzte ? 'Ende' : 'dann kommt', 'ecke', weiter.map(ende), x.ecke, v => { merken(); x.ecke = v; x.winkel ??= 90; einpassen = true; waendeBauen(); geaendert(); }), ...(letzte || x.ecke === 'gerade' ? [] : [feld(['winkel', 'Eckwinkel', '°', 1], x)])));
+        const laenge = feld(['l', '', 'm', 1000], x, { placeholder: '?' });
+        laenge.querySelector('input').setAttribute('aria-label', `Wand ${i + 1}, Länge an der Wand außen in m`); laenge.append(laenge.querySelector('.einheit'));
+        const ecke = auswahl(letzte ? 'Ende' : 'dann kommt', 'ecke', weiter.map(ende), x.ecke, v => { merken(); x.ecke = v; x.winkel ??= 90; einpassen = true; waendeBauen(); geaendert(); }), ohne = letzte || x.ecke === 'gerade';
+        if (!ohne) ecke.classList.remove('breit'); else ecke.classList.add('breit');
+        const z = neu('div', { className: 'etEinbau atWand' },
+          neu('div', { className: 'etZeile' }, neu('button', { type: 'button', className: 'atKopf', title: 'Nur diese Wand ändern', onclick: () => { auf = auf === i ? null : i; waehlen(i); wandZeigen(); } }, neu('b', { textContent: `Wand ${i + 1}` }), neu('span', { className: 'atAnders' })), laenge),
+          neu('div', { className: 'atDetails' }, neu('p', { className: 'hinweis', textContent: 'Nur für diese Wand. Leere Felder gelten wie bei allen.' }), neu('div', { className: 'keilRaster' }, ...FELDER.wand.map(f => feld(f, x)),
+            auswahl('Blech', 'art', Object.entries(ARTEN), x.art || 'attika', v => { merken(); if (v === 'anschluss') x.art = v; else delete x.art; geaendert(); }), ecke, ...(ohne ? [] : [feld(['winkel', 'Eckwinkel', '°', 1], x)])),
+            neu('div', { className: 'etZeile' }, neu('button', { type: 'button', className: 'klein atGleich', textContent: 'Wie alle', title: 'Eigene Maße dieser Wand entfernen', onclick: () => { merken(); for (const k of WAND_EIGEN) delete x[k]; waendeBauen(); geaendert(); } }), neu('button', { type: 'button', className: 'klein warn', textContent: 'Wand entfernen', onclick: () => radieren(i) }))));
         z.dataset.wand = i;
         z.addEventListener('focusin', () => waehlen(i));
-        z.addEventListener('pointerdown', () => waehlen(i));
         return z;
       }),
       ...(n && !w.zu ? [auswahl('Anfang an Wand 1', 'anfang', [ende('ende'), ende('wand')], w.anfang, v => { merken(); w.anfang = v; geaendert(); })] : []),
@@ -108,6 +124,7 @@ export function attikadialog({ editor, toast, material }) {
     if (gewaehlt === i && !zeigen) return;
     gewaehlt = i;
     for (const z of $('atWaende').querySelectorAll('[data-wand]')) z.classList.toggle('aktiv', Number(z.dataset.wand) === i);
+    if (zeigen && auf !== i && document.activeElement?.closest?.('#atMasse') == null) { auf = i; wandZeigen(); } // im Plan angetippt: aufklappen
     // hochkant stehen die Wände unter dem Plan: dort nicht hinrollen, sonst verschwindet das Feld im Plan
     if (zeigen && i != null && matchMedia('(min-width: 861px)').matches) $('atWaende').querySelector(`[data-wand="${i}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     zeichnen();
@@ -118,7 +135,7 @@ export function attikadialog({ editor, toast, material }) {
   function merken() { verlauf.push(stand()); if (verlauf.length > 50) verlauf.shift(); leisteZeigen(); }
   function zurueck() {
     const v = verlauf.pop(); if (!v) return;
-    const a = JSON.parse(v); Object.assign(w, a.g); sicht = a.sicht; offen = a.offen; getauscht = a.getauscht; gewaehlt = null;
+    const a = JSON.parse(v); Object.assign(w, a.g); sicht = a.sicht; offen = a.offen; getauscht = a.getauscht; gewaehlt = auf = null;
     leisteZeigen(); waendeBauen(); geaendert();
   }
   function leisteZeigen() {
@@ -127,7 +144,7 @@ export function attikadialog({ editor, toast, material }) {
   }
   for (const b of $('atWerkzeug').querySelectorAll('[data-at]')) b.onclick = () => { werkzeug = b.dataset.at; leisteZeigen(); };
   $('atZurueck').onclick = zurueck;
-  $('atTauschen').onclick = () => { merken(); getauscht = true; verschieben(umkehren(w)); gewaehlt = null; waendeBauen(); geaendert(); };
+  $('atTauschen').onclick = () => { merken(); getauscht = true; verschieben(umkehren(w)); gewaehlt = auf = null; waendeBauen(); geaendert(); };
   const verschieben = (p) => { if (sicht) { sicht.mx -= p[0]; sicht.my -= p[1]; } offen = offen.map(s => s.map(q => [q[0] - p[0], q[1] - p[1]])); };
   const mm = (q) => { const r = bild.getBoundingClientRect(); return [sicht.mx + (q[0] - r.width / 2) / sicht.f, sicht.my - (q[1] - r.height / 2) / sicht.f]; };
   /** Hauswände, die eine Attika berühren, übernehmen; die übrigen bleiben stehen, bis eine dazukommt */
@@ -149,7 +166,7 @@ export function attikadialog({ editor, toast, material }) {
       if (!getauscht && !w.waende.some(x => pos(x.l))) verschieben(ausrichten(w));
       anlegen();
     }
-    gewaehlt = null; waendeBauen(); geaendert();
+    gewaehlt = auf = null; waendeBauen(); geaendert();
     if (meldung) toast(meldung);
   }
   /** was = Wandnummer oder {haus: Nummer, 'anfang' oder 'ende'} oder {offen: Nummer} */
@@ -157,15 +174,15 @@ export function attikadialog({ editor, toast, material }) {
     merken();
     let e = {};
     if (was.offen != null) offen.splice(was.offen, 1); else if (was.haus != null) hauswandWeg(w, was.haus); else { e = wandWeg(w, was.wand ?? was); verschieben(e.verschoben); }
-    gewaehlt = null; waendeBauen(); geaendert();
+    gewaehlt = auf = null; waendeBauen(); geaendert();
     if (e.text) toast(e.text);
   }
-  const dicke = () => (pos(w.mauer) ? w.mauer : 300) + (w.ueber || 0) + (ueberInnen(w) || 0);
+  const dicke = (i = null) => { const x = { ...w, ...Object.fromEntries(i == null ? [] : eigenAn(w.waende[i]).map(k => [k, w.waende[i][k]])) }; return (pos(x.mauer) ? x.mauer : 300) + (x.ueber || 0) + (ueberInnen(x) || 0); };
   const hausDicke = () => Math.max(dicke() * 0.55, 200);
   function trefferBei(q) {
     const p = mm(q), nah = 22 / sicht.f, D = dicke(), HA = hausDicke(), l = lage(w);
     const ab = (a, r, lang, n, d0, d1) => { const v = [p[0] - a[0], p[1] - a[1]], u = v[0] * r[0] + v[1] * r[1], d = v[0] * n[0] + v[1] * n[1]; return Math.hypot(Math.max(0, -u, u - lang), Math.max(0, d0 - d, d - d1)); };
-    const ziele = l.map((e, i) => [ab(e.P, e.r, e.l, e.innen, 0, D), { wand: i }]);
+    const ziele = l.map((e, i) => [ab(e.P, e.r, e.l, e.innen, 0, dicke(i)), { wand: i }]);
     l.forEach((e, i) => { if (e.art === 'anschluss') ziele.push([ab(e.P, e.r, e.l, e.innen, -HA, 0), { haus: i }]); });
     if (!w.zu && l.length) for (const [wo, e, P, v] of [['anfang', l[0], l[0].P, -1], ['ende', l[l.length - 1], l[l.length - 1].Q, 1]]) if ((wo === 'anfang' ? w.anfang : w.waende[l.length - 1].ecke) === 'wand') ziele.push([ab(P, e.r.map(x => x * v), HA, e.innen, -D, 2 * D), { haus: wo }]);
     offen.forEach(([a, b], i) => { const lang = Math.hypot(b[0] - a[0], b[1] - a[1]), r = [(b[0] - a[0]) / lang, (b[1] - a[1]) / lang]; ziele.push([ab(a, r, lang, [-r[1], r[0]], 0, 0), { offen: i }]); });
@@ -242,6 +259,7 @@ export function attikadialog({ editor, toast, material }) {
       raster(r);
       const band = Math.max(D, 9 / sicht.f), dick = Math.max(HA, 12 / sicht.f);
       l.forEach((e, i) => {
+        const band = Math.max(dicke(i), 9 / sicht.f);
         const wahl = i === gewaehlt, farbe = wahl ? FARBE.wahl : FARBE[e.art], g = (u, d) => X([e.P[0] + e.r[0] * u + e.innen[0] * d, e.P[1] + e.r[1] * u + e.innen[1] * d]);
         ctx.beginPath(); [g(0, 0), g(e.l, 0), g(e.l, band), g(0, band)].forEach((q, k) => ctx[k ? 'lineTo' : 'moveTo'](...q)); ctx.closePath(); ctx.globalAlpha = 0.24; ctx.fillStyle = farbe; ctx.fill(); ctx.globalAlpha = 1;
         zug([g(0, 0), g(e.l, 0)], farbe, wahl ? 5 : 3.5);
@@ -303,7 +321,7 @@ export function attikadialog({ editor, toast, material }) {
     toast('Attika gezeichnet. Bleche und Schiebleisten stehen auf der nächsten Seite und in der Kantliste.');
   };
   return (el = null) => {
-    ziel = el; felder = []; werkzeug = 'attika'; sicht = null; gewaehlt = null; strich = null; offen = []; verlauf = []; getauscht = false; einpassen = true;
+    ziel = el; felder = []; werkzeug = 'attika'; sicht = null; gewaehlt = auf = null; strich = null; offen = []; verlauf = []; getauscht = false; einpassen = true;
     $('atHauswand').replaceChildren();
     w = JSON.parse(JSON.stringify({ ...(el ? ATTIKA_STANDARD : standard()), material: material(), ...(el?.werte || {}) }));
     $('atOk').textContent = el ? 'Übernehmen' : 'Aufs Blatt';

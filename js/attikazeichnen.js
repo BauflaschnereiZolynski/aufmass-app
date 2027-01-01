@@ -63,6 +63,7 @@ function ausgleichen(frei, alle) {
   if (neu.every(pos)) frei.forEach((e, i) => { e.l = neu[i]; });
 }
 
+const ohneEigene = (x) => !['mauer', 'ueber', 'ueberInnen', 'aussen', 'innen'].some(k => x[k] != null); // v86: Wände mit eigenen Maßen nicht verschmelzen
 const strecken = (w) => { const l = lage(w); return w.waende.map((x, i) => ({ ...x, g: l[i].g })); };
 /** Wände aus Strecken neu aufbauen, Ecken folgen aus den Richtungen */
 function aufbauen(w, l, { zu = w.zu, anfang = 'ende', ende = 'ende' } = {}) {
@@ -180,7 +181,7 @@ export function hauswandWeg(w, wo) {
   delete s[wo].art;
   // gleiche Wände in einer Flucht wieder zusammenlegen
   const aus = [];
-  for (const x of s) { const v = aus[aus.length - 1]; if (v && Math.abs(norm(v.g - x.g)) < 0.01 && !v.art && !x.art) { v.l = pos(v.l) && pos(x.l) ? v.l + x.l : null; v.sk = (v.sk || 0) + (x.sk || 0) || undefined; } else aus.push({ ...x }); }
+  for (const x of s) { const v = aus[aus.length - 1]; if (v && Math.abs(norm(v.g - x.g)) < 0.01 && !v.art && !x.art && ohneEigene(v) && ohneEigene(x)) { v.l = pos(v.l) && pos(x.l) ? v.l + x.l : null; v.sk = (v.sk || 0) + (x.sk || 0) || undefined; } else aus.push({ ...x }); }
   aufbauen(w, aus, e);
 }
 /** Wand i wegradieren. In der Mitte einer offenen Attika bleibt das längere Stück stehen */

@@ -3141,7 +3141,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     // wieder öffnen: Hauswand weg, Zurück, Wand weg, tauschen
     await ed(() => { const e = window.aufmassApp.editor; e.auswahl = [e.verwahrungen()[0]]; e._auswahlMelden(); }); await p.click('#auswahlVerwahrung');
     gleich([(await waende()).length, await p.isDisabled('#atOk')], [4, false], 'wieder geöffnet');
-    await p.click('#atWaende [data-wand="3"] .warn'); gleich(await waende(), ['anschluss gerade', 'attika aussen', 'attika ende'], 'Wand weg');
+    await p.click('#atWaende [data-wand="3"] .atKopf'); await p.click('#atWaende [data-wand="3"] .warn'); gleich(await waende(), ['anschluss gerade', 'attika aussen', 'attika ende'], 'Wand weg');
     await p.click('#atZurueck'); gleich(await waende(), ['anschluss gerade', 'attika aussen', 'attika aussen', 'attika wand'], 'Zurück');
     await p.fill('#atHauswand input', '120'); await p.click('#atStandard .stdMerken'); await p.waitForTimeout(150);
     gleich(await ed(async () => (await import('./js/eigenstandard.js')).eigene('attika').anschluss), 120, 'eigene Anschlusshöhe als Standard');
@@ -3154,6 +3154,29 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await werkzeug('haus'); await strich([0.05, 0.9], [0.05, 0.6]); gleich((await waende()).every(x => x === 'attika aussen'), true, 'Hauswand daneben');
     await werkzeug('weg'); await strich([0.65, 0.5], [0.75, 0.5]); gleich([await waende(), await p.isChecked('[data-feld=zu]')], [['attika aussen', 'attika aussen', 'attika ende'], false], 'radiert');
     await p.click('#atAbbrechen');
+  });
+
+  await test('Fassung 86: Attika mit gleichen Wänden, eigene Maße nur nach dem Antippen, Gehrung von Punkt zu Punkt', async () => {
+    await leeren(); await vorlage('attika'); await p.fill('#atMauer [data-feld=mauer]', '300');
+    for (const [i, l] of ['6', '4', '6', '4'].entries()) { await p.click('#atWandDazu'); await p.fill(`[data-wand="${i}"] [data-feld=l]`, l); }
+    await p.check('[data-feld=zu]');
+    gleich([await p.isDisabled('#atOk'), await p.locator('#atWaende .atDetails:visible').count(), await p.locator('#atWaende .atAnders:not(:empty)').count()], [false, 0, 0], 'alle gleich, nichts aufgeklappt');
+    await p.click('[data-wand="1"] .atKopf'); gleich([await p.locator('#atWaende .atDetails:visible').count(), await p.getAttribute('[data-wand="1"] [data-feld=mauer]', 'placeholder'), await p.inputValue('[data-wand="1"] [data-feld=mauer]')], [1, '300', ''], 'aufgeklappt, leer wie alle');
+    await p.fill('[data-wand="1"] [data-feld=mauer]', '400'); await p.fill('#atMauer [data-feld=mauer]', '310'); await p.fill('#atMauer [data-feld=mauer]', '300');
+    gleich([await p.textContent('[data-wand="1"] .atAnders'), await p.getAttribute('[data-wand="1"] [data-feld=aussen]', 'placeholder')], ['eigene Maße', '80'], 'markiert');
+    await p.click('#atOk');
+    const r = await ed(async () => {
+      const A = await import('./js/attika.js'), ed = window.aufmassApp.editor, w = ed.verwahrungen()[0].werte, e = A.attikaRechnen(w), rund = (x) => Math.round(x * 100) / 100;
+      const P = (x, u, d) => [0, 1].map(i => rund(x.P[i] + x.r[i] * u + x.innen[i] * d));
+      // beide Bleche einer Ecke: gleicher Punkt außen und innen, gleiche Höhe innen, gleich lange Gehrung
+      const punkt = e.waende.every((x, i) => { const y = e.waende[(i + 1) % 4], a = x.bleche.at(-1), b = y.bleche[0], D = x.p.D, E = y.p.D, z = a.a + a.L, hoch = (v) => rund(v.p.D * Math.tan(v.w.gef * Math.PI / 180));
+        return String(P(x, z, -x.p.o)) === String(P(y, b.a, -y.p.o)) && String(P(x, z + x.re.k * D, D - x.p.o)) === String(P(y, b.a - y.li.k * E, E - y.p.o)) && hoch(x) === hoch(y) && Math.abs(Math.hypot(x.re.k * D, x.p.kopf) - Math.hypot(y.li.k * E, y.p.kopf)) < 1e-6; });
+      return { punkt, gef: e.waende.map(x => rund(x.w.gef)), typen: e.typen.map(t => t.name), leisten: e.leisten.map(l => [l.rolle, l.stueck]), teile: ed.elemente.filter(x => x.teilRolle).map(x => x.teilRolle), seiten: Array.from({ length: ed.exportAnzahl() }, (_, i) => !!ed.exportCanvas(400, {}, i)).every(Boolean), pruefung: ed.kantPruefung().size };
+    });
+    gleich(r, { punkt: true, gef: [6.46, 5, 6.46, 6.46], typen: ['Wand 1, 3, 4', 'Wand 2'], leisten: [['aussen', 1], ['aussen-1', 1], ['aussen-2', 2], ['stoss', 3], ['stoss-4', 1]], teile: ['profil', 'profil-1', 'aussen', 'aussen-1', 'aussen-2', 'stoss', 'stoss-4'], seiten: true, pruefung: 0 }, 'ungleiche Wände');
+    await ed(() => { const e = window.aufmassApp.editor; e.auswahl = [e.verwahrungen()[0]]; e._auswahlMelden(); }); await p.click('#auswahlVerwahrung');
+    await p.click('[data-wand="1"] .atKopf'); await p.click('[data-wand="1"] .atGleich'); gleich(await p.locator('#atWaende .atAnders:not(:empty)').count(), 0, 'wieder wie alle');
+    await p.click('#atZurueck'); gleich(await p.inputValue('[data-wand="1"] [data-feld=mauer]'), '400', 'Zurück'); await p.click('#atAbbrechen');
   });
 
   await test('Fassung 84: Attika mit Überstand außen und innen neben der Mauerdicke, eigener Standard, Werkszustand', async () => {

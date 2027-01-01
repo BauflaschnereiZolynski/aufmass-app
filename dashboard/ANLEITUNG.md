@@ -71,3 +71,7 @@ Läuft die Aufmaß-App gerade auf demselben Port 8765, vorher deren Fenster schl
 ## Fassung 40 (01.01.2027): Aufmaßblatt und Vorlagen
 - Im Ordner "04 Aufmaß" heißt "Neues Aufmaß" jetzt "Aufmaßblatt". Daneben stehen die Vorlagen Attika, Dachfläche und Fassade. Jede öffnet die Zeichen-App mit einem leeren Blatt und der gewählten Vorlage (ab Zeichen-App Fassung 85).
 - Die Liste der Vorlagen steht in `js/config.js` (`aufmassVorlagen`).
+
+## Fassung 41 (01.01.2027): Zurück in den Ordner
+- Aus der Zeichen-App zurück landet man in dem Ordner, aus dem man kam, mit Zurück-Taste und Knopf. Gilt für dieses eine Zurück, sonst öffnet das Dashboard wie bisher die letzte Baustelle.
+- Test: `node tests/zurueck.js`.
