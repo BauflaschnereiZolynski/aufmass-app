@@ -44,7 +44,7 @@ export const CONFIG = {
     { name: '03 Baustellen Bilder', art: 'ordner', aktionen: ['foto', 'galerie'],
       text: 'Fotos der Baustelle.' },
     { name: '04 Aufmaß', art: 'ordner', aktionen: ['aufmass', 'datei'],
-      text: 'Aufmaße. "Neues Aufmaß" öffnet das Aufmaß Zolynski mit dieser Baustelle.' },
+      text: 'Aufmaße. "Aufmaßblatt" öffnet ein leeres Blatt für diese Baustelle, die Vorlagen gleich das passende Bauteil.' },
     { name: '05 Notizen', art: 'ordner', aktionen: ['notiz', 'datei'],
       text: 'Notizen und Diktate.' },
     { name: '06 Material & Lieferscheine', art: 'ordner', aktionen: ['foto', 'datei'],
@@ -65,6 +65,9 @@ export const CONFIG = {
   fotosListe: 'fotos_unklar.json',
   fotosKeine: 'Keine Baustelle',
   fotoOrdner: '03 Baustellen Bilder',
+
+  // v40: Vorlagen im Ordner Aufmaß, [Kennung in der Zeichen-App, Name]
+  aufmassVorlagen: [['attika', 'Attika'], ['dach', 'Dachfläche'], ['fassade', 'Fassade']],
 
   // Adresse der Aufmaß-App, relativ zum Dashboard. Veröffentlicht liegt das Dashboard als
   // Unterordner "dashboard" in der Aufmaß-App, also eine Ebene darüber.

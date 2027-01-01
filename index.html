@@ -55,10 +55,8 @@
       <svg viewBox="0 0 24 24"><path d="M4 18L20 6"/><circle cx="17" cy="16" r="3.5"/><path d="M4 8h6v-4"/></svg><small>Korrigiert</small></button>
     <button class="wz" data-wz="form" id="btnFormen" title="Standardformen: Rechteck, Kreis, Halbbogen, Pfeil">
       <svg viewBox="0 0 24 24" id="formSymbol"><rect x="4" y="6" width="16" height="12"/></svg><small>Formen</small></button>
-    <button id="btnDetails" title="Einfache Kantprofile und eigene Vorlagen einfügen">
-      <svg viewBox="0 0 24 24"><path d="M3.8 8.6L3.0 9.8L3.0 5.3L7.5 5.3L7.5 18.7L21.0 18.7L19.5 17.7"/></svg><small>Vorlagen</small></button>
-    <button id="btnTemplates" title="Templates: Dachfläche, Fassade und Kantschablonen">
-      <svg viewBox="0 0 24 24"><path d="M3 20L7 5h10l4 15zM9 20l1-15M15 20L14 5"/></svg><small>Templates</small></button>
+    <button id="btnDetails" title="Kantprofile einfügen, auch eigene">
+      <svg viewBox="0 0 24 24"><path d="M3.8 8.6L3.0 9.8L3.0 5.3L7.5 5.3L7.5 18.7L21.0 18.7L19.5 17.7"/></svg><small>Kantprofile</small></button>
     <button id="btnBild" title="Foto aufnehmen oder Bild einfügen">
       <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg><small>Bild</small></button>
     <input type="file" id="bildDatei" accept="image/*" hidden>
@@ -91,6 +89,7 @@
 </nav>
 
 <main class="flaeche"><canvas id="blatt"></canvas>
+  <div id="blattDecke" class="blattDecke" hidden><span id="blattDeckeText"></span></div>
   <!-- v56: Haltefeld "Radieren halten" entfernt (störte auf dem Blatt) -->
 <div id="messLeiste" class="messLeiste" hidden>
   <span id="messStand"></span>
@@ -300,29 +299,22 @@
 
 <!-- Dialog: Standarddetails -->
 <dialog id="dlgDetails" class="dlg gross">
-  <h2>Vorlagen</h2>
+  <h2>Kantprofile</h2>
   <div id="detailListe" class="detailListe"></div>
   <div class="knoepfe">
-    <button id="btnProfilSpeichern" class="klein">Markierte Teile als Vorlage speichern</button>
+    <button id="btnProfilSpeichern" class="klein">Markierte Teile als Kantprofil speichern</button>
     <span class="luecke"></span>
     <button id="detailsAbbrechen">Schließen</button>
   </div>
 </dialog>
 
-<!-- Dialog: Templates (v82, Stefan 29.12.2026), getrennt vom klassischen Aufmaß. Jedes Template kommt auf eine eigene Seite. -->
-<dialog id="dlgTemplates" class="dlg gross">
-  <h2 tabindex="-1" autofocus>Templates</h2>
-  <div class="detailListe">
-    <div class="tplFlaechen">
-      <button id="vorlageDach"><b>Dachfläche</b><small>Scharen, Falzdetails, Kaminbleche und Haften im Doppelstehfalz</small></button>
-      <button id="vorlageFassade"><b>Fassade</b><small>Scharen und Haften im Winkelstehfalz, Falz auf jeder Laibung</small></button>
-    </div>
-    <h3>Kantschablonen</h3>
-    <div id="schablonenListe" class="raster"></div>
-  </div>
+<!-- Dialog: Kantschablonen (v85), nur auf Zuruf aus der Dachfläche oder Fassade -->
+<dialog id="dlgSchablonen" class="dlg">
+  <h2 tabindex="-1" autofocus>Kantschablone</h2>
+  <div class="detailListe"><div id="schablonenListe" class="raster"></div></div>
   <div class="knoepfe">
     <span class="luecke"></span>
-    <button id="templatesAbbrechen">Schließen</button>
+    <button id="schablonenAbbrechen">Schließen</button>
   </div>
 </dialog>
 
@@ -404,6 +396,7 @@
     </div>
   </div>
   <div class="knoepfe">
+    <button id="etSchablonen" class="klein" type="button">Kantschablone</button>
     <span class="luecke"></span>
     <button id="etAbbrechen">Abbrechen</button>
     <button id="etOk" class="primaer">Aufs Blatt</button>
@@ -415,14 +408,21 @@
   <div class="etKopf"><h2 tabindex="-1" autofocus>Attika / Mauerabdeckung</h2></div>
   <div class="etTeile">
     <div class="etAngaben">
-      <details open><summary>Mauer</summary><div id="atMauer" class="keilRaster"></div></details>
-      <details open><summary>Wände im Uhrzeigersinn, außen links</summary><div id="atWaende"></div></details>
+      <details open><summary>Wände</summary><div id="atWaende"></div></details>
+      <details open><summary>Mauer</summary><div id="atMauer" class="keilRaster"></div><div id="atHauswand" hidden></div></details>
       <details><summary>Profil</summary><div id="atProfil" class="keilRaster"></div></details>
       <details><summary>Bleche und Schiebleisten</summary><div id="atBleche" class="keilRaster"></div></details>
       <details open><summary>Halter und Wind</summary><div id="atHalter" class="keilRaster"></div><p id="atOrt" class="hinweis"></p></details>
       <div id="atStandard"></div>
     </div>
     <div class="etRechts">
+      <div id="atWerkzeug" class="atWerkzeug">
+        <button type="button" data-at="attika">Attika zeichnen</button>
+        <button type="button" data-at="haus">Hauswand zeichnen</button>
+        <button type="button" data-at="weg">Radieren</button>
+        <button type="button" id="atTauschen">Außen / innen tauschen</button>
+        <button type="button" id="atZurueck">Zurück</button>
+      </div>
       <div class="etPlan"><canvas id="atBild"></canvas><div id="atMasse"></div></div>
       <div id="atHinweise"></div>
     </div>
@@ -534,7 +534,7 @@
   <label>Name <input id="profilName" class="filter" autocomplete="off" placeholder="z. B. Ortgangblech Sonder"></label>
   <label>Gruppe <select id="profilGruppe" class="filter"></select></label>
   <input id="profilGruppeNeu" class="filter" autocomplete="off" placeholder="Name der neuen Gruppe" hidden>
-  <p class="hinweis">Liegt in SharePoint unter 10_Vorlagen\Aufmass_App\Eigene_Profile.json und steht so auf jedem Gerät bereit. Langes Drücken auf eine Vorlage: ändern, Form bearbeiten oder entfernen. Das geht auch bei den festen Standardvorlagen, „Auf Werkszustand zurücksetzen“ holt die Ursprungsform zurück. Maße der markierten Teile bleiben als Standardmaße an der Vorlage. Mehrere markierte Teile werden zusammen als eine Vorlage gespeichert.</p>
+  <p class="hinweis">Liegt in SharePoint unter 10_Vorlagen\Aufmass_App\Eigene_Profile.json und steht so auf jedem Gerät bereit. Langes Drücken auf ein Kantprofil: ändern, Form bearbeiten oder entfernen. Das geht auch bei den festen Standardvorlagen, „Auf Werkszustand zurücksetzen“ holt die Ursprungsform zurück. Maße der markierten Teile bleiben als Standardmaße an der Vorlage. Mehrere markierte Teile werden zusammen als eine Vorlage gespeichert.</p>
   <div class="knoepfe">
     <button id="profilEntfernen" class="warn">Entfernen</button>
     <button id="profilForm">Form bearbeiten</button>

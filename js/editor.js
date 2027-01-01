@@ -1303,7 +1303,7 @@ export class Editor {
     while (this.elemente.some(x => { const r = this._rahmen(x); return r.maxY > nr * SEITE && r.minY < nr * SEITE + BLATT_HOEHE; })) nr++;
     teile.forEach((t, i) => {
       // v84: 1 cm Blech = 5 mm auf dem Blatt, höchstens so groß wie der Platz auf der Seite
-      const bauen = (f) => t.schenkel.map(([l, biege, umschlag], k) => ({ laenge: l * f, umschlag: !!umschlag, ohne: false, seite: 1, ...(k ? { winkel: umschlag ? 0 : 180 - biege } : { richtung: t.richtung }) })), r1 = rahmenVon({ typ: 'linienzug', punkte: schenkelZuZug([0, 0], bauen(1)).punkte, ohneMass: [] }, this);
+      const bauen = (f) => t.schenkel.map(([l, biege, umschlag], k) => ({ laenge: l * f, umschlag: !!umschlag, ohne: false, seite: biege < 0 ? -1 : 1, ...(k ? { winkel: umschlag ? 0 : 180 - Math.abs(biege) } : { richtung: t.richtung }) })), r1 = rahmenVon({ typ: 'linienzug', punkte: schenkelZuZug([0, 0], bauen(1)).punkte, ohneMass: [] }, this);
       const schenkel = bauen(Math.min(VORLAGE_JE_CM / 10, (i ? 1000 : 1500) / (r1.maxX - r1.minX || 1), (i ? 300 : 1100) / (r1.maxY - r1.minY || 1))), seg = schenkelSegmente(schenkel), z = schenkelZuZug([0, 0], schenkel);
       const neu = { typ: 'linienzug', punkte: z.punkte, ohneMass: z.ohneMass, masse: Object.fromEntries(t.schenkel.map(([l], k) => [seg[k], Math.round(l) / 10])), farbe: this.farbe, breite: STAERKEN[this.staerke], name: t.name, teilVon: el.teileKey, teilRolle: t.rolle };
       if (t.abschnitte.length > 1) neu.abschnitte = t.abschnitte; else { const a = t.abschnitte[0]; neu.laenge = a.laenge; if (a.stueck > 1) neu.stueck = a.stueck; if (a.lage) neu.lage = a.lage; }

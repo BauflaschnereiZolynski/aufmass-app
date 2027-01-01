@@ -67,3 +67,7 @@ Läuft die Aufmaß-App gerade auf demselben Port 8765, vorher deren Fenster schl
 - "Bereich wechseln" bei einer schon verschobenen Mappe nennt den neuen Bereich. Alte Einträge ohne Ordner werden als solche gemeldet.
 - Solange ein Fenster offen ist (Betrachter, Formular, Daten), ändert sich nichts. Das Gutachten-Dashboard lädt wie bisher nur beim Start.
 - Test: `node tests/liste.js`.
+
+## Fassung 40 (01.01.2027): Aufmaßblatt und Vorlagen
+- Im Ordner "04 Aufmaß" heißt "Neues Aufmaß" jetzt "Aufmaßblatt". Daneben stehen die Vorlagen Attika, Dachfläche und Fassade. Jede öffnet die Zeichen-App mit einem leeren Blatt und der gewählten Vorlage (ab Zeichen-App Fassung 85).
+- Die Liste der Vorlagen steht in `js/config.js` (`aufmassVorlagen`).

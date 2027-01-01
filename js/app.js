@@ -1032,17 +1032,25 @@ function detailsAufbauen() {
     liste.append(h, raster);
   }
 }
-// v82 (Stefan, 29.12.2026): Templates getrennt vom klassischen Aufmaß
-function templatesAufbauen() {
-  const knopf = (symbol, name, tun) => { const b = document.createElement('button'), t = document.createElement('small'); b.title = name; b.innerHTML = symbol; t.textContent = name; b.append(t); b.onclick = () => { $('dlgTemplates').close(); tun(); }; return b; };
-  const keil = knopf(KEIL_SYMBOL, 'Kaminkeil', () => keilDialog()), bank = knopf(BANK_SYMBOL, 'Fensterbank', () => bankDialog());
-  const attika = knopf(ATTIKA_SYMBOL, 'Attika / Mauerabdeckung', () => attikaDialog()); attika.id = 'vorlageAttika';
-  keil.id = 'vorlageKaminkeil'; bank.id = 'vorlageFensterbank';
-  $('schablonenListe').replaceChildren(...Object.entries(FALZE).map(([form, f]) => { const b = knopf(FALZ_SYMBOL[form], f.name, () => falzDialog(form)); b.dataset.falz = form; return b; }), attika, keil, bank);
+// v85 (Stefan, 01.01.2027): Attika, Dachfläche und Fassade wählt man im Dashboard im Ordner Aufmaß. Kantschablonen gibt es nur auf Zuruf
+// über den Knopf "Kantschablone" in der Dachfläche und der Fassade, jeweils nur die, die dazugehören.
+const SCHABLONEN = {
+  kaminkeil: ['Kaminkeil', () => KEIL_SYMBOL, () => keilDialog()], fensterbank: ['Fensterbank', () => BANK_SYMBOL, () => bankDialog()],
+  ...Object.fromEntries(Object.entries(FALZE).map(([form, f]) => [form, [f.name, () => FALZ_SYMBOL[form], () => falzDialog(form)]])),
+};
+const SCHABLONEN_FUER = { dach: [...Object.keys(FALZE), 'kaminkeil'], fassade: ['fensterbank', 'wand'] };
+function schablonenDialog(art) {
+  $('schablonenListe').replaceChildren(...SCHABLONEN_FUER[art].map((k) => {
+    const [name, symbol, tun] = SCHABLONEN[k], b = document.createElement('button'), t = document.createElement('small');
+    b.title = name; b.dataset.schablone = k; b.innerHTML = symbol(); t.textContent = name; b.append(t);
+    b.onclick = () => { $('dlgSchablonen').close(); tun(); };
+    return b;
+  }));
+  $('dlgSchablonen').showModal();
 }
-for (const [id, art] of [['vorlageDach', 'dach'], ['vorlageFassade', 'fassade']]) $(id).onclick = () => { $('dlgTemplates').close(); einteilungDialog(null, art); };
-$('btnTemplates').onclick = () => { templatesAufbauen(); $('dlgTemplates').showModal(); };
-$('templatesAbbrechen').onclick = () => $('dlgTemplates').close();
+$('schablonenAbbrechen').onclick = () => $('dlgSchablonen').close();
+const VORLAGEN = { attika: () => attikaDialog(), dach: () => einteilungDialog(null, 'dach'), fassade: () => einteilungDialog(null, 'fassade') };
+const vorlageOeffnen = (art) => VORLAGEN[art]?.();
 function detailEinfuegen(d) {
   const teile = vorlageTeile(d); // v84: 1 cm Blech = 5 mm auf dem Blatt, höchstens so groß wie das Blatt
   // Baugruppe: alle Teile kommen zusammen aufs Blatt und sind gemeinsam markiert, jedes bleibt ein eigenes Kantteil
@@ -1236,7 +1244,7 @@ const FALZ_SYMBOL = {
   vorgekantet: falzSymbol('M4 14H18V26H30V48L44 56V82 M96 14H70V46H58V82 M18 60L30 48 M84 60L70 46'),
   einlaufend: falzSymbol('M4 14H18V26H28L36 44H44V82 M96 14H70V30L58 46V82 M18 60L44 44 M84 60L58 46'),
 };
-const einteilungDialog = einteilungsdialog({ editor, toast }); // v80
+const einteilungDialog = einteilungsdialog({ editor, toast, schablonen: schablonenDialog }); // v80
 const ATTIKA_SYMBOL = '<svg viewBox="0 0 100 90"><path d="M26 46L14 60V22L86 28V66L74 52" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M28 84V34H72V84" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="5 3"/></svg>';
 const attikaDialog = attikadialog({ editor, toast, material: () => materialArt() }); // v83
 let falzZiel = null, falzForm = 'traufe';
@@ -1661,7 +1669,7 @@ function profilDialog(vorhanden = null) {
   sel.value = vorhanden?.typ || DETAIL_TYPEN[0];
   $('profilGruppeNeu').value = ''; $('profilGruppeNeu').hidden = true;
   $('profilName').value = vorhanden?.name || '';
-  $('profilTitel').textContent = fest ? 'Standardvorlage' : vorhanden?.standard ? 'Standardvorlage (geändert)' : vorhanden ? 'Eigene Vorlage' : (vorlagenAnzahl() > 1 ? `Vorlage aus ${vorlagenAnzahl()} Teilen speichern` : 'Als Vorlage speichern');
+  $('profilTitel').textContent = fest ? 'Standardprofil' : vorhanden?.standard ? 'Standardprofil (geändert)' : vorhanden ? 'Eigenes Kantprofil' : (vorlagenAnzahl() > 1 ? `Kantprofil aus ${vorlagenAnzahl()} Teilen speichern` : 'Als Kantprofil speichern');
   $('profilEntfernen').style.display = vorhanden && !fest ? '' : 'none';
   $('profilEntfernen').textContent = vorhanden?.standard ? 'Auf Werkszustand zurücksetzen' : 'Entfernen';
   $('profilForm').style.display = vorhanden ? '' : 'none';
@@ -1670,7 +1678,7 @@ function profilDialog(vorhanden = null) {
 }
 $('profilGruppe').onchange = () => { $('profilGruppeNeu').hidden = $('profilGruppe').value !== '__neu'; };
 $('btnProfilSpeichern').onclick = () => {
-  if (!vorlagenTeile().length) { toast('Erst ein Kantteil oder mehrere Teile markieren (gezeichnet mit dem Korrekturstift oder aus den Vorlagen).'); return; }
+  if (!vorlagenTeile().length) { toast('Erst ein Kantteil oder mehrere Teile markieren (gezeichnet mit dem Korrekturstift oder aus den Kantprofilen).'); return; }
   $('dlgDetails').close();
   profilDialog(null);
 };
@@ -1701,7 +1709,7 @@ $('profilOk').onclick = async () => {
     const teile = profile.teileNormieren(roh);
     online = await profile.anlegen({ name, typ, punkte: teile[0].punkte, ohneMass: teile[0].ohneMass, rund: teile[0].rund, masse: teile[0].masse, teile, groesse, von: erstellerName(), standard: profilZiel ? profilZiel.id : undefined });
   }
-  toast(online ? `Vorlage „${name}“ gespeichert, in SharePoint abgelegt.` : `Vorlage „${name}“ auf diesem Gerät gespeichert. SharePoint folgt nach der Anmeldung.`);
+  toast(online ? `Kantprofil „${name}“ gespeichert, in SharePoint abgelegt.` : `Kantprofil „${name}“ auf diesem Gerät gespeichert. SharePoint folgt nach der Anmeldung.`);
 };
 $('profilForm').onclick = () => {
   const z = profilZiel;
@@ -1730,10 +1738,10 @@ function winkelDialog(ziel) {
       z.schenkel.forEach(x => { const m = t.masse?.[x.ab]; if (m != null) x.mass = m; }); // v54: Standardmaß je Schenkel (cm)
       return z;
     });
-    if (teile.every(t => t.fest)) { toast('Diese Vorlage besteht nur aus Rundungen. Die Tabelle gibt es nur für gerade Schenkel.'); return; }
+    if (teile.every(t => t.fest)) { toast('Dieses Kantprofil besteht nur aus Rundungen. Die Tabelle gibt es nur für gerade Schenkel.'); return; }
   }
   winkel = { ...ziel, teile, nr: Math.max(0, teile.findIndex(t => !t.fest)) };
-  $('winkelTitel').textContent = ziel.profil ? `Vorlage „${ziel.profil.name}“ bearbeiten` : 'Schenkel bearbeiten';
+  $('winkelTitel').textContent = ziel.profil ? `Kantprofil „${ziel.profil.name}“ bearbeiten` : 'Schenkel bearbeiten';
   winkelZeigen();
   $('dlgWinkel').showModal();
 }
@@ -1963,16 +1971,16 @@ $('winkelOk').onclick = async () => {
   // v54: festes Standarddetail zum ersten Mal geändert: die neue Fassung ersetzt es in der Liste (Werkszustand bleibt in der App)
   const online = w.profil.eigen ? await profile.formErsetzen(w.profil.id, form)
     : await profile.anlegen({ name: w.profil.name, typ: w.profil.typ, ...form, von: erstellerName(), standard: w.profil.id });
-  toast(online ? `Vorlage „${w.profil.name}“ geändert, in SharePoint abgelegt.` : `Vorlage „${w.profil.name}“ auf diesem Gerät geändert. SharePoint folgt nach der Anmeldung.`);
+  toast(online ? `Kantprofil „${w.profil.name}“ geändert, in SharePoint abgelegt.` : `Kantprofil „${w.profil.name}“ auf diesem Gerät geändert. SharePoint folgt nach der Anmeldung.`);
 };
 $('profilEntfernen').onclick = async () => {
   const z = profilZiel;
   $('dlgProfil').close();
   if (!z) return;
   if (z.standard) {
-    if (!(await frage(`Vorlage „${z.name}“ auf den Werkszustand zurücksetzen? Ihre geänderte Fassung wird aus der Liste genommen.`, 'Zurücksetzen'))) return;
+    if (!(await frage(`Kantprofil „${z.name}“ auf den Werkszustand zurücksetzen? Seine geänderte Fassung wird aus der Liste genommen.`, 'Zurücksetzen'))) return;
     await profile.entfernen(z.id);
-    toast('Vorlage steht wieder im Werkszustand.');
+    toast('Kantprofil steht wieder im Werkszustand.');
     return;
   }
   if (!(await frage(`Profil „${z.name}“ aus der Liste nehmen?`, 'Entfernen'))) return;
@@ -2299,14 +2307,18 @@ $('btnGrundriss').onclick = () => {
 $('btnFinger').onclick = () => { editor.fingerZeichnet = !editor.fingerZeichnet; knoepfeAktualisieren(); };
 $('btnEinpassen').onclick = () => editor.einpassen();
 $('btnNeu').onclick = async () => {
-  // v84 (Stefan, 01.01.2027): erst die Zeichnung sichern, dann ein leeres Blatt. Gefragt wird nur, wenn sie nicht nach SharePoint kam.
-  if (await vorherSichern() === 'entwurf' && !(await frage('Neue Skizze beginnen? Die aktuelle Zeichnung ist noch nicht in SharePoint und wird geleert. Mit "Zurück" lässt sie sich wiederholen.', 'Neu beginnen'))) return;
+  // v85 (Stefan, 01.01.2027): sofort ein leeres Blatt, die Zeichnung geht im Hintergrund nach SharePoint. Gefragt wird nur ohne Ordner.
+  decke('Neues Blatt');
+  try {
+    if (await vorherSichern() === 'entwurf' && !(await frage('Neue Skizze beginnen? Die aktuelle Zeichnung ist noch nicht in SharePoint und wird geleert. Mit "Zurück" lässt sie sich wiederholen.', 'Neu beginnen'))) return;
+  } finally { decke(); }
   editor.leeren();
   geoeffnetSetzen(null);
   $('skizzenName').value = '';
   kopfAutomatisch({ neu: true });
   ungespeichert = false; autoGesperrt = false;
-  entwurfMerken();
+  await entwurfSofort().catch(() => {}); // sonst käme die alte Zeichnung nach schnellem Verlassen noch einmal
+  hintergrundHochladen();
 };
 $('skizzenName').addEventListener('input', entwurfMerken);
 
@@ -2541,7 +2553,7 @@ async function dateienErzeugen(auto = false) {
 
 // Die bearbeitbare Zeichnung liegt im Unterordner, damit im Projektordner nur das PDF steht
 const ZEICHNUNGEN = 'Zeichnungen';
-const zielOrdner = (d) => (d.unter && ordner ? { id: null, name: d.unter, pfad: `${ordner.pfad || ordner.name}/${d.unter}`, eltern: ordner } : ordner);
+const zielOrdner = (d, o = ordner) => (d.unter && o ? { id: null, name: d.unter, pfad: `${o.pfad || o.name}/${d.unter}`, eltern: o } : o);
 
 let kantlisteAusDatei = false;
 // Die bearbeitbare Zeichnung: alles, was die App zum Weiterarbeiten braucht (Striche, Maße, Bilder, Blattkopf)
@@ -2580,14 +2592,14 @@ speicher.lesen('kantlisteAnhaengen').then(v => { if (typeof v === 'boolean' && !
 
 // Dateien hochladen; was nicht geht, wartet in der Warteschlange. v67: merkt sich nach dem ersten Speichern einer neuen
 // Skizze den Dateinamen (geoeffnet), damit jedes weitere Speichern dieselben Dateien ersetzt statt "Name 1" anzulegen.
-let speichertGerade = false;
+let speichertGerade = false, laedtHoch = false; // v85: laedtHoch = alle Dateien sind erzeugt und gehen gerade hoch
 async function dateienHochladen(dateien) {
   const ersetzen = !!geoeffnet; // geöffnete Zeichnung: gleiche Dateien überschreiben
   let ok = 0, wartet = 0, braucht = 0, grund = '';
   const staemme = new Set();
-  speichertGerade = true;
+  speichertGerade = true; laedtHoch = true;
   const stand = erzeugtBei, blatt = blattNr;
-  const ziele = dateien.map(zielOrdner);
+  const ziele = dateien.map(d => zielOrdner(d));
   for (const [nr, d] of dateien.entries()) {
     const versuch = Date.now();
     const ziel = ziele[nr];
@@ -2595,16 +2607,18 @@ async function dateienHochladen(dateien) {
       await ordnerIdSichern(ziel);
       const r = await sp.hochladen(ziel.id, d.name, d.blob, lwVon(ziel), ersetzen);
       if (/\.(pdf|aufmass)$/i.test(d.name) && d.unter !== CAD_ORDNER) staemme.add(String(r?.name || d.name).replace(/\.(pdf|aufmass)$/i, ''));
+      if (ersetzen) await ueberholtesEntfernen(ziel, d.name, versuch);
       ok++;
     } catch (e) {
       const art = fehlerArt(e);
+      if (ersetzen) await ueberholtesEntfernen(ziel, d.name, versuch);
       await speicher.inWarteschlange({ ordner: ziel, name: d.name, blob: d.blob, ersetzen, zeit: Date.now(), versuch, versuche: 1, fehler: art.text, dauerhaft: art.dauerhaft, roh: e.message });
       wartet++;
       if (art.dauerhaft) braucht++;
       grund = art.text;
     }
   }
-  speichertGerade = false;
+  speichertGerade = false; laedtHoch = false;
   if (!wartet && blatt === blattNr) { // v84: liegt inzwischen ein anderes Blatt auf, bleibt dessen Stand unberührt
     if (aenderungen === stand) ungespeichert = false; // während des Hochladens nichts geändert
     // neue Skizze: nur merken, wenn Zeichnung und PDF denselben Namen bekommen haben (sonst könnte später eine fremde Datei ersetzt werden)
@@ -2658,25 +2672,63 @@ async function autoSpeichern() {
 // ---------- v84 (Stefan, 01.01.2027): vor einem neuen Blatt sichern, dazu alle zwei Minuten nach SharePoint ----------
 let warteSchritte = 300; // mal 200 ms
 async function speichernAbwarten() { for (let i = 0; speichertGerade && i < warteSchritte; i++) await new Promise(ok => setTimeout(ok, 200)); }
-/** Zeichnung an ihrem Platz sichern. 'entwurf' = liegt nur auf dem Gerät (dann steht sie zusätzlich unter entwurfVorher) */
+// v85 (Stefan, 01.01.2027): Das neue Blatt ist sofort leer. Die vorige Zeichnung liegt zuerst auf dem Gerät (fertige Dateien in der
+// Warteschlange), hochgeladen wird sie im Hintergrund, ohne Netz später.
+const WARTE_BLATT = 50; // mal 200 ms: so lange wartet das neue Blatt höchstens auf ein laufendes Speichern
+/** @returns {'nichts'|'gesichert'|'entwurf'} 'entwurf' = kein Ordner oder Einzeichnung: liegt nur unter entwurfVorher */
 async function vorherSichern() {
-  if (editor.istLeer()) return 'nichts';
-  await speichernAbwarten();
-  // Läuft das Hochladen nach einer Minute immer noch, gilt die Zeichnung als nicht gesichert: fragen und aufheben
-  const erg = !ungespeichert ? 'nichts' : speichertGerade ? 'entwurf' : await autoSpeichern().catch(() => 'entwurf');
-  if (erg === 'entwurf') await speicher.schreiben('entwurfVorher', { daten: editor.daten(), name: $('skizzenName').value, ordner, geoeffnet, zeit: Date.now() }).catch(() => {});
-  return erg;
+  if (editor.istLeer() || (!ungespeichert && !speichertGerade)) return 'nichts';
+  await speicher.schreiben('entwurfVorher', { daten: editor.daten(), name: $('skizzenName').value, ordner, geoeffnet, zeit: Date.now() }).catch(() => {});
+  if (nurVonHand() || !sp.istEingerichtet() || !ordner) return 'entwurf';
+  for (let i = 0; speichertGerade && i < Math.min(WARTE_BLATT, warteSchritte); i++) {
+    if (laedtHoch && aenderungen === erzeugtBei) return 'gesichert'; // genau dieser Stand geht schon hoch, was nicht klappt, wartet von selbst
+    await new Promise(ok => setTimeout(ok, 200));
+  }
+  if (!ungespeichert) return 'gesichert';
+  const vorher = speichertGerade;
+  speichertGerade = true;
+  try {
+    const z = zwischenDatei, umbenennen = z && z.stamm === geoeffnet && z.bezeichnung !== bezeichnung() ? { id: z.id, alt: geoeffnet, neu: neuerStamm() } : null;
+    const ersetzen = !!geoeffnet, paket = `${Date.now()}-${Math.round(Math.random() * 1e6)}`, dateien = await dateienErzeugen(true), ziel = { ...ordner };
+    for (const d of dateien) await speicher.inWarteschlange({ ordner: zielOrdner(d, ziel), name: d.name, blob: d.blob, ersetzen, zeit: Date.now(), versuch: 0, versuche: 0, fehler: 'wird gerade hochgeladen', dauerhaft: false, roh: '', paket, ...(umbenennen ? { umbenennen } : {}) });
+    zwischenDatei = null; ungespeichert = false;
+    return 'gesichert';
+  } catch { return 'entwurf'; } finally { speichertGerade = vorher; }
 }
+/** Was vor diesem Zeitpunkt für dieselbe Datei wartete, ist mit dem neuen Stand überholt */
+async function ueberholtesEntfernen(ziel, name, vor) {
+  for (const e of await speicher.warteschlange()) if (e.ersetzen && e.name === name && e.zeit < vor && e.ordner?.pfad === ziel.pfad && bibVon(e.ordner) === bibVon(ziel)) await speicher.ausWarteschlange(e.id);
+}
+/** Bezeichnung vor dem neuen Blatt geändert: erst die schon gespeicherte Zeichnung umbenennen, dann heißen alle Dateien des Pakets so */
+async function paketUmbenennen(liste, e) {
+  const { id, alt, neu } = e.umbenennen, teile = (s) => s.match(/^(.*?)( \d{4}-\d\d-\d\d)?$/).slice(1).map(t => t || '');
+  let stamm = alt;
+  try {
+    stamm = await freierStamm(neu, e.ordner.eltern || e.ordner);
+    await sp.umbenennen(id, `${stamm}.aufmass`, lwVon(e.ordner));
+  } catch (f) { if (!f?.status) throw f; stamm = alt; } // ohne Verbindung später noch einmal, sonst bleibt der bisherige Name
+  const [a, ad] = teile(alt), [b, bd] = teile(stamm);
+  for (const x of liste.filter(x => x.paket === e.paket)) {
+    const m = x.name.match(/^(.*)(\.\w+)$/);
+    if (stamm !== alt && m[1].startsWith(a) && m[1].endsWith(ad)) x.name = b + m[1].slice(a.length, m[1].length - ad.length) + bd + m[2];
+    delete x.umbenennen;
+    await speicher.warteschlangeAktualisieren(x);
+  }
+}
+/** Neutrales Blatt über der alten Zeichnung, bis das neue steht. Leer = weg */
+function decke(text = '') { $('blattDecke').hidden = !text; $('blattDeckeText').textContent = text; document.body.classList.toggle('verdeckt', !!text); }
+
 // Zwischendurch geht nur die bearbeitbare Zeichnung nach SharePoint; PDF und CAD folgen beim Speichern oder Verlassen.
 // Eine neue Zeichnung bekommt dabei einen Namen. Trägt Stefan später einen anderen ein, wird die Datei umbenannt (zwischenDatei).
 const ZWISCHEN_MS = 120000, ZWISCHEN_RUHE = 3000;
 let zwischenDatei = null, zwischenStand = -1, offenSeit = 0, letzteEingabe = 0;
 for (const art of ['pointerdown', 'pointermove', 'keydown']) addEventListener(art, (e) => { if (art !== 'pointermove' || e.buttons) letzteEingabe = Date.now(); }, { capture: true, passive: true });
-async function freierStamm() {
-  const lw = lwVon(ordner), zeichnungen = zielOrdner({ unter: ZEICHNUNGEN });
+const stammNr = (stamm, n) => (n > 1 ? stamm.replace(/( \d{4}-\d\d-\d\d)?$/, ` ${n}$1`) : stamm);
+async function freierStamm(stamm = neuerStamm(), o = ordner) {
+  const lw = lwVon(o), zeichnungen = zielOrdner({ unter: ZEICHNUNGEN }, o);
   await ordnerIdSichern(zeichnungen);
-  const da = new Set([...await sp.dateienImOrdner(ordner.id, '.pdf', lw), ...await sp.dateienImOrdner(zeichnungen.id, '.aufmass', lw)].map(d => d.name.replace(/\.[^.]+$/, '').toLowerCase()));
-  for (let n = 1; ; n++) { const s = neuerStamm(n > 1 ? ` ${n}` : ''); if (!da.has(s.toLowerCase())) return s; }
+  const da = new Set([...await sp.dateienImOrdner(o.id, '.pdf', lw), ...await sp.dateienImOrdner(zeichnungen.id, '.aufmass', lw)].map(d => d.name.replace(/\.[^.]+$/, '').toLowerCase()));
+  for (let n = 1; ; n++) { const s = stammNr(stamm, n); if (!da.has(s.toLowerCase())) return s; }
 }
 async function zwischenNameAnpassen() {
   const z = zwischenDatei;
@@ -2744,6 +2796,7 @@ async function zumDashboard() {
   }
   try {
     const erg = await autoSpeichern();
+    await Promise.race([warteschlangeAbarbeiten(), new Promise(ok => setTimeout(ok, 8000))]); // v85: eine vorige Zeichnung, die noch hochlädt
     if (erg === 'wartet') toast('Die Zeichnung wartet auf dem Tablet und wird nachgeladen, sobald SharePoint erreichbar ist.');
   } catch { /* der Entwurf liegt auf dem Tablet */ }
   location.replace(dashboardAdresse());
@@ -2933,16 +2986,16 @@ async function uebergabeAnnehmen() {
   // v67: Bild oder PDF aus dem Dashboard zum Einzeichnen (Datei-ID und Name)
   const vId = (q.get('vorlage') || '').trim();
   const vorlage = /^[A-Za-z0-9!_.-]{1,200}$/.test(vId) ? { id: vId, name: bereinigen(q.get('vorlageName')).slice(0, 200) } : null;
-  for (const k of ['ordner', 'baustelle', 'projektNr', 'zeichnung', 'bibliothek', 'vorlage', 'vorlageName']) q.delete(k);
+  const bauteil = VORLAGEN[q.get('bauteil')] ? q.get('bauteil') : ''; // v85: Vorlage aus dem Ordner Aufmaß, liegt gleich auf dem neuen Blatt
+  for (const k of ['ordner', 'baustelle', 'projektNr', 'zeichnung', 'bibliothek', 'vorlage', 'vorlageName', 'bauteil']) q.delete(k);
   history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
   if (!pfad.length || pfad.length > 12 || pfad.some(t => t === '.' || t === '..' || /[\\:*?"<>|]/.test(t))) { toast('Die Übergabe vom Dashboard enthält keinen gültigen Ordner.'); return; }
   if (bib && !CONFIG.bibliotheken?.[bib]) { toast('Die Übergabe nennt eine unbekannte Bibliothek.'); return; }
   const ziel = pfad.join('/');
-  const gleicherOrdner = ordner?.pfad === ziel && bibVon(ordner) === bib;
   const neuerOrdner = () => ({ id: null, name: baustelle, pfad: ziel, ...(bib ? { bibliothek: bib } : {}) });
   if (zeichnung && !/[\\/:*?"<>|]/.test(zeichnung)) { // gespeicherte Zeichnung weiterbearbeiten: Ordner setzen, Skizze bleibt bis zum Öffnen
-    if (!gleicherOrdner) ordnerAnzeigen(neuerOrdner());
-    sessionStorage.setItem(WUNSCH, JSON.stringify({ pfad: ziel, name: zeichnung, bib }));
+    // v85: der Ordner wechselt erst beim Öffnen, sonst käme die vorige Zeichnung in die falsche Mappe
+    sessionStorage.setItem(WUNSCH, JSON.stringify({ pfad: ziel, name: zeichnung, bib, ordner: neuerOrdner() }));
     return;
   }
   if (vorlage) {
@@ -2952,7 +3005,7 @@ async function uebergabeAnnehmen() {
     return;
   }
   // v84 (Stefan, 01.01.2027): "Neues Aufmaß" öffnet immer ein leeres Blatt, auch in derselben Mappe. Wie beim Einzeichnen erst nach der Anmeldung.
-  sessionStorage.setItem(NEU, JSON.stringify({ ordner: neuerOrdner(), baustelle, projektNr, bib }));
+  sessionStorage.setItem(NEU, JSON.stringify({ ordner: neuerOrdner(), baustelle, projektNr, bib, bauteil }));
 }
 const NEU = 'aufmass-neu';
 async function neuesAufmass() {
@@ -2972,7 +3025,9 @@ async function neuesAufmass() {
   kopfAutomatisch();
   ungespeichert = false; autoGesperrt = false;
   await entwurfSofort().catch(() => {});
+  decke();
   toast(`${bib ? 'Skizze' : 'Aufmaß'} für ${baustelle}.`);
+  if (n.bauteil) vorlageOeffnen(n.bauteil);
 }
 
 /** Vom Dashboard gewünschte Zeichnung öffnen, sobald die Anmeldung steht */
@@ -2981,20 +3036,28 @@ async function wunschOeffnen() {
   try { w = JSON.parse(sessionStorage.getItem(WUNSCH) || 'null'); } catch { /* unlesbar */ }
   if (!w || !sp.istEingerichtet() || !sp.angemeldet()) return;
   sessionStorage.removeItem(WUNSCH);
-  if (!ordner || ordner.pfad !== w.pfad || bibVon(ordner) !== (w.bib || '')) return;
-  const datei = `${w.name}.aufmass`;
+  const datei = `${w.name}.aufmass`, vorher = ordner, gesichert = await vorherSichern() !== 'entwurf';
+  const gleich = (o) => o?.pfad === w.pfad && bibVon(o) === (w.bib || '');
+  if (!gleich(ordner)) { if (!w.ordner?.pfad) return; ordnerAnzeigen(w.ordner); }
+  let offen = false;
   try {
     status('Öffne ...');
     const lw = lwVon(ordner);
+    // v85: wartet von dieser Zeichnung noch ein neuerer Stand auf dem Gerät, gilt der
+    const wartend = (await speicher.warteschlange()).filter(e => e.ersetzen && e.name === datei && bibVon(e.ordner) === (w.bib || '') && [w.pfad, `${w.pfad}/${ZEICHNUNGEN}`].includes(e.ordner?.pfad)).pop();
+    if (wartend) { offen = await zeichnungUebernehmen(await wartend.blob.text(), datei, gesichert); return; }
     if (!ordner.id) { ordner.id = (await sp.ordnerPerPfad(ordner.pfad, lw)).id; speicher.schreiben('ordner', ordner); }
     const unter = await sp.unterordnerHolen(ordner.id, ZEICHNUNGEN, lw);
     let treffer = unter ? (await sp.dateienImOrdner(unter.id, '.aufmass', lw)).find(d => d.name === datei) : null;
     if (!treffer) treffer = (await sp.dateienImOrdner(ordner.id, '.aufmass', lw)).find(d => d.name === datei); // ältere liegen direkt im Ordner
     if (!treffer) { toast(`Die Zeichnung "${w.name}" liegt nicht mehr in diesem Ordner.`); return; }
-    await zeichnungUebernehmen(await sp.dateiText(treffer.id, lw), treffer.name);
+    offen = await zeichnungUebernehmen(await sp.dateiText(treffer.id, lw), treffer.name, gesichert);
   } catch (e) {
     toast('Öffnen fehlgeschlagen: ' + fehlerArt(e).text + '.');
-  } finally { warteschlangeAnzeigen(); }
+  } finally {
+    if (!offen && vorher && !gleich(vorher)) ordnerAnzeigen(vorher); // die vorige Zeichnung bleibt in ihrer Mappe
+    warteschlangeAnzeigen();
+  }
 }
 
 // ---------- Warteschlange (noch nicht in SharePoint) ----------
@@ -3014,26 +3077,33 @@ function fehlerArt(e) {
   return { dauerhaft: true, text: `SharePoint lehnt die Datei ab (Fehler ${s})` };
 }
 
-let laedtNach = false;
+let laedtNach = false, nochEinmal = false;
+/** v85: gleich nach dem neuen Blatt, ohne Umleitung zur Anmeldung */
+async function hintergrundHochladen() { await warteschlangeAnzeigen(); await warteschlangeAbarbeiten(); }
 // alle = true: auch Dateien mit dauerhaftem Fehler noch einmal versuchen (App-Start, Knopf "Nochmal")
 async function warteschlangeAbarbeiten(alle = false, nurId = null) {
-  if (laedtNach || !sp.angemeldet() || !navigator.onLine) return;
+  if (!sp.angemeldet() || !navigator.onLine) return;
+  if (laedtNach) { nochEinmal = true; return; }
   laedtNach = true;
+  const pakete = new Set();
   try {
-    for (const e of await speicher.warteschlange()) {
+    const liste = await speicher.warteschlange();
+    if (!liste.length || (!alle && !await sp.ohneUmleitung())) return; // von selbst nie vom Blatt wegführen
+    for (const e of liste) {
       if (nurId !== null && e.id !== nurId) continue;
       if (e.dauerhaft && !alle) continue; // nicht endlos still wiederholen
       try {
         // kam ein früherer Versuch doch an (Antwort verloren), nicht noch einmal hochladen.
         // Unsere Datei = seit diesem Versuch angelegt, gleicher Name oder von SharePoint umbenannt, gleicher Inhalt.
         await ordnerIdSichern(e.ordner);
+        if (e.umbenennen) await paketUmbenennen(liste, e);
         if (!(e.versuch && await sp.dateiVorhanden(e.ordner.id, e.name, e.blob, e.versuch, lwVon(e.ordner)))) {
           e.versuch = Date.now();
           await speicher.warteschlangeAktualisieren(e);
           await sp.hochladen(e.ordner.id, e.name, e.blob, lwVon(e.ordner), !!e.ersetzen);
         }
         await speicher.ausWarteschlange(e.id);
-        toast(`Nachgeladen: ${e.name}`);
+        if (e.paket) pakete.add(e.paket); else toast(`Nachgeladen: ${e.name}`);
       } catch (f) {
         const art = fehlerArt(f);
         e.fehler = art.text; e.dauerhaft = art.dauerhaft; e.roh = f.message; e.versuche = (e.versuche || 1) + 1;
@@ -3046,6 +3116,8 @@ async function warteschlangeAbarbeiten(alle = false, nurId = null) {
     laedtNach = false;
     await warteschlangeAnzeigen();
   }
+  if (pakete.size) { const offen = (await speicher.warteschlange()).some(e => pakete.has(e.paket)); if (!offen) toast('Die vorige Zeichnung liegt in SharePoint.'); }
+  if (nochEinmal) { nochEinmal = false; await warteschlangeAbarbeiten(); }
 }
 
 async function warteschlangeAnzeigen() {
@@ -3131,12 +3203,13 @@ window.addEventListener('online', () => warteschlangeAbarbeiten());
 setInterval(() => warteschlangeAbarbeiten(), 60000);
 
 // ---------- Zeichnung öffnen ----------
-async function zeichnungUebernehmen(text, dateiName) {
+async function zeichnungUebernehmen(text, dateiName, gesichert = false) {
   let inhalt;
   try { inhalt = JSON.parse(text); } catch { toast('Die Datei ist keine Aufmaß-Zeichnung.'); return false; }
   const daten = inhalt?.art === 'aufmass-zeichnung' ? inhalt.daten : inhalt;
   if (!daten || !Array.isArray(daten.elemente)) { toast('Die Datei ist keine Aufmaß-Zeichnung.'); return false; }
-  if (!editor.istLeer() && !await frage('Die aktuelle Skizze wird durch die geöffnete Zeichnung ersetzt. Nicht Gespeichertes geht verloren.', 'Öffnen')) return false;
+  // v85: vom Dashboard gewünscht: die vorige Zeichnung wird wie beim neuen Blatt erst gesichert, gefragt wird nur ohne Ordner
+  if (!editor.istLeer() && !gesichert && !await frage('Die aktuelle Skizze wird durch die geöffnete Zeichnung ersetzt. Nicht Gespeichertes geht verloren.', 'Öffnen')) return false;
   editor.laden(daten);
   if (inhalt?.kantliste === true) { kantlisteAusDatei = true; $('spKantliste').checked = true; } // Datei hatte ein Kantlisten-Blatt: Haken bleibt an
   geoeffnetSetzen(/\.aufmass$/i.test(dateiName || '') ? dateiName.replace(/\.aufmass$/i, '').replace(/[\\/:*?"<>|#%\n\r\t]+/g, ' ').trim() : null);
@@ -3470,6 +3543,9 @@ const schreibfelder = {
 (async function start() {
   let startOffen = false; // v67: der Entwurf vom letzten Mal hatte nicht gespeicherte Änderungen
   try {
+    // v85 (Stefan, 01.01.2027): Kommt gleich ein anderes Blatt, bleibt die vorige Zeichnung verdeckt
+    const q = new URLSearchParams(location.search), w = sessionStorage.getItem(WUNSCH) || q.get('zeichnung'), v = sessionStorage.getItem(VORLAGE) || q.get('vorlage');
+    if (w || v || q.has('ordner') || sessionStorage.getItem(NEU)) decke(w ? 'Wird geöffnet' : v ? 'Der Plan wird geladen' : 'Neues Blatt');
     const e = await speicher.lesen('entwurf');
     if (e?.daten) { editor.laden(e.daten); $('skizzenName').value = e.name || ''; startOffen = e.offen === true; }
     const o = await speicher.lesen('ordner');
@@ -3489,8 +3565,7 @@ const schreibfelder = {
   if (sessionStorage.getItem(WUNSCH) && sp.istEingerichtet() && !sp.angemeldet()) toast('Bitte oben rechts anmelden, dann öffnet sich die Zeichnung.');
   ungespeichert = startOffen && !editor.istLeer(); // Aufbau beim Start (Blattkopf, Übergabe) zählt nicht als Änderung
   await neuesAufmass().catch(() => {}); // v84
-  wunschOeffnen();
-  vorlageHolen();
+  Promise.allSettled([wunschOeffnen(), vorlageHolen()]).then(() => { decke(); hintergrundHochladen(); });
   zurueckTasteFangen();
   kontoAnzeigen();
   kopfAutomatisch();
@@ -3514,4 +3589,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // Schnittstelle für das spätere Dashboard
-window.aufmassApp = { editor, v70: { schreibfelder, schreibLesen, minusTeilen, vorlageHolen, zumDashboard, autoSpeichern, zwischenTakt, vorherSichern, warteSetzen: (n) => { warteSchritte = n; }, einzeichnungSetzen, zuruecksetzen: () => { gehtZurueck = false; }, zustand: () => ({ einzeichnung, geoeffnet, ungespeichert, ordner }) }, v67: { autoSpeichern, bildAusBlob, pdfSeitenBilder, zustand: () => ({ ungespeichert, geoeffnet, autoGesperrt }) }, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, keilDialog, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };
+window.aufmassApp = { editor, vorlageOeffnen, schablone: (k) => SCHABLONEN[k][2](), v70: { schreibfelder, schreibLesen, minusTeilen, vorlageHolen, zumDashboard, autoSpeichern, zwischenTakt, vorherSichern, warteSetzen: (n) => { warteSchritte = n; }, einzeichnungSetzen, zuruecksetzen: () => { gehtZurueck = false; }, zustand: () => ({ einzeichnung, geoeffnet, ungespeichert, ordner }) }, v67: { autoSpeichern, bildAusBlob, pdfSeitenBilder, zustand: () => ({ ungespeichert, geoeffnet, autoGesperrt }) }, ordnerSetzen: ordnerAnzeigen, dateienErzeugen, keilDialog, pdfsNeuErzeugen, handAuswerten, druckschriftSetzen, test: { abschnittAnhaengen, laengeAus, massDialog }, druckWartenSetzen: (ms) => { DRUCK_WARTEN = ms; } };

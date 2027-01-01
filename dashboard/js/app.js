@@ -1100,7 +1100,12 @@ function aktionenZeichnen(o) {
     return;
   }
   const a = o.aktionen || [];
-  if (a.includes('aufmass')) knopf('Neues Aufmaß', aufmassOeffnen, true);
+  if (a.includes('aufmass')) knopf('Aufmaßblatt', () => aufmassOeffnen(), true);
+  // v40 (Stefan, 01.01.2027): Attika, Dachfläche und Fassade öffnen das Aufmaß gleich mit dieser Vorlage
+  if (a.includes('aufmass') && CONFIG.aufmassVorlagen?.length) {
+    feld.append(el('span', { class: 'gruppe' }, 'Vorlagen'));
+    for (const [art, name] of CONFIG.aufmassVorlagen) knopf(name, () => aufmassOeffnen(null, null, art));
+  }
   if (a.includes('abnahme')) knopf('Abnahme', () => formular('abnahme'), true);
   if (a.includes('regie')) knopf('Regiebericht', () => formular('regie'), true);
   if (a.includes('foto')) knopf('Foto aufnehmen', () => $('wahlFoto').click(), !a.includes('aufmass') && !a.includes('abnahme'));
@@ -1938,7 +1943,7 @@ async function formular(art) {
   });
 }
 
-async function aufmassOeffnen(zeichnung, vorlage = null) {
+async function aufmassOeffnen(zeichnung, vorlage = null, bauteil = '') {
   const ziel = new URL(CONFIG.aufmassUrl, location.href);
   try {
     // Zeigt die Adresse auf das Dashboard selbst (Test am PC), gibt es dort keine Aufmaß-App
@@ -1957,6 +1962,7 @@ async function aufmassOeffnen(zeichnung, vorlage = null) {
   if (nr) ziel.searchParams.set('projektNr', nr);
   if (CONFIG.aufmassBibliothek) ziel.searchParams.set('bibliothek', CONFIG.aufmassBibliothek); // Zeichen-App speichert in diese Bibliothek
   if (typeof zeichnung === 'string' && zeichnung) ziel.searchParams.set('zeichnung', zeichnung);
+  if (bauteil) ziel.searchParams.set('bauteil', bauteil);
   // v32: Bild oder PDF zum Einzeichnen mitgeben (die Zeichen-App legt es als Hintergrund auf ein neues Blatt)
   if (vorlage?.id) { ziel.searchParams.set('vorlage', vorlage.id); ziel.searchParams.set('vorlageName', vorlage.name || ''); }
   // v32: ersetzen statt anhängen, damit die Zurück-Taste nicht zwischen Dashboard und Zeichen-App pendelt (die Zeichen-App führt selbst zurück)
