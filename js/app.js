@@ -1255,6 +1255,14 @@ const zkSchluessel = () => (zkTeil === 'verkleidung' ? 'kaminverkleidung' : 'zie
 const zkStd = leiste('zkStandard', zkFelder, zkWerk, QUELLEN.ziegelkamin, zkSchluessel, () => Object.keys(zkWerk()));
 const zkWahl = () => (zkTeil === 'verkleidung' ? 'lochform' : 'knick');
 const zkLesen = () => ({ teil: zkTeil, [zkWahl()]: $('zkWahl').value, ...Object.fromEntries(zkFelder().map(i => [i.dataset.mass, zahlAus(i.value, true)])) });
+// v90 (Stefan, 02.01.2027): N2 folgt der Dachneigung, bis es von Hand geändert wird. Leeren stellt das Folgen wieder her.
+let zkN2Frei = false;
+function zkN2(feld) {
+  const n2 = $('zkRaster').querySelector('[data-mass=n2]'), dn = $('zkRaster').querySelector('[data-mass=neigung]');
+  if (!n2) return;
+  if (feld === n2) zkN2Frei = n2.value.trim() !== '';
+  else if (!zkN2Frei) n2.value = dn.value;
+}
 function zkPruefen() {
   zkStd.pruefen();
   const w = zkLesen(), fehlt = zkFehlt(w), h = $('zkHinweis');
@@ -1305,13 +1313,14 @@ function zkDialog(teil, el = null) {
   $('zkWahlText').querySelector('span').textContent = teil === 'verkleidung' ? 'Loch in der Abdeckung' : 'Knick an der ersten Latte ohne durchlaufenden Ziegel';
   $('zkWahl').replaceChildren(...Object.entries(teil === 'verkleidung' ? LOCHFORM : KNICK).map(([k, t]) => new Option(t, k)));
   $('zkWahl').value = werte[zkWahl()];
-  zkRaster(werte); zkSkizze();
+  zkN2Frei = werte.n2 > 0 && werte.n2 !== werte.neigung;
+  zkRaster(werte); zkN2(); zkSkizze();
   $('zkOk').textContent = el ? 'Übernehmen' : 'Zeichnen';
   zkPruefen();
   $('dlgZiegelkamin').showModal();
 }
 $('zkWahl').onchange = () => { zkRaster(zkLesen()); zkSkizze(); zkPruefen(); };
-$('dlgZiegelkamin').addEventListener('input', zkPruefen);
+$('dlgZiegelkamin').addEventListener('input', (e) => { zkN2(e.target); zkPruefen(); });
 $('zkAbbrechen').onclick = () => $('dlgZiegelkamin').close();
 $('zkOk').onclick = () => {
   const w = zkPruefen();

@@ -232,5 +232,8 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 - **Verwahrung, abgefragt werden:** Kaminstein, Dachneigung, K (Kaminvorderkante bis Knick), N1 und N2 (Nackenblech, Länge und Winkel), V1 und V2 (Brustblech, Länge und Winkel). Der Knick liegt an der Unterkante der ersten Latte, vor der kein Ziegel mehr durchläuft. Liegt sie vor dem Kamin, knicken Brust- und Seitenblech. Liegt sie neben dem Kamin, knickt nur das Seitenblech und bekommt eine Quetschfalte.
 - **Verwahrung, fest:** Zuschnitt Seitenblech 325 (20 + 100 + 40 + 165), Nacken- und Brustblech einteilig mit Radius 30, oben kein Wasserfalz. Seitenbleche über 1,40 m werden gestoßen: unteres 145, oberes 140, Überdeckung 100 mm ab 22°, darunter 150 mm.
 - **Verkleidung:** Seitenteil mit großem Falz (17 und 13), Vorder- und Rückteil hängen mit 15 ein. Breite = Stein + 80, Tiefe = Stein + 90, Abdeckung = Breite + 45. Loch rund, mehrere Löcher oder Rechteck mit runden Ecken, rundum 12 kleiner geschnitten. Abstand zum Blech vorne und seitlich 50, hinten 70.
-- **Noch nicht enthalten:** N2 ungleich Dachneigung (Seitenblech bräuchte hinten einen Knick), Keil oder Sattel bei Kaminen über 1 m Breite, Seitenblechanfänger an der Gaube. Ohne Biegeabzug. Der Radius 30 hinten streckt die Falzkante, vorher ein Probeblech machen.
+- **Noch nicht enthalten:** N2 ungleich Dachneigung (Seitenblech bräuchte hinten einen Knick), Keil oder Sattel bei Kaminen über 1 m Breite, Seitenblechanfänger an der Gaube. Ohne Biegeabzug.
 - Bausteine: `js/ziegelkamin.js` (Maße und Zuschnitte), `js/ziegelkaminbild.js` (Plan, PDF, 3D).
+
+## Fassung 90 (02.01.2027)
+- **Kaminverwahrung Ziegeldach:** N2 (Winkel Nackenblech) ist mit der Dachneigung vorausgefüllt und folgt ihr, bis es von Hand geändert wird. Ein anderer Winkel ist ein seltener Sonderfall mit eigenen Maßen und Details, die App rechnet ihn nicht. Radius 30 hinten ist Standardmaß.
