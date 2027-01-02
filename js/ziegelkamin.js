@@ -19,7 +19,7 @@ const text1 = (x) => String(Math.round(x * 10) / 10).replace('.', ',');
 export const ZK_MASSE = {
   verwahrung: [
     ['breite', 'Kaminstein Breite', 'cm'], ['tiefe', 'Kaminstein Tiefe, waagrecht', 'cm'], ['neigung', 'Dachneigung', '°'], ['k', 'K: Kaminvorderkante bis Knick', 'cm'],
-    ['n1', 'N1: Nackenblech ab Kamin nach oben', 'cm'], ['n2', 'N2: Winkel Nackenblech, leer = wie Dach', '°'],
+    ['n1', 'N1: Nackenblech ab Kamin nach oben', 'cm'], ['n2', 'N2: Winkel Nackenblech zur Waagrechten', '°'],
     ['v1', 'V1: Blech vorne ab Kamin nach unten', 'cm'], ['v2', 'V2: Winkel Brustblech zur Waagrechten', '°'],
     ['daemmung', 'Dämmung, rundum', 'cm'], ['lattweite', 'Lattweite', 'cm'],
   ],
@@ -64,7 +64,7 @@ export function verwahrung(w) {
   const N = w.n1 * 10, K = w.k * 10, Lu = w.v1 * 10, WB = w.v2 * G, LW = w.lattweite * 10, a = FREI + DECK, R = RAD, z = ZUG, H = AUF, Hv = H / ca, T = tief / ca;
   if (w.neigung < 7 || w.neigung > 65) throw new Error('Die Dachneigung muss zwischen 7° und 65° liegen.');
   if (w.v2 >= w.neigung) throw new Error('V2 muss kleiner sein als die Dachneigung: Das Blech steigt ab dem Knick auf den Ziegel.');
-  if (w.n2 > 0 && Math.abs(w.n2 - w.neigung) > 0.5) throw new Error('N2 weicht von der Dachneigung ab. Dann braucht das Seitenblech hinten einen Knick, den die App noch nicht rechnet.');
+  if (w.n2 > 0 && Math.abs(w.n2 - w.neigung) > 0.5) throw new Error('N2 weicht von der Dachneigung ab. Das ist ein Sonderfall mit anderen Maßen und Details, den rechnet die App nicht.');
   // Am Kamin vorne gilt der Winkel des Brustblechs, wenn der Knick neben dem Kamin liegt
   const Av = neben ? WB : A, om = PI / 2 + Av, Hf = H / Math.cos(Av), tv = R * Math.tan((PI - om) / 2), mv = 2 * tv - R * (PI - om), bogenV = R * (PI - om);
   const tl = R / Math.tan((PI / 2 - A) / 2), bogenH = R * (PI / 2 + A);

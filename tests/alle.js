@@ -3439,7 +3439,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     wahr(/Es fehlt noch: V2\./.test(await p.textContent('#zkHinweis')) && await p.locator('#zkOk').isDisabled(), 'nennt, was fehlt');
     await fuellen({ v2: '40' }); wahr(/kleiner sein als die Dachneigung/.test(await p.textContent('#zkHinweis')), 'V2 zu steil');
     await fuellen({ v2: '26', n2: '25' }); wahr(/N2 weicht/.test(await p.textContent('#zkHinweis')), 'N2 anders als das Dach');
-    await fuellen({ n2: '' }); await p.click('#zkOk');
+    await fuellen({ n2: '', neigung: '30' }); gleich(await p.inputValue('#zkRaster [data-mass=n2]'), '30', 'N2 folgt der Dachneigung'); await fuellen({ n2: '35', neigung: '34' }); gleich(await p.inputValue('#zkRaster [data-mass=n2]'), '35', 'von Hand geändert bleibt'); await fuellen({ n2: '', neigung: '35' }); await p.click('#zkOk');
     const r = await ed(async () => {
       const e = window.aufmassApp.editor, el = e.auswahl[0], d = (await import('./js/kaminkeil.js')).verwahrungVon(el), z = await import('./js/ziegelkamin.js'), n = (await import('./js/drei.js')).ziegelkaminNetz(el.werte);
       const fl = (q) => Math.round(Math.abs(q.reduce((s, a, i) => { const b = q[(i + 1) % q.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2));
