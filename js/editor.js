@@ -14,6 +14,7 @@ import { verwahrungVon, verwahrungZeichnen } from './kaminkeil.js';
 import { VORLAGE_JE_CM } from './details.js';
 import { einteilungSeiten } from './einteilungsbild.js';
 import { attikaSeiten } from './attikabild.js';
+import { ziegelkaminSeiten } from './ziegelkaminbild.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
@@ -1276,7 +1277,7 @@ export class Editor {
     const ziel = alt && this.elemente.includes(alt) ? alt : null;
     if (ziel) {
       let f = ziel.w / gr(ziel)[0];
-      if (ziel.art === 'einteilung' || ziel.art === 'attika') f = Math.min((BLATT_BREITE - 160) / b, (BLATT_HOEHE - KOPF_HOEHE - 160) / h); // v80: neue Dachgröße passt wieder aufs Blatt
+      if (['einteilung', 'attika', 'ziegelkamin'].includes(ziel.art)) f = Math.min((BLATT_BREITE - 160) / b, (BLATT_HOEHE - KOPF_HOEHE - 160) / h); // v80: neue Dachgröße passt wieder aufs Blatt
       Object.assign(ziel, { werte: el.werte, w: b * f, h: h * f });
     } else {
       const platz = BLATT_HOEHE - KOPF_HOEHE, f = Math.min((BLATT_BREITE - 160) / b, (platz - 160) / h);
@@ -1326,7 +1327,7 @@ export class Editor {
   }
   /** v80: Seiten, die eine Einteilung im PDF hinten anhängt (Scharenliste, Haftenplan) */
   _einteilungSeiten() {
-    return this.verwahrungen().filter(el => el.art === 'einteilung' || el.art === 'attika').flatMap(el => { try { const d = verwahrungVon(el); return el.art === 'attika' ? attikaSeiten(d, verwahrungZeichnen) : einteilungSeiten(d); } catch { return []; } });
+    return this.verwahrungen().filter(el => ['einteilung', 'attika', 'ziegelkamin'].includes(el.art)).flatMap(el => { try { const d = verwahrungVon(el); return el.art === 'ziegelkamin' ? ziegelkaminSeiten(d) : el.art === 'attika' ? attikaSeiten(d, verwahrungZeichnen) : einteilungSeiten(d); } catch { return []; } });
   }
   verwahrungen() { return this.elemente.filter(el => el.typ === 'verwahrung'); }
 

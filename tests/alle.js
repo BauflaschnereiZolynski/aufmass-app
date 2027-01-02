@@ -3056,7 +3056,7 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     gleich([await p.inputValue('[data-einbau="0"] [data-feld=auf]'), await p.inputValue('[data-einbau="0"] [data-feld=keilhoehe]')], ['150', ''], 'Kamin: Standard und offenes Maß');
     await p.fill('[data-einbau="0"] [data-feld=radius]', '85'); await p.click('#etStandard .stdZurueck'); gleich(await p.inputValue('[data-einbau="0"] [data-feld=radius]'), '90', 'Einteilung zurück');
     // v85: Kantschablone nur auf Zuruf, die Einteilung bleibt offen
-    await p.click('#etSchablonen'); gleich(await p.locator('#schablonenListe button').evaluateAll(l => l.map(b => b.dataset.schablone)), ['traufe', 'wand', 'vorgekantet', 'einlaufend', 'grat', 'kaminkeil'], 'Schablonen fürs Dach');
+    await p.click('#etSchablonen'); gleich(await p.locator('#schablonenListe button').evaluateAll(l => l.map(b => b.dataset.schablone)), ['traufe', 'wand', 'vorgekantet', 'einlaufend', 'grat', 'kaminkeil', 'ziegelverwahrung', 'kaminverkleidung'], 'Schablonen fürs Dach');
     await p.click('[data-schablone=kaminkeil]'); wahr(await p.isVisible('#dlgKeil'), 'Kaminkeil offen'); await p.click('#keilAbbrechen'); wahr(await p.isVisible('#dlgEinteilung'), 'Einteilung noch offen');
     await p.click('#etAbbrechen');
   });
@@ -3429,6 +3429,52 @@ const nahe = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
     await ed(() => { const e = window.aufmassApp.editor; e.einfuegen([{ typ: 'linienzug', punkte: [[600, 800], [600, 1200], [1000, 1200]], farbe: '#111111', breite: 8 }]); window.aufmassApp.test.massDialog({ winkelVon: e.elemente[0], ecke: 1, wert: 90 }); });
     await p.fill('#massEingabe', '54,8'); await p.click('#massOk');
     gleich(await ed(() => { const e = window.aufmassApp.editor; return e.biegewinkelListe(e.elemente[0]); }), ['55°'], 'ganze Grad');
+  });
+
+  await test('Fassung 89: Kaminverwahrung Ziegeldach fragt ab, gleiche Zuschnitte wie Entwurf V14, Stoß über 1,40 m, 3D und PDF', async () => {
+    await leeren(); await vorlage('ziegelverwahrung');
+    gleich(await p.locator('#zkRaster input').evaluateAll(l => l.map(i => i.value)), ['', '', '', '', '', '', '', '', '2,25', '34,5'], 'Baumaße leer');
+    const fuellen = async (w) => { for (const [k, v] of Object.entries(w)) await p.fill(`#zkRaster [data-mass=${k}]`, v); };
+    await fuellen({ breite: '50', tiefe: '50', neigung: '35', k: '8', n1: '30', v1: '30' });
+    wahr(/Es fehlt noch: V2\./.test(await p.textContent('#zkHinweis')) && await p.locator('#zkOk').isDisabled(), 'nennt, was fehlt');
+    await fuellen({ v2: '40' }); wahr(/kleiner sein als die Dachneigung/.test(await p.textContent('#zkHinweis')), 'V2 zu steil');
+    await fuellen({ v2: '26', n2: '25' }); wahr(/N2 weicht/.test(await p.textContent('#zkHinweis')), 'N2 anders als das Dach');
+    await fuellen({ n2: '' }); await p.click('#zkOk');
+    const r = await ed(async () => {
+      const e = window.aufmassApp.editor, el = e.auswahl[0], d = (await import('./js/kaminkeil.js')).verwahrungVon(el), z = await import('./js/ziegelkamin.js'), n = (await import('./js/drei.js')).ziegelkaminNetz(el.werte);
+      const fl = (q) => Math.round(Math.abs(q.reduce((s, a, i) => { const b = q[(i + 1) % q.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2));
+      const w = { teil: 'verwahrung', breite: 80, tiefe: 60, neigung: 35, v2: 26, daemmung: 2.25, lattweite: 34.5 }; // Werte aus den Entwürfen V14, Lage A und B
+      const A = z.verwahrung({ ...w, knick: 'vor', n1: 38.06003902488609, k: 8, v1: 48 }), B = z.verwahrung({ ...w, knick: 'neben', n1: 39.01003902488609, k: 9.25, v1: 31.56964107531361 });
+      const nah = (x) => Object.values(x.naht).every(([a, b]) => Math.abs(a - b) < 0.05), teil = (x) => x.bleche.map(s => [s.name, fl(s.kontur)]);
+      const fehler = []; for (const neigung of [15, 22, 30, 45, 55]) for (const knick of ['vor', 'neben']) { try { const x = z.verwahrung({ ...w, breite: 60, tiefe: 50, neigung, v2: neigung - 7, knick, n1: 35, k: 9, v1: 40 }); if (!nah(x)) fehler.push([neigung, knick, x.naht]); } catch (f) { fehler.push([neigung, knick, f.message]); } }
+      const krumm = (t) => { try { z.verwahrung({ ...w, knick: 'vor', n1: 38, k: 8, v1: 48, ...t }); return ''; } catch (f) { return f.message; } };
+      return { art: el.art, seiten: e.exportAnzahl({}), drei: !document.getElementById('auswahl3d').hidden, netz: n.tri.length > 60 && n.tri.flat(2).every(Number.isFinite), A: teil(A), B: teil(B), nah: nah(A) && nah(B), falten: B.bleche.map(s => s.falt.length), fehler,
+        namen: d.bleche.map(s => s.name), frei: z.ueberdeckung(22) + '/' + z.ueberdeckung(21), kurz: [krumm({ v1: 8 }), krumm({ n1: 3 }), krumm({ k: 1 })].every(Boolean) };
+    });
+    gleich([r.art, r.seiten, r.drei, r.netz, r.nah, r.fehler, r.frei, r.kurz], ['ziegelkamin', 4, true, true, true, [], '100/150', true], 'Blatt, 3D, Nähte gleich lang');
+    gleich(r.namen, ['Seitenblech links', 'Seitenblech rechts', 'Nackenblech', 'Brustblech'], 'unter 1,40 m ohne Stoß');
+    gleich(r.A, [['Seitenblech links unten', 197246], ['Seitenblech links oben', 246993], ['Seitenblech rechts unten', 197246], ['Seitenblech rechts oben', 246993], ['Nackenblech', 480162], ['Brustblech', 599284]], 'Flächen Lage A');
+    gleich(r.B.filter(([n]) => !/rechts/.test(n)), [['Seitenblech links unten', 115722], ['Seitenblech links oben', 301678], ['Nackenblech', 488436], ['Brustblech', 441672]], 'Flächen Lage B');
+    // Knick neben dem Kamin: Quetschfalte im Seitenblech, kein Knick im Brustblech
+    await p.click('#auswahlVerwahrung'); await p.selectOption('#zkWahl', 'neben'); await p.click('#zkOk');
+    gleich(await ed(async () => { const e = window.aufmassApp.editor, d = (await import('./js/kaminkeil.js')).verwahrungVon(e.auswahl[0]); return [e.verwahrungen().length, d.bleche.map(s => s.falt.length), d.bleche[3].kant.length, d.elemente.some(x => x.text === 'Quetschfalte')]; }), [1, [2, 2, 0, 0], 5, true], 'geändert, nicht doppelt');
+  });
+
+  await test('Fassung 89: Kaminverkleidung wie Entwurf V5, Lochformen, DXF mit allen Blechen', async () => {
+    await leeren(); await vorlage('kaminverkleidung');
+    for (const [k, v] of Object.entries({ breite: '40', tiefe: '40', neigung: '35', hoehe: '100', loch: '20' })) await p.fill(`#zkRaster [data-mass=${k}]`, v);
+    wahr(/Vorderteil 510 x 1100, Rückteil 510 x 744, Seitenteil 550 x 1079, Abdeckung 655 x 655 mm/.test(await p.textContent('#zkHinweis')), await p.textContent('#zkHinweis'));
+    await p.selectOption('#zkWahl', 'eckig'); wahr(/Es fehlt noch: Loch Breite, Loch Tiefe, Radius/.test(await p.textContent('#zkHinweis')), 'Rechteck fragt andere Maße'); gleich(await p.inputValue('#zkRaster [data-mass=hoehe]'), '100', 'Maße bleiben stehen');
+    await p.selectOption('#zkWahl', 'mehrere'); for (const [k, v] of Object.entries({ loch: '12', anzahl: '2', abstand: '18' })) await p.fill(`#zkRaster [data-mass=${k}]`, v);
+    await p.click('#zkOk');
+    const r = await ed(async () => {
+      const e = window.aufmassApp.editor, el = e.auswahl[0], k = await import('./js/kaminkeil.js'), d = k.verwahrungVon(el), z = await import('./js/ziegelkamin.js'), cad = (await import('./js/kaminblech.js')).kaminCad(d.ergebnis), n = (await import('./js/drei.js')).ziegelkaminNetz(el.werte);
+      const w = { teil: 'verkleidung', breite: 40, tiefe: 40, neigung: 35, hoehe: 100, daemmung: 2, streifen: 2 }, sagt = (t) => { try { z.verkleidung({ ...w, ...t }); return ''; } catch (f) { return f.message; } };
+      const m = d.ergebnis.m, dxf = new TextDecoder('latin1').decode(k.dxfSchreiben(cad));
+      return { seiten: e.exportAnzahl({}), masse: [m.B, m.D, m.L2, m.S0, m.S1, m.qB].map(x => Math.round(x * 10) / 10), kiemen: d.bleche.map(s => s.schlitz.length), zuege: cad.filter(x => x.typ === 'zug').length, kreise: cad.filter(x => x.typ === 'bogen' && x.r === 48).length, naN: /NaN|undefined/.test(dxf), farben: [...new Set(n.tri.map(t => t.farbe || 'Blech'))].length, liste: e.kantliste().length,
+        meldung: [sagt({ lochform: 'rund', loch: 60 }), sagt({ lochform: 'mehrere', loch: 12, anzahl: 2, abstand: 13 }), sagt({ lochform: 'eckig', lochB: 20, lochT: 10, lochR: 6 }), sagt({ lochform: 'rund', loch: 20, hoehe: 40 })].every(Boolean) };
+    });
+    gleich(r, { seiten: 4, masse: [480, 490, 643.9, 999.9, 656.8, 525], kiemen: [7, 7, 8, 8, 0], zuege: 5, kreise: 4, naN: false, farben: 4, liste: 0, meldung: true }, 'Verkleidung');
   });
 
   await test('Start aus dem Speicher, neue Version wird gemeldet', async () => {

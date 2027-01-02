@@ -45,14 +45,14 @@ function uebersicht(ctx, nr, k, e) {
     ...k.hinweise.map(t => [t, '#b3261e'])], x, y + 40, 1110);
 }
 
-function blechSeite(ctx, name, bleche, text) {
+export function blechSeite(ctx, name, bleche, text, linien = LINIEN, hoehen = true) {
   let M, teile, b, h;
   for (M of MASSSTAB) {
     const f = 10 / M;
     teile = bleche.map(s => { const el = blechElemente(s, 21 / f), r = rahmenVon(el); return { s, el, r, w: (r.maxX - r.minX) * f, h: (r.maxY - r.minY) * f }; });
     b = teile.reduce((a, t) => a + t.w, 0) + (teile.length - 1) * 50; h = 0;
     const unten = Math.min(...teile.map(t => t.r.minY)), oben = Math.max(...teile.map(t => t.r.maxY)); // Kaminkante überall auf gleicher Höhe
-    for (const t of teile) { t.r.minY = unten; t.r.maxY = oben; } h = (oben - unten) * f;
+    if (hoehen) for (const t of teile) { t.r.minY = unten; t.r.maxY = oben; } h = (hoehen ? oben - unten : Math.max(...teile.map(t => t.r.maxY - t.r.minY))) * f;
     if (b <= 2790 && h <= 1310) break;
   }
   const f = 10 / M, luecke = (2790 - b) / (teile.length + 1) + (teile.length > 1 ? 50 * (teile.length - 1) / (teile.length + 1) : 0);
@@ -68,7 +68,7 @@ function blechSeite(ctx, name, bleche, text) {
     ctx.fillStyle = '#111111'; ctx.font = 'bold 36px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(`${t.s.nr}  ${t.s.name}`, x + t.w / 2, 1468);
     x += t.w + luecke;
   }
-  absaetze(ctx, [[text + ' ' + LINIEN]], 90, 1530, 2790);
+  absaetze(ctx, [[text + ' ' + linien]], 90, 1530, 2790);
 }
 
 /** Vier Seiten je Kamin */

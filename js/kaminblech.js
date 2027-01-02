@@ -54,7 +54,7 @@ export function kaminVoll(k0, neigung) {
 export const kaminFehlt = (k, neigung) => kaminMasse(k, neigung).filter(([s]) => !(Number.isFinite(k[s]) && k[s] > 0)).map(([, name]) => name);
 
 /** Freie Falzkante im gefalzten Zustand: Strahl 1 bei 0, Strahl 2 bei om, Breiten w1 und w2, Längen l1 und l2, innen gerundet */
-function kurve(om, w1, w2, l1, l2, rad) {
+export function kurve(om, w1, w2, l1, l2, rad) {
   const d2 = r_(om), n2 = [Math.sin(om), -Math.cos(om)], my = w1 + rad, mx = (w2 + rad - my * n2[1]) / n2[0], m = [mx, my];
   const t2 = plus(m, n2, -rad), von = -PI / 2;
   let bis = Math.atan2(-n2[1], -n2[0]);
@@ -64,7 +64,7 @@ function kurve(om, w1, w2, l1, l2, rad) {
   return [[l1, w1], ...Array.from({ length: 41 }, (_, i) => plus(m, r_(von + (bis - von) * i / 40), rad)), plus(mal(d2, l2), n2, w2)];
 }
 /** Zug um c legen: Strahl 1 zeigt in Richtung w, sinn -1 spiegelt */
-const lage = (punkte, c, w, sinn) => punkte.map(([x, y]) => { const a = w + sinn * Math.atan2(y, x), l = Math.hypot(x, y); return [c[0] + l * Math.cos(a), c[1] + l * Math.sin(a)]; });
+export const lage = (punkte, c, w, sinn) => punkte.map(([x, y]) => { const a = w + sinn * Math.atan2(y, x), l = Math.hypot(x, y); return [c[0] + l * Math.cos(a), c[1] + l * Math.sin(a)]; });
 /** Offener Linienzug, um w nach rechts versetzt, auf Gehrung */
 function versatz(q, w) {
   const n = q.slice(1).map((p, i) => { const d = plus(p, q[i], -1), l = lang(d); return [d[1] / l, -d[0] / l]; });
@@ -91,12 +91,12 @@ export function keilWinkel(A, b, h, t) {
     kehle: Math.asin(t * u[2] / lang(R)) };
 }
 
-const blech = (name, nr) => ({ name, nr, kontur: [], kant: [], falt: [], schlitz: [], loch: [], hilf: [], mass: [], text: [], winkel: [] });
-function gespiegelt(s, name, nr) {
+export const blech = (name, nr) => ({ name, nr, kontur: [], kant: [], falt: [], schlitz: [], loch: [], hilf: [], mass: [], text: [], winkel: [] });
+export function gespiegelt(s, name, nr) {
   const z = (l) => l.map(e => ({ ...e, p: e.p.map(spiegeln) }));
   return { ...s, name, nr, kontur: s.kontur.map(spiegeln), kant: z(s.kant), falt: z(s.falt), schlitz: s.schlitz.map(q => q.map(spiegeln)), loch: s.loch.map(spiegeln), hilf: s.hilf.map(q => q.map(spiegeln)),
     mass: s.mass.map(m => ({ ...m, a: spiegeln(m.a), b: spiegeln(m.b), ab: -m.ab })), text: s.text.map(t => ({ ...t, p: spiegeln(t.p), w: -t.w })),
-    winkel: s.winkel.map(w => ({ ...w, c: spiegeln(w.c), von: PI - w.bis, bis: PI - w.von })) };
+    winkel: s.winkel.map(w => ({ ...w, c: spiegeln(w.c), von: PI - w.bis, bis: PI - w.von })), ...(s.hin ? { hin: s.hin.map(h => ({ ...h, p: spiegeln(h.p), q: spiegeln(h.q), dx: -h.dx })) } : {}) };
 }
 
 /**
@@ -284,13 +284,23 @@ export function blechElemente(s, h) {
   for (const q of s.schlitz) linie(q, 'SCHNITT');
   for (const q of s.hilf) linie(q, 'HILFSLINIE');
   for (const [x, y] of s.loch) for (const von of [0, PI]) el.push({ typ: 'bogen', ebene: 'SCHNITT', x, y, r: 1.5, von, bis: von + PI });
+  for (const o of s.loecher || []) { // v89: Loch mit Aufbördelung, geschnitten wird rundum 12 kleiner
+    const ring = (ebene, k, mehr) => {
+      if (!o.b) { for (const von of [0, PI]) el.push({ typ: 'bogen', ebene, x: o.x, y: o.y, r: o.r - k, von, bis: von + PI, ...mehr }); return; }
+      const u = o.b / 2, v = o.t / 2, rr = o.r;
+      for (const [a, b] of [[[rr - u, k - v], [u - rr, k - v]], [[rr - u, v - k], [u - rr, v - k]], [[k - u, rr - v], [k - u, v - rr]], [[u - k, rr - v], [u - k, v - rr]]]) linie([[o.x + a[0], o.y + a[1]], [o.x + b[0], o.y + b[1]]], ebene, mehr);
+      [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([a, b], i) => el.push({ typ: 'bogen', ebene, x: o.x + a * (u - rr), y: o.y + b * (v - rr), r: rr - k, von: PI / 2 * i, bis: PI / 2 * (i + 1), ...mehr }));
+    };
+    ring('SCHNITT', 12); ring('KANTEN', 0, { vorn: true });
+  }
   for (const [liste, mehr] of [[s.kant, {}], [s.falt, { falte: true }]]) for (const { p, hinten } of liste) linie(p, 'KANTEN', { ...mehr, ...(hinten ? { hinten: true } : { vorn: true }) });
   for (const m of s.mass) {
     const l = lang(plus(m.b, m.a, -1)), r = mal(plus(m.b, m.a, -1), 1 / l), z = (m.ab || r[0]) < 0 ? -1 : 1, nn = [-r[1] * z, r[0] * z], d = Math.abs(m.ab) * h, a = plus(m.a, nn, d), b = plus(m.b, nn, d);
     if (d) for (const [g, g1] of [[m.a, a], [m.b, b]]) linie([plus(g, nn, 0.4 * h), plus(g1, nn, 0.5 * h)], 'MASSE');
     linie([a, b], 'MASSE');
     for (const g of [a, b]) { const q = mal(plus(r, nn), 0.35 * h); linie([plus(g, q, -1), plus(g, q)], 'MASSE'); }
-    text(Math.round(m.wert * 10) / 10 + '', plus(mal(plus(a, b), 0.5), nn, (l < 2.6 * h ? 1.5 : 0.9) * h), lesbar(Math.atan2(r[1], r[0])), 'MASSE'); // kurze Maße weiter außen, sonst stehen sie auf den Strichen
+    if (m.seit) text(Math.round(m.wert * 10) / 10 + '', plus(m.seit > 0 ? b : a, r, m.seit * (0.7 + 0.35 * String(Math.round(m.wert * 10) / 10).length) * h), lesbar(Math.atan2(r[1], r[0])), 'MASSE'); // v89: kurzes Maß neben der Maßlinie, hinter b (1) oder vor a (-1)
+    else text(Math.round(m.wert * 10) / 10 + '', plus(mal(plus(a, b), 0.5), nn, (l < 2.6 * h ? 1.5 : 0.9) * h), lesbar(Math.atan2(r[1], r[0])), 'MASSE'); // kurze Maße weiter außen, sonst stehen sie auf den Strichen
   }
   for (const w of s.winkel) {
     const m = 2 * PI, von = ((w.von % m) + m) % m;
@@ -298,6 +308,13 @@ export function blechElemente(s, h) {
     text(w.t, plus(w.c, r_((w.von + w.bis) / 2), w.aussen ? w.aussen + 1.6 * h : w.r + 1.9 * h), 0, 'MASSE', h * 0.9);
   }
   for (const t of s.text) text(t.t, t.p, lesbar(t.w));
+  // v89: Bezeichnung neben dem Blech mit Hinweislinie. q = Ort der Schrift, dx und dy in Schrifthöhen
+  for (const t of s.hin || []) {
+    const q = [t.q[0] + t.dx * h, t.q[1] + (t.dy || 0) * h], re = t.dx >= 0;
+    el.push({ typ: 'linie', ebene: 'HILFSLINIE', punkte: [t.p, q], hinweis: true });
+    for (const von of [0, PI]) el.push({ typ: 'bogen', ebene: 'HILFSLINIE', x: t.p[0], y: t.p[1], r: 0.12 * h, von, bis: von + PI });
+    text(t.t, [q[0] + (re ? 1 : -1) * (0.4 * h + t.t.length * 0.33 * h), q[1]]);
+  }
   for (const e of el) if (e.typ === 'text' && e.ebene === 'MASSE') e.text = e.text.replace('.', ',');
   return el;
 }

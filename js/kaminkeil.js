@@ -7,6 +7,7 @@ import { fensterbank } from './fensterbank.js';
 import { falzvorlage } from './falze.js';
 import { einteilungsplan } from './einteilungsbild.js';
 import { attikaplan } from './attikabild.js';
+import { ziegelkaminplan } from './ziegelkaminbild.js';
 
 const GRAD = Math.PI / 180;
 const zahl = (w, stellen = 1) => w.toFixed(stellen).replace('.', ',');
@@ -225,9 +226,9 @@ export function kaminkeil(w) {
 }
 
 const fertig = new Map();
-/** Abwicklung zu einem Element des Blatts, gemerkt, damit das Zeichnen flüssig bleibt. art: 'kaminkeil' (auch ohne Angabe) 'fensterbank' (v78), 'falz' (v79) 'einteilung' (v80) oder 'attika' (v83). */
+/** Abwicklung zu einem Element des Blatts, gemerkt, damit das Zeichnen flüssig bleibt. art: 'kaminkeil' (auch ohne Angabe) 'fensterbank' (v78), 'falz' (v79) 'einteilung' (v80), 'attika' (v83) oder 'ziegelkamin' (v89). */
 export function verwahrungVon(el) {
-  const rechnen = { fensterbank, falz: falzvorlage, einteilung: einteilungsplan, attika: attikaplan }[el.art] || kaminkeil, k = (el.art || '') + JSON.stringify(el.werte);
+  const rechnen = { fensterbank, falz: falzvorlage, einteilung: einteilungsplan, attika: attikaplan, ziegelkamin: ziegelkaminplan }[el.art] || kaminkeil, k = (el.art || '') + JSON.stringify(el.werte);
   if (!fertig.has(k)) { if (fertig.size > 40) fertig.clear(); fertig.set(k, rechnen(el.werte)); }
   return fertig.get(k);
 }
