@@ -367,8 +367,17 @@
 <dialog id="dlgZiegelkamin" class="dlg">
   <h2 id="zkTitel" tabindex="-1" autofocus>Kamin</h2>
   <div id="zkSkizze"></div>
-  <label id="zkWahlText"><span></span> <select id="zkWahl" class="filter"></select></label>
   <div id="zkRaster" class="keilRaster"></div>
+  <label id="zkWahlText"><span>Liegt auf der Latte vor dem Kamin noch ein Ziegel?</span> <select id="zkWahl" class="filter"><option value="nein">Nein, Knick auf dieser Latte</option><option value="ja">Ja, Knick auf der ersten Latte neben dem Kamin</option></select></label>
+  <details id="zkErgebnis" open><summary>Ergibt sich daraus, änderbar</summary><div id="zkErgebnisRaster" class="keilRaster"></div></details>
+  <div id="zkLoecher">
+    <div id="zkWerkzeug" class="atWerkzeug"><button type="button" data-wz="rund">Rundes Loch</button><button type="button" data-wz="eckig">Eckiges Loch</button><button type="button" data-wz="schieben">Verschieben</button></div>
+    <p class="hinweis">Draufsicht der Abdeckung: Lochform wählen, dann im Plan aufziehen oder antippen. Größe und Lage unten eintippen.</p>
+    <p id="zkPlanLeer" class="hinweis">Erst Breite und Tiefe vom Kaminstein eingeben.</p>
+    <svg id="zkPlan" role="img" aria-label="Draufsicht der Abdeckung mit den Löchern"></svg>
+    <div id="zkLochliste"></div>
+  </div>
+  <details id="zkFest"><summary>Feste Maße</summary><div id="zkFestRaster" class="keilRaster"></div></details>
   <div id="zkStandard"></div>
   <p id="zkHinweis" class="hinweis"></p>
   <div class="knoepfe">

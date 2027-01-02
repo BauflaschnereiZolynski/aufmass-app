@@ -431,3 +431,18 @@ button.teilEigen { min-height: 38px; font-size: 13px; padding: 2px 10px; }
 .andersListe .geaendert input { border-color: #ef6c00; background: #fff4e8; }
 .andersZ { font-weight: bold; font-size: 18px; }
 #massAnders { margin-bottom: 6px; }
+
+/* v91: Kamin im Ziegeldach */
+#dlgZiegelkamin details { margin: 8px 0; }
+#dlgZiegelkamin summary { cursor: pointer; padding: 8px 0; font-weight: 600; min-height: 24px; }
+#zkWahlText { display: block; margin: 8px 0; }
+#zkWahlText[hidden], #zkLoecher[hidden] { display: none; }
+#zkPlan { display: block; width: 100%; height: auto; max-height: 44vh; margin: 6px auto; touch-action: none; stroke: none; }
+#zkWerkzeug { margin-top: 8px; }
+.zkLoch { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: end; padding: 8px; margin-top: 6px; border: 1px solid #d5dae1; border-radius: 8px; }
+.zkLoch.gewaehlt { border-color: var(--akzent); background: #f3f8fe; }
+.zkLoch > b { flex: 1 0 100%; }
+.zkLoch label { flex: 1 1 100px; font-size: 14px; }
+.zkLoch input { width: 100%; }
+.zkLoch .einheit { color: #6b7380; }
+.zkLochKnoepfe { display: flex; gap: 6px; }

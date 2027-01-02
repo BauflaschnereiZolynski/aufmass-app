@@ -23,7 +23,8 @@ import { kaminCad } from './kaminblech.js';
 import { kaminSeiten } from './kaminblechbild.js';
 import { attikaSeiten } from './attikabild.js';
 import { Ansicht3d, materialFarbe, keilNetz, ziegelkaminNetz, bankNetz, konischNetz } from './drei.js';
-import { ZK_STANDARD, ZK_NAME, KNICK, LOCHFORM, zkMasse, zkFehlt, ziegelkaminRechnen } from './ziegelkamin.js';
+import { ZK_NAME } from './ziegelkamin.js';
+import { ZK_SYMBOL, ziegelkaminfenster } from './ziegelkamindialog.js';
 import { ziegelkaminSeiten, zuschnitt as blechZuschnitt } from './ziegelkaminbild.js';
 import { pdfAusCanvas } from './pdf.js';
 import { pdfVektor } from './pdfvektor.js';
@@ -1243,93 +1244,15 @@ $('bankOk').onclick = () => {
   toast('Fensterbank gezeichnet. Der Knopf "3D" zeigt sie im Raum.');
 };
 
-// ---------- v89 (Stefan, 02.01.2027): Kamin im Ziegeldach, Verwahrung (Entwurf V14) und Verkleidung (Entwurf V5) ----------
-const ZK_SYMBOL = {
-  verwahrung: '<svg viewBox="0 0 100 90"><path d="M6 78L94 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="5 3"/><path d="M14 76L34 63Q40 59 40 52V38 M88 24L70 36Q63 40 63 32V22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M43 56V8H60V45" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
-  verkleidung: '<svg viewBox="0 0 100 90"><path d="M22 20H78V28H22Z M28 28V80 M72 28V54L28 80" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M36 14H64V20 M36 14V20 M6 88L94 36 M36 34H42 M48 34H54 M60 34H66" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
-};
-let zkZiel = null, zkTeil = 'verwahrung';
-const zkFelder = () => [...$('zkRaster').querySelectorAll('input[data-mass]')];
-const zkWerk = () => ZK_STANDARD[zkTeil];
-const zkSchluessel = () => (zkTeil === 'verkleidung' ? 'kaminverkleidung' : 'ziegelverwahrung');
-const zkStd = leiste('zkStandard', zkFelder, zkWerk, QUELLEN.ziegelkamin, zkSchluessel, () => Object.keys(zkWerk()));
-const zkWahl = () => (zkTeil === 'verkleidung' ? 'lochform' : 'knick');
-const zkLesen = () => ({ teil: zkTeil, [zkWahl()]: $('zkWahl').value, ...Object.fromEntries(zkFelder().map(i => [i.dataset.mass, zahlAus(i.value, true)])) });
-// v90 (Stefan, 02.01.2027): N2 folgt der Dachneigung, bis es von Hand geändert wird. Leeren stellt das Folgen wieder her.
-let zkN2Frei = false;
-function zkN2(feld) {
-  const n2 = $('zkRaster').querySelector('[data-mass=n2]'), dn = $('zkRaster').querySelector('[data-mass=neigung]');
-  if (!n2) return;
-  if (feld === n2) zkN2Frei = n2.value.trim() !== '';
-  else if (!zkN2Frei) n2.value = dn.value;
-}
-function zkPruefen() {
-  zkStd.pruefen();
-  const w = zkLesen(), fehlt = zkFehlt(w), h = $('zkHinweis');
-  let text = '', gut = false;
-  if (fehlt.length) text = 'Es fehlt noch: ' + fehlt.join(', ') + '.';
-  else {
-    try {
-      const e = ziegelkaminRechnen(w);
-      text = e.bleche.filter(b => !/rechts/.test(b.name)).map(b => `${b.name.replace(' links', '')} ${blechZuschnitt(b).join(' x ')}`).join(', ') + ' mm. ' + e.hinweise.join(' ');
-      gut = true;
-    } catch (e) { text = e.message; }
-  }
-  h.textContent = text; h.classList.toggle('fehler', !gut && !fehlt.length);
-  $('zkOk').disabled = !gut;
-  return gut ? w : null;
-}
-function zkRaster(werte) {
-  $('zkRaster').replaceChildren(...zkMasse({ teil: zkTeil, lochform: $('zkWahl').value }).map(([k, name, einheit]) => {
-    const l = document.createElement('label'), e = document.createElement('span'), i = document.createElement('input');
-    e.className = 'einheit'; e.textContent = einheit;
-    i.className = 'filter'; i.dataset.mass = k; i.inputMode = 'decimal'; i.autocomplete = 'off'; i.value = werte[k] == null ? '' : String(werte[k]).replace('.', ',');
-    l.append(name + ' ', e, i);
-    return l;
-  }));
-}
-// Skizze mit N1, K, V1, V2: Schnitt durch den Kamin, der Knick liegt vor oder neben dem Kamin
-function zkSkizze() {
-  const neben = $('zkWahl').value === 'neben', s = $('zkSkizze');
-  s.hidden = zkTeil !== 'verwahrung';
-  if (s.hidden) return;
-  const A = 32 * Math.PI / 180, W = 20 * Math.PI / 180, kn = neben ? [150, 130] : [104, 158.7], auf = (x) => kn[1] - (x - kn[0]) * Math.tan(A), vor = (x) => kn[1] + (kn[0] - x) * Math.tan(W);
-  const yv = neben ? vor(130) : auf(130), un = [34, vor(34)], ob = [300, auf(300)], p = (q) => q.map(c => c.map(x => x.toFixed(1)).join(' ')).join('L');
-  const mass = (a, b, t, tx, ty) => `<path d="M${p([a, b])}" stroke="#2e7d32" stroke-width="1.2" fill="none"/><text x="${tx}" y="${ty}" fill="#2e7d32">${t}</text>`, runter = (q, d) => [q[0], q[1] + d];
-  s.innerHTML = `<svg viewBox="20 28 290 190" role="img" aria-label="Schnitt durch den Kamin mit den Maßen N1, K, V1 und V2" style="display:block;width:100%;height:auto;max-width:330px;margin:0 auto;stroke:none;font:13px sans-serif">
-    <path d="M${p([[130, yv], [130, 44], [190, 44], [190, auf(190)]])}" fill="#eee7dd" stroke="#8a8f98"/>
-    <path d="M${p([un, kn, ...(neben ? [] : [[130, yv]])])}" fill="none" stroke="#111" stroke-width="2.6"/>
-    ${neben ? `<path d="M${p([kn, [190, auf(190)]])}" fill="none" stroke="#111" stroke-width="2.6" stroke-dasharray="6 4"/>` : `<path d="M${p([[130, yv], [190, auf(190)]])}" fill="none" stroke="#111" stroke-width="2.6" stroke-dasharray="6 4"/>`}
-    <path d="M${p([[127, yv], [127, yv - 42]])} M${p([[193, auf(190) - 42], [193, auf(190)], ob])}" fill="none" stroke="#111" stroke-width="2.6"/>
-    <circle cx="${kn[0]}" cy="${kn[1]}" r="4" fill="#c62828"/><text x="${neben ? kn[0] + 2 : kn[0] - 34}" y="${neben ? kn[1] + 19 : kn[1] - 9}" fill="#c62828">Knick</text>
-    ${mass([193, auf(190) + 9], runter(ob, 9), 'N1', 252, auf(250) + 27)}${mass(runter(un, 22), runter([130, neben ? yv : vor(130)], 22), 'V1', 84, vor(84) + 38)}
-    ${neben ? mass([130, 118], [150, 106], 'K', 135, 102) : mass([104, kn[1] + 10], [130, yv + 10], 'K', 120, kn[1] + 9)}
-    <path d="M${p([un, [un[0] + 68, un[1]]])}" stroke="#2e7d32" stroke-width="1" stroke-dasharray="4 3"/><text x="${un[0] + 46}" y="${un[1] - 2}" fill="#2e7d32">V2</text><text x="226" y="${auf(226) - 24}" fill="#2e7d32">N2</text></svg>`;
-}
-function zkDialog(teil, el = null) {
-  zkZiel = el; zkTeil = teil;
-  const werte = el?.werte || { ...zkWerk(), ...eigenstandard.eigene(zkSchluessel()) };
-  $('zkTitel').textContent = ZK_NAME[teil];
-  $('zkWahlText').querySelector('span').textContent = teil === 'verkleidung' ? 'Loch in der Abdeckung' : 'Knick an der ersten Latte ohne durchlaufenden Ziegel';
-  $('zkWahl').replaceChildren(...Object.entries(teil === 'verkleidung' ? LOCHFORM : KNICK).map(([k, t]) => new Option(t, k)));
-  $('zkWahl').value = werte[zkWahl()];
-  zkN2Frei = werte.n2 > 0 && werte.n2 !== werte.neigung;
-  zkRaster(werte); zkN2(); zkSkizze();
-  $('zkOk').textContent = el ? 'Übernehmen' : 'Zeichnen';
-  zkPruefen();
-  $('dlgZiegelkamin').showModal();
-}
-$('zkWahl').onchange = () => { zkRaster(zkLesen()); zkSkizze(); zkPruefen(); };
-$('dlgZiegelkamin').addEventListener('input', (e) => { zkN2(e.target); zkPruefen(); });
-$('zkAbbrechen').onclick = () => $('dlgZiegelkamin').close();
-$('zkOk').onclick = () => {
-  const w = zkPruefen();
-  if (!w) return;
-  $('dlgZiegelkamin').close();
-  document.querySelector('.wz[data-wz="auswahl"]').click();
-  editor.verwahrungSetzen(w, zkZiel, 'ziegelkamin');
-  toast(`${ZK_NAME[zkTeil]} gezeichnet. Der Knopf "3D" zeigt sie im Raum, DXF und PDF entstehen beim Speichern.`);
-};
+// ---------- v89 bis v91 (Stefan, 02.01.2027): Kamin im Ziegeldach, Verwahrung und Verkleidung. Das Fenster steht in ziegelkamindialog.js ----------
+const zkDialog = ziegelkaminfenster({
+  zahlAus, leiste, eigene: (k) => eigenstandard.eigene(k), quellen: QUELLEN.ziegelkamin,
+  fertig: (w, ziel, name) => {
+    document.querySelector('.wz[data-wz="auswahl"]').click();
+    editor.verwahrungSetzen(w, ziel, 'ziegelkamin');
+    toast(`${name} gezeichnet. Der Knopf "3D" zeigt sie im Raum, DXF und PDF entstehen beim Speichern.`);
+  },
+});
 
 // ---------- v79 (Stefan, 24.12.2026): Vorlagen Falze. Falzmaße vorausgefüllt, Dachneigung wird abgefragt ----------
 const falzSymbol = (d) => `<svg viewBox="0 0 100 90"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>`;

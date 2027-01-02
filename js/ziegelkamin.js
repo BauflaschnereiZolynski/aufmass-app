@@ -15,27 +15,98 @@ const plus = (a, b, f = 1) => [a[0] + b[0] * f, a[1] + b[1] * f];
 const zugLaenge = (q) => q.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - q[i][0], p[1] - q[i][1]), 0);
 const text1 = (x) => String(Math.round(x * 10) / 10).replace('.', ',');
 
-/** Maße im Fenster: [Schlüssel, Bezeichnung, Einheit, nur bei]. Längen in cm. Ohne Vorgabe im Standard fragt die App das Maß ab. */
+/** Maße im Fenster: [Schlüssel, Bezeichnung, Einheit, Gruppe]. Längen in cm. Ohne Vorgabe im Standard fragt die App das Maß ab.
+ *  v91 (Stefan, 02.01.2027): offen = am Bau messen, ergebnis = rechnet die App aus der Lattung, änderbar, fest = zugeklappt. */
 export const ZK_MASSE = {
   verwahrung: [
-    ['breite', 'Kaminstein Breite', 'cm'], ['tiefe', 'Kaminstein Tiefe, waagrecht', 'cm'], ['neigung', 'Dachneigung', '°'], ['k', 'K: Kaminvorderkante bis Knick', 'cm'],
-    ['n1', 'N1: Nackenblech ab Kamin nach oben', 'cm'], ['n2', 'N2: Winkel Nackenblech zur Waagrechten', '°'],
-    ['v1', 'V1: Blech vorne ab Kamin nach unten', 'cm'], ['v2', 'V2: Winkel Brustblech zur Waagrechten', '°'],
-    ['daemmung', 'Dämmung, rundum', 'cm'], ['lattweite', 'Lattweite', 'cm'],
+    ['breite', 'Kaminstein Breite', 'cm', 'offen'], ['tiefe', 'Kaminstein Tiefe, waagrecht', 'cm', 'offen'], ['neigung', 'Dachneigung', '°', 'offen'], ['lattweite', 'Lattweite', 'cm', 'offen'],
+    ['lv', 'A: Kaminstein vorne bis Unterkante Latte', 'cm', 'offen'], ['lh', 'B: Kaminstein hinten bis Oberkante Latte (gerechnet, bitte prüfen)', 'cm', 'offen'],
+    ['k', 'K: Kaminvorderkante bis Knick', 'cm', 'ergebnis'], ['n1', 'N1: Nackenblech ab Kamin nach oben', 'cm', 'ergebnis'], ['n2', 'N2: Winkel Nackenblech zur Waagrechten', '°', 'ergebnis'],
+    ['v1', 'V1: Blech vorne ab Kamin nach unten', 'cm', 'ergebnis'], ['v2', 'V2: Winkel Brustblech zur Waagrechten', '°', 'ergebnis'],
+    ['daemmung', 'Dämmung, rundum', 'cm', 'fest'], ['zugabe', 'Zugabe je Seite, mit Dämmung', 'cm', 'fest'],
   ],
   verkleidung: [
-    ['breite', 'Kaminstein Breite', 'cm'], ['tiefe', 'Kaminstein Tiefe', 'cm'], ['neigung', 'Dachneigung', '°'], ['hoehe', 'Höhe Vorderteil, sichtbar', 'cm'],
-    ['daemmung', 'Dämmung, rundum', 'cm'], ['streifen', 'Klebestreifen Kaminfix, Dicke', 'cm'],
-    ['loch', 'Loch Durchmesser', 'cm', 'rund'], ['loch', 'Löcher Durchmesser', 'cm', 'mehrere'], ['anzahl', 'Anzahl Löcher', 'Stück', 'mehrere'], ['abstand', 'Mitte bis Mitte', 'cm', 'mehrere'],
-    ['lochB', 'Loch Breite', 'cm', 'eckig'], ['lochT', 'Loch Tiefe', 'cm', 'eckig'], ['lochR', 'Radius der Ecken', 'cm', 'eckig'],
+    ['breite', 'Kaminstein Breite', 'cm', 'offen'], ['tiefe', 'Kaminstein Tiefe', 'cm', 'offen'], ['neigung', 'Dachneigung', '°', 'offen'], ['gemessen', 'Höhe vorne: Knick bis Oberkante Kamin', 'cm', 'offen'],
+    ['daemmung', 'Dämmung, rundum', 'cm', 'fest'], ['streifen', 'Klebestreifen Kaminfix, Dicke', 'cm', 'fest'],
   ],
 };
-export const ZK_STANDARD = { verwahrung: { knick: 'vor', daemmung: 2.25, lattweite: 34.5 }, verkleidung: { lochform: 'rund', daemmung: 2, streifen: 2 } };
+export const ZK_STANDARD = { verwahrung: { knick: 'vor', daemmung: 2, zugabe: 2.25, lattweite: 34.5 }, verkleidung: { daemmung: 2, streifen: 2 } };
 export const ZK_NAME = { verwahrung: 'Kaminverwahrung Ziegeldach', verkleidung: 'Kaminverkleidung' };
-export const KNICK = { vor: 'vor dem Kamin (Richtung Traufe)', neben: 'neben dem Kamin (Richtung First)' };
-export const LOCHFORM = { rund: 'rund, ein Loch', mehrere: 'rund, mehrere Löcher', eckig: 'Rechteck, runde Ecken' };
-export const zkMasse = (w) => ZK_MASSE[w.teil].filter(([, , , nur]) => !nur || nur === w.lochform);
-export const zkFehlt = (w) => zkMasse(w).filter(([k]) => k !== 'n2' && !(Number.isFinite(w[k]) && w[k] > 0)).map(([, name]) => name.split(':')[0].split(',')[0]);
+export const zkMasse = (w) => ZK_MASSE[w.teil];
+const da = (x) => Number.isFinite(x) && x > 0;
+export function zkFehlt(w) {
+  const erg = ZK_MASSE.verwahrung.filter(([, , , g]) => g === 'ergebnis').map(([k]) => k).filter(k => k !== 'n2'), rechenbar = !erg.every(k => da(w[k])) && !da(w.lv);
+  return ZK_MASSE[w.teil].filter(([k]) => {
+    if (da(w[k]) || k === 'n2' || k === 'lh' || k === 'zugabe') return false;
+    if (k === 'gemessen') return !da(w.hoehe); // Zeichnungen bis v90 haben die sichtbare Höhe vom Vorderteil
+    if (w.teil === 'verwahrung' && (k === 'lv' || erg.includes(k))) return k === 'lv' ? rechenbar : !rechenbar;
+    return true;
+  }).map(([, name]) => name.replace(/^(\S+): .*$/, (t, a) => (/^[AB]$/.test(a) ? `${t} (Maß ${a})`.replace(/^[AB]: /, '') : a)).split(',')[0]);
+}
+
+// ---------- v91: Lattung. Aus der Lage der Latten ergeben sich Knick, N1, V1 und V2 ----------
+const LATTE = 50, KOPF = 36, AUFLAGE = 141, ZIEGEL = 420, EINGRIFF = 47, AB_KAMIN = 100; // Traglatte, Ziegelkopf über Oberkante Latte, Auflage auf dem Ziegel (Entwurf V14), Ziegellänge, Überdeckung, Ziegel ab Kaminstein (4.9.4)
+const zugabeVon = (w) => (w.zugabe > 0 ? w.zugabe : w.daemmung) * 10, rund1 = (mm) => Math.round(mm) / 10;
+/** Passt auf die Latte vor dem Kamin noch ein Ziegel? Ja, wenn sein Kopf vor dem Blech endet. Vorschlag, im Fenster änderbar */
+export const ziegelVorne = (w) => w.lv * 10 - zugabeVon(w) / Math.cos(w.neigung * G) >= LATTE + KOPF;
+/** Maß B aus Maß A, Kamintiefe und Lattweite: erste Latte hinter dem Radius vom Nackenblech */
+export function latteHinten(w) {
+  const A = w.neigung * G, ca = Math.cos(A), z = zugabeVon(w) / ca, L = w.lattweite * 10, T = w.tiefe * 10 / ca, tl = RAD / Math.tan((PI / 2 - A) / 2);
+  let u = -w.lv * 10 + LATTE; while (u < T + z + tl) u += L;
+  return rund1(u - T);
+}
+/** w mit lv, lh (fehlt: aus der Lattweite), lattweite, neigung, tiefe, ziegel true/false. Liefert knick, k, n1, v1, v2 in cm und die Lage der Stützlatte */
+export function ausLattung(w) {
+  const A = w.neigung * G, ca = Math.cos(A), z = zugabeVon(w) / ca, L = w.lattweite * 10, neben = !!w.ziegel, vorn = w.lv * 10 - z, hinweise = [];
+  if (!neben && vorn < 20) throw new Error('Die Latte liegt zu nah am Kamin für den Knick. Ohne Ziegel auf dieser Latte muss Maß A mindestens ' + text1(Math.ceil(z + 20) / 10) + ' cm sein.');
+  if (w.lv > w.lattweite) throw new Error('Maß A ist größer als die Lattweite. Bitte bis zur nächsten Latte Richtung Traufe messen.');
+  const k = neben ? L - vorn : vorn, v2 = Math.max(1, Math.round(w.neigung - 9)), kk = neben ? k * ca / Math.cos(v2 * G) : -k;
+  const auf = Math.max(AUFLAGE, w.neigung < 15 ? 200 : w.neigung < 22 ? 150 : 0), v1 = L - LATTE - KOPF + auf - kk;
+  let hoch = (w.lh > 0 ? w.lh : latteHinten(w)) * 10, stuetz = null; const tl = RAD / Math.tan((PI / 2 - A) / 2);
+  while (hoch < z + tl) hoch += L;
+  const rest = hoch + KOPF - AB_KAMIN; let n1 = hoch - z;
+  if (rest < ZIEGEL / 2) { stuetz = hoch - EINGRIFF + ZIEGEL / 2; n1 = stuetz - z; hinweise.push(`Zusätzliche Stützlatte: Oberkante ${text1(rund1(stuetz))} cm ab Kaminstein hinten. Der Ziegel dort hätte nur noch ${text1(rund1(rest))} cm, deshalb liegt das Nackenblech länger.`); } else if (rest < ZIEGEL) hinweise.push(`Ziegel hinter dem Kamin auf ${text1(rund1(rest))} cm kürzen, 10 cm ab Kaminstein.`);
+  return { knick: neben ? 'neben' : 'vor', k: rund1(k), n1: rund1(n1), v1: rund1(v1), v2, stuetz: stuetz && rund1(stuetz), hoch: rund1(hoch), hinweise };
+}
+/** Alte Zeichnung (bis v90) ins neue Fenster: Maß A aus K zurückrechnen, Dämmung und Zugabe trennen, Löcher als Liste */
+export function zkNeu(w) {
+  const q = { ...w };
+  if (w.teil === 'verwahrung') {
+    if (!(w.zugabe > 0)) { q.zugabe = w.daemmung; q.daemmung = 2; }
+    if (!(w.lv > 0) && w.k > 0) { q.ziegel = w.knick === 'neben'; q.lv = rund1((q.ziegel ? w.lattweite - w.k : w.k) * 10 + zugabeVon(q) / Math.cos(w.neigung * G)); }
+  } else {
+    q.loecher = loecherVon(w); if (!(w.gemessen > 0) && w.hoehe > 0) q.gemessen = rund1(verkleidung(w).m.gemessen);
+    for (const k of ['hoehe', 'lochform', 'loch', 'anzahl', 'abstand', 'lochB', 'lochT', 'lochR']) delete q[k];
+  }
+  return q;
+}
+/** Löcher der Abdeckung: [{art: 'rund', d} oder {art: 'eckig', b, t, r}, x, y] in cm, Mitte ab Kaminstein links und vorne (Traufe) */
+export function loecherVon(w) {
+  if (Array.isArray(w.loecher)) return w.loecher;
+  const x = w.breite / 2, y = w.tiefe / 2;
+  if (w.lochform === 'eckig') return [{ art: 'eckig', b: w.lochB, t: w.lochT, r: w.lochR, x, y }];
+  const n = w.lochform === 'mehrere' ? w.anzahl : 1, quer = w.breite >= w.tiefe, d = w.loch;
+  if (!w.lochform) return [];
+  return Array.from({ length: n }, (_, i) => { const v = n > 1 ? (i - (n - 1) / 2) * w.abstand : 0; return { art: 'rund', d, x: x + (quer ? v : 0), y: y + (quer ? 0 : v) }; });
+}
+export const lochName = (l) => (l.art === 'eckig' ? `${text1(l.b * 10)} x ${text1(l.t * 10)}, R ${text1(l.r * 10)}` : `Ø ${text1(l.d * 10)}`);
+const halb = (l) => (l.art === 'eckig' ? [l.b / 2, l.t / 2, l.r] : [l.d / 2, l.d / 2, l.d / 2]); // halbe Breite, halbe Tiefe, Radius
+/** Was an den Löchern nicht passt. Liefert die Meldung oder '' */
+export function lochFehler(loecher, breite, tiefe) {
+  if (loecher.length > 6) return 'Höchstens 6 Löcher.';
+  for (const [i, l] of loecher.entries()) {
+    const nr = loecher.length > 1 ? `Loch ${i + 1}` : 'Das Loch', [hb, ht, r] = halb(l);
+    if (![l.x, l.y, hb, ht, r].every(v => Number.isFinite(v)) || !(hb > 0) || !(ht > 0)) return `${nr}: Es fehlt ein Maß.`;
+    if (l.art === 'eckig' && r > Math.min(hb, ht)) return `${nr}: Der Radius der Ecken ist zu groß.`;
+    if (r < (BOERDEL + 4) / 10 - 1e-9) return l.art === 'eckig' ? `${nr}: Zum Aufbördeln muss der Radius der Ecken mindestens 1,6 cm haben.` : `${nr} ist zu klein zum Aufbördeln.`;
+    if (Math.min(l.x - hb, l.y - ht, breite - l.x - hb, tiefe - l.y - ht) < -1e-9) return `${nr} geht über den Rand vom Kaminstein.`;
+    for (const [j, m] of loecher.slice(0, i).entries()) {
+      const [mb, mt, mr] = halb(m), dx = Math.max(0, Math.abs(l.x - m.x) - (hb - r) - (mb - mr)), dy = Math.max(0, Math.abs(l.y - m.y) - (ht - r) - (mt - mr));
+      if (Math.hypot(dx, dy) - r - mr < 3 - 1e-9) return `Loch ${j + 1} und Loch ${i + 1} liegen zu nah beieinander, dazwischen müssen mindestens 3 cm bleiben.`;
+    }
+  }
+  return '';
+}
 
 // ---------- Verwahrung ----------
 const FREI = 40, DECK = 100, WASSER = 20, AUF = 165, RAD = 30, ZUG = 6.5, EIN = 20, SOHLE = 150, STOSS_AB = 1400; // 20 + 100 + 40 + 165 = Zuschnitt 325
@@ -60,7 +131,7 @@ function kappenLinie(q, f) {
 const ohneDoppelte = (q) => q.filter((p, i) => { const a = q[(i + q.length - 1) % q.length]; return Math.hypot(p[0] - a[0], p[1] - a[1]) > 1e-4; });
 
 export function verwahrung(w) {
-  const A = w.neigung * G, ca = Math.cos(A), sa = Math.sin(A), neben = w.knick === 'neben', stein = [w.breite * 10, w.tiefe * 10], DAE = w.daemmung * 10, B = stein[0] + 2 * DAE, tief = stein[1] + 2 * DAE;
+  const A = w.neigung * G, ca = Math.cos(A), sa = Math.sin(A), neben = w.knick === 'neben', stein = [w.breite * 10, w.tiefe * 10], DAE = zugabeVon(w), B = stein[0] + 2 * DAE, tief = stein[1] + 2 * DAE;
   const N = w.n1 * 10, K = w.k * 10, Lu = w.v1 * 10, WB = w.v2 * G, LW = w.lattweite * 10, a = FREI + DECK, R = RAD, z = ZUG, H = AUF, Hv = H / ca, T = tief / ca;
   if (w.neigung < 7 || w.neigung > 65) throw new Error('Die Dachneigung muss zwischen 7° und 65° liegen.');
   if (w.v2 >= w.neigung) throw new Error('V2 muss kleiner sein als die Dachneigung: Das Blech steigt ab dem Knick auf den Ziegel.');
@@ -162,35 +233,50 @@ const FALZ = 5, UM = 17, UM2 = 13, EINHANG = 15, OBEN = 19, OBEN2 = 46, UNTEN = 
 /** Kiemen: durchgehende Reihe, 30 breit, 30 Abstand, mittig */
 export const kiemen = (breit) => { const n = Math.floor((breit - 2 * UM + KIEME) / (2 * KIEME)); return { n, rand: (breit - (2 * n - 1) * KIEME) / 2 }; };
 
+/** v91 (Stefan, 02.01.2027 14:33): Schnitte an den unteren Ecken der Seitenteile, Länge auf der Kantlinie in mm.
+ *  Traufe: 85 wie in seiner Skizze bei 35°, bei flachem Dach länger, bis Seitenteil und Vorderteil sich um höchstens 1 mm berühren.
+ *  First: in der Abwicklung immer fast senkrecht, sonst steht das Blech bei steilem Dach hinten über. */
+export function eckSchnitte(neigung, D) {
+  const A = neigung * G, ca = Math.cos(A), sa = Math.sin(A), z0 = Math.max(0, FALZ * sa / ca - UNTEN * Math.cos(W35) * (1 / ca - 1)), auf5 = (x) => Math.round(x / 5) * 5, tief = UNTEN + UNTEN2;
+  const beruehrt = (b) => { let t = 0; for (let e = 0; e <= UNTEN; e += 0.125) { const y = FALZ + Math.sin(W35) * e, z = z0 - Math.cos(W35) * e, d = (y * sa - z * ca) / Math.cos(W35); if (d > 0 && d <= UNTEN && d / Math.tan(b) < y * ca + z * sa) t = Math.max(t, Math.sin(W35) * d); } return t; };
+  let b = Math.atan(tief / 85); while (beruehrt(b) > 1 && b > 10 * G) b -= 0.1 * G;
+  const first = auf5(tief / Math.tan((90 - neigung - 11.5) * G));
+  return { traufe: Math.min(auf5(tief / Math.tan(b)), auf5(D / ca - first - 50)), first };
+}
+
 export function verkleidung(w) {
-  const A = w.neigung * G, t = Math.tan(A), stein = [w.breite * 10, w.tiefe * 10], mehr = 2 * (w.daemmung + w.streifen) * 10, B = stein[0] + mehr, D = stein[1] + mehr + 2 * FALZ, L1 = w.hoehe * 10, co = UNTEN * Math.cos(W35), si = UNTEN * Math.sin(W35);
+  const A = w.neigung * G, t = Math.tan(A), stein = [w.breite * 10, w.tiefe * 10], mehr = 2 * (w.daemmung + w.streifen) * 10, B = stein[0] + mehr, D = stein[1] + mehr + 2 * FALZ, co = UNTEN * Math.cos(W35), si = UNTEN * Math.sin(W35);
   if (w.neigung > 65) throw new Error('Die Dachneigung muss zwischen 0 und 65° liegen.');
   if (Math.min(B, D) < 200) throw new Error('Der Kamin ist zu klein für diese Verkleidung.');
   // Höhen über der Dachfläche an der Außenkante vorne
-  const kv = FALZ * t + AB_V + co, ZT = kv + L1, kh = (D - FALZ) * t + AB_H + co, L2 = ZT - kh, ks = (y) => y * t + AB_V + UNTEN / Math.cos(A) * Math.cos(W35); // Kantlinien unten
+  const ks = (y) => y * t + AB_V + UNTEN / Math.cos(A) * Math.cos(W35), kv = Math.max(FALZ * t + AB_V + co, ks(0)), nullpunkt = ((D - stein[1]) / 2 - 22.5) * t, ZT = w.gemessen > 0 ? nullpunkt + w.gemessen * 10 : kv + w.hoehe * 10, L1 = ZT - kv, kh = Math.max((D - FALZ) * t + AB_H + co, ks(D)), L2 = ZT - kh; // Kantlinien unten. v91: bei steilem Dach auf Höhe der Ecken vom Seitenteil. Gemessen wird am Knick vom Brustblech, 22,5 vor dem Stein, bis Oberkante Kamin. Dort liegt die Abdeckung auf
   const S0 = ZT - ks(0), S1 = ZT - ks(D), bleche = [], hinweise = [];
+  if (L1 < 200) throw new Error(`Das Vorderteil wäre nur ${text1(L1 / 10)} cm hoch. Die Höhe vorne muss größer sein.`);
   if (L2 < 200) throw new Error(`Hinten bleiben nur ${text1(L2 / 10)} cm Höhe. Die Höhe vorne muss größer sein.`);
   const m = (p, q, wert, ab, seit) => ({ a: p, b: q, wert, ab, seit }), hin = (p, q, dx, txt, dy = 0) => ({ p, q, dx, dy, t: txt });
   const oben = (b, L) => [{ p: [[0, L], [b, L]] }, { p: [[0, L + OBEN], [b, L + OBEN]] }], kopf = (x, L) => [m([x, L], [x, L + OBEN], OBEN, -3, 1), m([x, L + OBEN], [x, L + OBEN + OBEN2], OBEN2, -6)];
   const schlitze = (b, L) => { const { n, rand } = kiemen(b); return Array.from({ length: n }, (_, i) => [[rand + 2 * KIEME * i, L - 12.5], [rand + 2 * KIEME * i + KIEME, L - 12.5]]); };
   const flach = (name, nr, L) => {
-    const s = blech(name, nr), e = 6, x = B + EINHANG;
-    s.kontur = [[e, -UNTEN], [e + 2, -UNTEN - UNTEN2], [B - e - 2, -UNTEN - UNTEN2], [B - e, -UNTEN], [B - e, 0], [B, 0], [x - 2, 2], [x, 6], [x, L - 6], [x - 2, L - 2], [B, L - 2], [B, L + OBEN + OBEN2], [0, L + OBEN + OBEN2], [0, L - 2], [2 - EINHANG, L - 2], [-EINHANG, L - 6], [-EINHANG, 6], [2 - EINHANG, 2], [0, 0], [e, 0]];
-    s.kant = [{ p: [[0, 0], [0, L - 2]] }, { p: [[B, 0], [B, L - 2]] }, { p: [[e, 0], [B - e, 0]], hinten: true }, { p: [[e, -UNTEN], [B - e, -UNTEN]], hinten: true }, ...oben(B, L)];
+    const s = blech(name, nr), x = B + EINHANG; // v91: untere Ecken 45° durch den Kreuzungspunkt der Kantlinien
+    s.kontur = [[UNTEN2, -UNTEN - UNTEN2], [B - UNTEN2, -UNTEN - UNTEN2], [x, EINHANG - UNTEN], [x, L - 6], [x - 2, L - 2], [B, L - 2], [B, L + OBEN + OBEN2], [0, L + OBEN + OBEN2], [0, L - 2], [2 - EINHANG, L - 2], [-EINHANG, L - 6], [-EINHANG, EINHANG - UNTEN]];
+    s.kant = [{ p: [[0, -UNTEN], [0, L - 2]] }, { p: [[B, -UNTEN], [B, L - 2]] }, { p: [[-EINHANG, 0], [x, 0]], hinten: true }, { p: [[0, -UNTEN], [B, -UNTEN]], hinten: true }, ...oben(B, L)];
     s.schlitz = schlitze(B, L);
     const yu = -UNTEN - UNTEN2;
     s.mass = [m([0, yu], [B, yu], B, -3), m([-EINHANG, yu], [0, yu], EINHANG, -3, -1), m([-EINHANG, yu], [x, yu], B + 2 * EINHANG, -6), m([x, 0], [x, L], L, -3), m([x, -UNTEN], [x, 0], UNTEN, -6, 1), m([x, yu], [x, -UNTEN], UNTEN2, -3, -1), ...kopf(x, L), m([-EINHANG, yu], [-EINHANG, L + OBEN + OBEN2], L + 100, 3)];
+    s.hin = [hin([B, -UNTEN], [x, -UNTEN], 9, '45°, 30 x 30', -4)];
     return s;
   };
   bleche.push(flach('Vorderteil', 1, L1), flach('Rückteil', 2, L2));
   // Seitenteil rechts von außen, vorne links. Höhe 0 = Kantlinie ganz vorne. Die Kantung 20 läuft parallel zum Dach.
-  const s = blech('Seitenteil rechts', 3), e = UM + 3, g = (y) => y * t, nn = [Math.sin(A), -Math.cos(A)], lg = [Math.cos(A), Math.sin(A)], A0 = [e, g(e)], A1 = [D - e, g(D - e)], hr = Math.max(g(D) + 2, kh - ks(0) + 1), x0 = -UM - UM2, x1 = D + UM + UM2;
-  const um = UNTEN, R0 = plus(A0, nn, um), R1 = plus(A1, nn, um);
-  s.kontur = [R0, plus(plus(A0, nn, um + UNTEN2), lg, 2), plus(plus(A1, nn, um + UNTEN2), lg, -2), R1, A1, [D, g(D)], [D, hr], [D + UM, hr], [x1 - 2, hr + 2], [x1, hr + 6], [x1, S0 - 6], [x1 - 2, S0 - 2], [D + UM, S0 - 2], [D, S0 - 2], [D, S0 + OBEN + OBEN2], [0, S0 + OBEN + OBEN2], [0, S0 - 2], [-UM, S0 - 2], [x0 + 2, S0 - 2], [x0, S0 - 6], [x0, 6], [x0 + 2, 2], [-UM, 0], [0, 0], A0];
-  s.kant = [[[0, 0], [0, S0 - 2]], [[-UM, 0], [-UM, S0 - 2]], [[D, hr], [D, S0 - 2]], [[D + UM, hr], [D + UM, S0 - 2]], [A0, A1], [R0, R1]].map(p => ({ p, hinten: true })).concat(oben(D, S0));
+  const s = blech('Seitenteil rechts', 3), g = (y) => y * t, nn = [Math.sin(A), -Math.cos(A)], lg = [Math.cos(A), Math.sin(A)], x0 = -UM - UM2, x1 = D + UM + UM2, lang = D / Math.cos(A), ecke = eckSchnitte(w.neigung, D), RAND = 6;
+  const auf = (l, tief) => plus(plus([0, 0], lg, l), nn, tief), T0 = auf(ecke.traufe, UNTEN + UNTEN2), T1 = auf(lang - ecke.first, UNTEN + UNTEN2), R0 = auf(ecke.traufe * UNTEN / (UNTEN + UNTEN2), UNTEN), R1 = auf(lang - ecke.first * UNTEN / (UNTEN + UNTEN2), UNTEN), E = [D, g(D)];
+  s.kontur = [[0, 0], T0, T1, E, [x1, g(D) + RAND], [x1, S0 - 6], [x1 - 2, S0 - 2], [D, S0 - 2], [D, S0 + OBEN + OBEN2], [0, S0 + OBEN + OBEN2], [0, S0 - 2], [x0 + 2, S0 - 2], [x0, S0 - 6], [x0, 6], [x0 + 2, 2], [-UM, 0]];
+  s.kant = [[[0, 0], [0, S0 - 2]], [[-UM, 0], [-UM, S0 - 2]], [E, [D, S0 - 2]], [[D + UM, g(D) + RAND * UM / (UM + UM2)], [D + UM, S0 - 2]], [[0, 0], E], [R0, R1]].map(p => ({ p, hinten: true })).concat(oben(D, S0));
   s.schlitz = schlitze(D, S0);
   const top = S0 + OBEN + OBEN2, tiefst = Math.min(...s.kontur.map(p => p[1]));
-  s.mass = [m([0, top], [D, top], D, 3), m([x0, top], [-UM, top], UM2, 5.5, -1), m([-UM, top], [0, top], UM, 3, -1), m([x0, top], [x1, top], x1 - x0, 8), m([x0, 0], [x0, S0], S0, 3), m([x1, g(D)], [x1, S0], S1, -3), ...kopf(x1, S0), m(A1, R1, UNTEN, 1.2, 1), m([x0, tiefst], [x0, top], top - tiefst, 6.5)];
+  s.mass = [m([0, top], [D, top], D, 3), m([x0, top], [-UM, top], UM2, 5.5, -1), m([-UM, top], [0, top], UM, 3, -1), m([x0, top], [x1, top], x1 - x0, 8), m([x0, 0], [x0, S0], S0, 3), m([x1, g(D)], [x1, S0], S1, -3), ...kopf(x1, S0), m([x0, tiefst], [x0, top], top - tiefst, 6.5)];
+  const mitte = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], c0 = mitte([0, 0], T0), c1 = mitte(E, T1);
+  s.hin = [hin(c1, [x1, c1[1]], 3, `Ecke First ${ecke.first}`, -2), hin(c0, [x1, c0[1]], 3, `Ecke Traufe ${ecke.traufe}`)];
   s.winkel = [];
   const links = gespiegelt(s, 'Seitenteil links', 4);
   bleche.push(s, links);
@@ -202,29 +288,19 @@ export function verkleidung(w) {
   d.kant = legen.flatMap(([f, l, an]) => [{ p: [f(0, 0), f(l, 0)], hinten: true }, { p: [f(0, -D_TIEF), f(l, -D_TIEF)], hinten: true }, ...(an ? [0, l].map(x => ({ p: [f(x, -3), f(x, 1 - D_TIEF)], hinten: true })) : [])]);
   d.niete = legen.filter(l => l[2]).flatMap(([f, l]) => [-LASCHE / 2, l + LASCHE / 2].map(x => f(x, -D_TIEF / 2)));
   d.loch = d.niete;
-  const mx = qB / 2, my = qT / 2; d.loecher = []; // fertiges Loch und Ausschnitt (rundum 12 kleiner, das Blech wird aufgebördelt)
-  const passt = (bx, by) => { if (bx > B - 60 || by > D - 60) throw new Error('Das Loch ist zu groß für die Abdeckung.'); };
-  const kreis = (x, y, rr) => { if (rr <= BOERDEL + 5) throw new Error('Das Loch ist zu klein zum Aufbördeln.'); d.loecher.push({ x, y, r: rr }); };
-  if (w.lochform === 'eckig') {
-    const [lb, lt, lr] = [w.lochB, w.lochT, w.lochR].map(x => x * 10); passt(lb, lt);
-    if (lr * 2 > Math.min(lb, lt)) throw new Error('Der Radius der Ecken ist zu groß für das Loch.');
-    if (lr <= BOERDEL + 3) throw new Error('Zum Aufbördeln muss der Radius der Ecken mindestens 1,6 cm haben.');
-    d.loecher.push({ x: mx, y: my, b: lb, t: lt, r: lr });
-  } else {
-    const n = w.lochform === 'mehrere' ? w.anzahl : 1, ab = n > 1 ? w.abstand * 10 : 0, rr = w.loch * 5;
-    if (!Number.isInteger(n) || n > 6) throw new Error('Anzahl Löcher: eine ganze Zahl bis 6.');
-    if (w.lochform === 'mehrere' && n < 2) throw new Error('Für ein einzelnes Loch bitte „rund, ein Loch“ wählen.');
-    if (n > 1 && ab < 2 * rr + 30) throw new Error('Die Löcher liegen zu nah beieinander, dazwischen müssen mindestens 3 cm bleiben.');
-    const quer = B >= D - 2 * FALZ; passt(quer ? (n - 1) * ab + 2 * rr : 2 * rr, quer ? 2 * rr : (n - 1) * ab + 2 * rr);
-    for (let i = 0; i < n; i++) { const v = (i - (n - 1) / 2) * ab; kreis(mx + (quer ? v : 0), my + (quer ? 0 : v), rr); }
-  }
-  d.mass = [m([-r, 0], [-r, qT], qT, 3), m([0, -r], [qB, -r], qB, -3), m([-r, -r], [qB + r, -r], qB + 2 * r, -6), m([-r, -r], [-r, qT + r], qT + 2 * r, 6), m([qB + r, qT], [qB + r, qT + D_TIEF], D_TIEF, -3), m([qB + r, qT + D_TIEF], [qB + r, qT + r], D_UM, -3, 1)];
-  const l1 = d.loecher[0];
-  d.hin = [hin([l1.x + (l1.b ? l1.b / 2 : l1.r), l1.y], [qB + r, l1.y], 4, l1.b ? `Loch ${text1(l1.b)} x ${text1(l1.t)}, R ${text1(l1.r)}` : `Loch Ø ${text1(2 * l1.r)}`), hin([l1.x + (l1.b ? l1.b / 2 : l1.r) - BOERDEL, l1.y - 1], [qB + r, l1.y], 4, 'innen 12 kleiner schneiden', -2), hin(d.niete[1], [qB + r, 0], 4, '1 Niete je Ecke')];
+  // fertiges Loch und Ausschnitt (rundum 12 kleiner, das Blech wird aufgebördelt). Mitte ab Kantlinie links und vorne
+  const loecher = loecherVon(w), f0 = lochFehler(loecher, w.breite, w.tiefe), sx = (qB - stein[0]) / 2, sy = (qT - stein[1]) / 2;
+  if (f0) throw new Error(f0);
+  d.loecher = loecher.map(l => ({ x: sx + l.x * 10, y: sy + l.y * 10, ...(l.art === 'eckig' ? { b: l.b * 10, t: l.t * 10, r: l.r * 10 } : { r: l.d * 5 }) }));
+  const reihe = (i) => d.loecher.map(l => l[i]).sort((a, b) => a - b).filter((v, n, a) => !n || v - a[n - 1] > 0.5), rx = reihe('x'), ry = reihe('y'), ab = (n) => 3 + 3 * n;
+  d.mass = [...rx.map((v, n) => m([0, qT + r], [v, qT + r], v, ab(n))), ...ry.map((v, n) => m([-r, 0], [-r, v], v, ab(n))),
+    m([-r, 0], [-r, qT], qT, ab(ry.length)), m([0, -r], [qB, -r], qB, -3), m([-r, -r], [qB + r, -r], qB + 2 * r, -6), m([-r, -r], [-r, qT + r], qT + 2 * r, ab(ry.length + 1)), m([qB + r, qT], [qB + r, qT + D_TIEF], D_TIEF, -3), m([qB + r, qT + D_TIEF], [qB + r, qT + r], D_UM, -3, 1)];
+  d.hin = [...d.loecher.map((l, n) => ({ l, n })).sort((a, b) => b.l.y - a.l.y || a.l.x - b.l.x).map(({ l, n }, i, a) => hin([l.x + (l.b ? l.b / 2 : l.r), l.y], [qB + r, qT / 2], 4, `${a.length > 1 ? `Loch ${n + 1}: ` : 'Loch '}${lochName(loecher[n])}`, a.length - 1 - 2 * i)), hin(d.niete[1], [qB + r, 0], 4, '1 Niete je Ecke')];
+  if (!loecher.length) hinweise.push('Abdeckung ohne Loch.');
   bleche.push(d);
   for (const q of bleche) if (kreuzt(q.kontur)) throw new Error(`Die Maße passen nicht zusammen: Der Umriss von ${q.name} überschneidet sich.`);
   hinweise.push(`Kaminfix je Seite 2 Streifen: 5 cm von den Außenkanten, 5 cm von oben, 15 cm von unten.`, `Kiemen: Vorder- und Rückteil je ${kiemen(B).n}, Seitenteile je ${kiemen(D).n}, 30 breit, 30 Abstand.`, 'Abstand zum Blech: vorne und seitlich 50 mm, hinten 70 mm.');
-  return { teil: 'verkleidung', bleche, hinweise, m: { A, B, D, stein, L1, L2, S0, S1, ZT, kv, kh, ks0: ks(0), qB, qT } };
+  return { teil: 'verkleidung', bleche, hinweise, m: { A, B, D, stein, gemessen: ZT - nullpunkt, L1, L2, S0, S1, ZT, kv, kh, ks0: ks(0), qB, qT } };
 }
 export const ziegelkaminRechnen = (w) => {
   const fehlt = zkFehlt(w);

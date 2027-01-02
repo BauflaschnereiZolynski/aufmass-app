@@ -12,11 +12,11 @@ export const zuschnitt = (s) => [0, 1].map(i => { const q = s.kontur.map(p => p[
 function zeilen(e, w) {
   const m = e.m, grad = (x) => `${Math.ceil(x - 1e-6)}°`;
   if (e.teil === 'verkleidung') return [
-    `Kaminstein ${z1(w.breite)} x ${z1(w.tiefe)} cm, Dach ${z1(w.neigung)}°. Außen ${z1(m.B / 10)} breit, ${z1(m.D / 10)} tief (Seitenteil). Oben 19 nach außen, 46 nach unten, Ecken stumpf.`,
+    `Kaminstein ${z1(w.breite)} x ${z1(w.tiefe)} cm, Dach ${z1(w.neigung)}°. Außen ${z1(m.B / 10)} breit, ${z1(m.D / 10)} tief (Seitenteil).${w.gemessen > 0 ? ` Vorne gemessen ${z1(w.gemessen)} cm.` : ''} Oben 19 nach außen, 46 nach unten, Ecken stumpf.`,
     'Seitenteil 17 um die Ecke, 13 zurück. Vorder- und Rückteil hängen mit 15 ein. Unten 20 mit 35° nach innen, Umschlag 15. Abdeckung 50, unten 15 mit 125°.'];
   return [
-    `Kaminstein ${z1(w.breite)} x ${z1(w.tiefe)} cm, Dach ${z1(w.neigung)}°, rundum ${z1(w.daemmung * 10)} mm Dämmung. Verwahrung ${z1(m.B / 10)} x ${z1(m.tief / 10)} cm. N1 ${z1(w.n1)}, K ${z1(w.k)} ${e.neben ? 'neben' : 'vor'} dem Kamin, V1 ${z1(w.v1)} cm, V2 ${z1(w.v2)}°.`,
-    `Biegewinkel: Nackenblech am Kamin ${grad(e.biegung.nacken)}, Brustblech am Kamin ${grad(e.biegung.brust)}, beide als Radius 30. Knick ${grad(e.biegung.knick)}${e.neben ? ', dort Quetschfalte nach hinten in der Aufkantung' : ' in Brust- und Seitenblech'}.` + (e.stoss ? ` Seitenbleche am Stoß ${e.UEB} mm ineinander stecken.` : '')];
+    `Kaminstein ${z1(w.breite)} x ${z1(w.tiefe)} cm, Dach ${z1(w.neigung)}°, ${w.zugabe > 0 ? `${z1(w.daemmung * 10)} mm Dämmung, Zugabe ${z1(w.zugabe * 10)} je Seite` : `rundum ${z1(w.daemmung * 10)} mm Dämmung`}. Verwahrung ${z1(m.B / 10)} x ${z1(m.tief / 10)} cm. N1 ${z1(w.n1)}, K ${z1(w.k)} ${e.neben ? 'neben' : 'vor'} dem Kamin, V1 ${z1(w.v1)} cm, V2 ${z1(w.v2)}°.`,
+    `Biegewinkel: Nackenblech am Kamin ${grad(e.biegung.nacken)}, Brustblech am Kamin ${grad(e.biegung.brust)}, beide als Radius 30. Knick ${grad(e.biegung.knick)}${e.neben ? ', dort Quetschfalte nach hinten in der Aufkantung' : ' in Brust- und Seitenblech'}.` + (e.stoss ? ` Seitenbleche am Stoß ${e.UEB} mm ineinander stecken.` : '') + (w.stuetz > 0 ? ` Stützlatte: Oberkante ${z1(w.stuetz)} cm ab Kaminstein hinten.` : '')];
 }
 
 /** Bleche in Spalten anordnen: [[Blech unten, Blech darüber], ...]. Liefert Elemente und Rahmen */
@@ -60,8 +60,8 @@ export function ziegelkaminSeiten(d) {
   const e = d.ergebnis, art = (...t) => e.bleche.filter(s => t.some(x => s.name.startsWith(x))), seite = (name, bleche, text, oben) => (ctx) => blechSeite(ctx, name, bleche, text, LINIEN(oben, bleche.some(s => s.falt.length)), !e.stoss), m = e.m, hin = (t) => e.hinweise.filter(x => t.test(x)).join(' ');
   if (e.teil === 'verkleidung') return [
     seite('Kaminverkleidung: Vorder- und Rückteil', art('Vorder', 'Rück'), `Je 1 Stück. Seitlich 15 nach außen umschlagen, in die 13 vom Seitenteil einhängen. Kiemen je ${kiemen(m.B).n}, 30 breit, 30 Abstand, 12,5 unter der oberen Kantung. ${hin(/Abstand zum/)}`, ''),
-    seite('Kaminverkleidung: Seitenteile', art('Seiten'), `Um die Ecke 17, dann 13 zurück. Kiemen je ${kiemen(m.D).n}, 30 breit, 30 Abstand, 12,5 unter der oberen Kantung. ${hin(/Kaminfix/)}`, ''),
-    seite('Kaminverkleidung: Abdeckung', art('Abdeckung'), 'Ohne Gefälle. 50 nach unten, 15 mit 125° nach innen. Lasche 15 in der Ecke nach innen, je Ecke 1 Niete. Loch rundum 12 kleiner ausschneiden und aufbördeln.', 'hinten')];
+    seite('Kaminverkleidung: Seitenteile', art('Seiten'), `Um die Ecke 17, dann 13 zurück. Kiemen je ${kiemen(m.D).n}, 30 breit, 30 Abstand, 12,5 unter der oberen Kantung. Untere Ecken: Länge des schrägen Schnitts auf der Kantlinie gemessen. ${hin(/Kaminfix/)}`, ''),
+    seite('Kaminverkleidung: Abdeckung', art('Abdeckung'), 'Ohne Gefälle. 50 nach unten, 15 mit 125° nach innen. Lasche 15 in der Ecke nach innen, je Ecke 1 Niete. Löcher rundum 12 kleiner ausschneiden und aufbördeln, die Maße gelten für das fertige Loch.', 'hinten')];
   const fertig = zeilen(e, d.werte)[1], art2 = e.stoss ? [seite('Kaminverwahrung Ziegeldach: Seitenbleche links', art('Seitenblech links'), `Unteres Blech am Stoß oben 145, oberes 140: Das obere steckt im unteren, Überdeckung ${e.UEB} mm. ${hin(/Stöße/)} Wasserfalz 20 nach oben umlegen.`, 'First'), seite('Kaminverwahrung Ziegeldach: Seitenbleche rechts', art('Seitenblech rechts'), 'Spiegelbildlich zu links.', 'First')]
     : [seite('Kaminverwahrung Ziegeldach: Seitenbleche', art('Seiten'), 'Wasserfalz 20 nach oben umlegen. Vorn 20 nach hinten umschlagen.' + (e.neben ? ' Quetschfalte am Knick nach hinten legen.' : ''), 'First')];
   return [...art2, seite('Kaminverwahrung Ziegeldach: Nackenblech', art('Nacken'), fertig + ' Falz zur Seite 6,5 + 6,5 (liegt oben).', 'First'), seite('Kaminverwahrung Ziegeldach: Brustblech', art('Brust'), `Falz zur Seite 6,5, das Seitenblech liegt mit 13 darüber. ${hin(/Auflage|aufliegen/)} ${hin(/Zwischenlatten/)}`, 'First')];
