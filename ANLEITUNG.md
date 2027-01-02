@@ -237,3 +237,12 @@ Kantteil zeichnen (Korrekturstift) oder Detail einsetzen und anpassen, markieren
 
 ## Fassung 90 (02.01.2027)
 - **Kaminverwahrung Ziegeldach:** N2 (Winkel Nackenblech) ist mit der Dachneigung vorausgefüllt und folgt ihr, bis es von Hand geändert wird. Ein anderer Winkel ist ein seltener Sonderfall mit eigenen Maßen und Details, die App rechnet ihn nicht. Radius 30 hinten ist Standardmaß.
+
+## Fassung 91 (02.01.2027)
+- **Kaminverwahrung Ziegeldach fragt die Lattung ab:** Maß A (Kaminstein vorne bis Unterkante der nächsten Latte), Maß B (Kaminstein hinten bis Oberkante der ersten Latte, aus der Lattweite vorausgefüllt) und ob auf der Latte vor dem Kamin noch ein Ziegel liegt. Alles auf der Dachfläche ab Kaminstein ohne Dämmung gemessen. K, N1, V1 und V2 rechnet die App daraus. Von Hand geänderte Werte bleiben stehen. Feld leeren und verlassen: Die App rechnet wieder. VERALTET: K, N1, V1 und V2 selbst messen (Fassung 89).
+- **Regeln dahinter:** V1 = 40 cm ab Knick bei Lattweite 34,5 (14 cm auf dem Ziegel, unter 22° 15 cm, unter 15° 20 cm). V2 = Dachneigung minus 9°. N1 bis Oberkante Latte. Bliebe weniger als ein halber Ziegel, wird das Blech länger und die App nennt die Lage der Stützlatte. Gerechnet für Ziegel 42 cm lang (Erlus E 58 S).
+- **Dämmung** 20 mm, Zugabe 22,5 mm je Seite wie bisher. Feste Maße sind zugeklappt.
+- **Kaminverkleidung, Höhe:** Gemessen wird vorne vom Knick (senkrechte Fläche auf Dachfläche) bis Oberkante Kamin. Vorder-, Seiten- und Rückteil rechnet die App. Die Abdeckung liegt auf der Oberkante Kamin auf.
+- **Kaminverkleidung, Löcher:** Runde und eckige Löcher in der Draufsicht aufziehen, verschieben, mischen (höchstens 6). Lage als Maß ab Kaminstein links und vorne. Die App meldet Löcher über dem Rand oder mit weniger als 3 cm Abstand.
+- **Kaminverkleidung, untere Ecken (Entwurf V7):** Vorder- und Rückteil 45° durch den Kreuzungspunkt der Kantlinien. Seitenteil mit schrägen Schnitten je Dachneigung (35°: Traufe 85, First 35). VERALTET: die Ausklinkungen aus Entwurf V5. Bei steilem Dach liegen Vorder- und Rückteil auf Höhe der Ecken vom Seitenteil.
+- Baustein: `js/ziegelkamindialog.js` (Fenster, Skizze, Löcher einzeichnen).

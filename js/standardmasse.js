@@ -21,7 +21,7 @@ export const QUELLEN = {
     um: ['S', '25 mm, 30.12.2026'], rueck: ['S', 'Entwurf V7, 30.12.2026'], gef: ['S', '5° Gefälle nach innen'], leiste: ['S', '25 mm, 30.12.2026'], luft: ['S', '10 mm Luft am geraden Stoß'],
     anschluss: ['R', 'Klempnerfachregel, Tabelle 16, seitlicher Anschluss'], max: ['S', 'selten über 5,5 m, 30.12.2026'], maxEck: ['R', 'Klempnerfachregel, Tabelle 19'], last: ['R', 'Barth, Konstruktionshilfe Mauerabdeckungen, Schraube 20 mm von vorn'],
   },
-  ziegelkamin: { daemmung: ['S', 'Verwahrung rundum 22,5 mm, Verkleidung rundum 20 mm, 02.01.2027'], streifen: ['S', 'Kaminfix statt Latten, je Seite 20 mm, 02.01.2027'], lattweite: ['A', 'Erlus E 58 S, 33,5 bis 35,5 cm'] },
+  ziegelkamin: { daemmung: ['S', 'rundum 20 mm, 02.01.2027'], zugabe: ['S', 'Verwahrung = Kaminstein + 45 mm, 02.01.2027'], streifen: ['S', 'Kaminfix statt Latten, je Seite 20 mm, 02.01.2027'], lattweite: ['A', 'Erlus E 58 S, 33,5 bis 35,5 cm'] },
   kamin: { auf: ['S', 'Anschlusshöhe 150 mm, 25.12.2026'], ueber: RZ, abfall: RZ, wasserfalz: ['S', '20 mm, 25.12.2026'], einhang: RZ, umschlag: KME, radius: ['S', '90 mm, nie unter 80'] },
 };
 
