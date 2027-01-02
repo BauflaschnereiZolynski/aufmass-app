@@ -357,6 +357,17 @@ p.kantHinweisZeile { max-width: none; margin: 8px 0; }
 #etMasse, #atMasse { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .etMass { position: absolute; width: 70px; height: 34px; min-height: 0; padding: 0 4px; margin: 0; box-sizing: border-box; pointer-events: auto; text-align: center; font-size: 16px; font-weight: 600; color: #1f3a5f; background: #fff; border: 1.5px solid #2f6fb3; border-radius: 8px; }
 .etMass.fehlt { background: #fff6d6; border-style: dashed; }
+.etMass.gerechnet::placeholder { color: #7b8796; font-weight: 400; opacity: 1; }
+#etMasse.stift .etMass { pointer-events: none; }
+.etMass[hidden] { display: none; }
+.etKante { display: flex; align-items: center; gap: 4px 8px; padding: 6px; border-left: 4px solid transparent; border-bottom: 1px solid var(--rand); }
+.etKante.aktiv { border-left-color: #d97706; background: #fff8ec; }
+.etKante b { flex: 1 1 0; min-width: 0; font-size: 14px; }
+.etKante select { width: auto; flex: 0 0 118px; }
+.etKante label { display: flex; align-items: center; gap: 4px; font-size: 14px; }
+.etKante label { flex-direction: row-reverse; }
+.etKante input { width: 62px; margin: 0; padding: 4px; text-align: center; }
+.schabGruppe { grid-column: 1 / -1; margin: 8px 0 0; font-size: 15px; color: var(--blau); }
 .etMass:focus { outline: 3px solid #9cc3ee; z-index: 1; }
 .stdLeiste { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 0 0; font-size: 14px; color: #555b66; }
 .stdLeiste[hidden], .stdLeiste [hidden] { display: none; }

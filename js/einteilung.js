@@ -6,6 +6,7 @@
 
 import { FALZE, falzvorlage } from './falze.js';
 import { kaminFeld } from './kaminblech.js';
+import { FASSADE, fassadeFuer, fassadeVorschlag } from './fassadendetails.js';
 
 const GRAD = Math.PI / 180, EPS = 0.5;
 export const BAENDER = [500, 600, 650, 670];
@@ -48,6 +49,8 @@ export function einteilungFehlt(w) {
   }
   if (!pos(w.band)) f.push('Band');
   if (w.lage === 'linie' && !Number.isFinite(w.linie)) f.push('Lage der festen Linie');
+  if (w.zeichnen && !w.skizze) return [...f, 'Umriss'];
+  if (w.skizze) for (const i of w.skizze.offen || []) f.push(`Maß an Kante ${i + 1}`);
   (w.oeffnungen || []).forEach((o, i) => { if (![o.x, o.y].every(Number.isFinite) || !pos(o.b) || !pos(o.h)) f.push(`Maße von ${EINBAUTEN[o.art]} ${i + 1}`); });
   return f;
 }
@@ -67,28 +70,54 @@ export function raender(w) {
   const liste = pts.map((p, i) => {
     const q = pts[(i + 1) % pts.length], dx = q[0] - p[0], dy = q[1] - p[1];
     const art = Math.abs(dy) <= Math.abs(dx) * 0.01 ? (dx > 0 ? 'unten' : 'oben') : Math.abs(dx) <= Math.abs(dy) * 0.01 ? 'seite' : 'schraeg';
-    const name = { unten: fassade ? 'Sockel' : 'Traufe', oben: fassade ? 'Oberkante' : 'First', seite: fassade ? 'Seitenrand' : 'Ortgang', schraeg: 'Schräger Rand' }[art];
+    const name = { unten: fassade ? (w.ansicht === 'gaube' ? 'Unterkante' : 'Sockel') : 'Traufe', oben: fassade ? 'Oberkante' : 'First', seite: fassade ? 'Seitenrand' : 'Ortgang', schraeg: 'Schräger Rand' }[art];
     return { key: 'k' + i, p, q, art, name };
   });
   // Am Kamin mit Anschlussblechen gibt es unten keinen eigenen Wandanschluss mehr
   (w.oeffnungen || []).forEach((o, i) => !(o.art === 'kamin' && !fassade && o.bleche && o.bleche.hinten !== 'ohne') && liste.push({ key: `o${i}u`, p: [o.x + o.b, o.y], q: [o.x, o.y], art: 'oben', name: `${EINBAUTEN[o.art]} ${i + 1}, Unterkante`, oeffnung: true }));
   return liste;
 }
-/** Falzdetails, die an diesem Rand möglich sind. Grat und Fassade fehlen, bis Stefan die Papierprobe gemacht hat. */
+export const detailName = (d) => (FALZE[d] || FASSADE[d]).name;
+/** "Traufe: Traufabschlüsse", aber nicht "First: First, ..." */
+export const randName = (r, d) => (!d ? r.name : detailName(d).startsWith(r.name) ? detailName(d) : `${r.name}: ${detailName(d)}`);
+const grat = (r) => r.art === 'schraeg' && r.q[0] < r.p[0]; // die Fläche liegt unter dem schrägen Rand
+/** Details, die an diesem Rand möglich sind. v88: Fassade nach den geprüften Entwürfen, Grat am schrägen Rand */
 export function detailsFuer(rand, w) {
-  if (istFassade(w)) return [];
-  return rand.oeffnung ? ['wand'] : rand.art === 'unten' ? ['traufe'] : rand.art === 'oben' ? ['wand', 'vorgekantet', 'einlaufend'] : [];
+  if (istFassade(w)) return fassadeFuer(rand);
+  return rand.oeffnung ? ['wand'] : rand.art === 'unten' ? ['traufe'] : rand.art === 'oben' ? ['vorgekantet', 'einlaufend', 'wand'] : grat(rand) ? ['grat'] : [];
+}
+/** v88 (Stefan, 01.01.2027): Die App vergibt die Details an den Rändern selbst. Was er antippt und ändert, steht in w.eigen und bleibt. */
+export function detailsVorschlagen(w) {
+  if (!w.auto) return;
+  const xs = umriss(w).map(p => p[0]), L = Math.min(...xs), R = Math.max(...xs);
+  for (const r of raender(w)) {
+    if (w.eigen?.[r.key]) continue;
+    const aussen = Math.abs(r.p[0] - L) < 1 || Math.abs(r.p[0] - R) < 1;
+    const d = istFassade(w) ? fassadeVorschlag(r, w, aussen) : r.oeffnung ? (w.oeffnungen[parseInt(r.key.slice(1))].art === 'fenster' ? '' : 'wand') : { unten: 'traufe', oben: 'vorgekantet', schraeg: grat(r) && geht('grat', w, r) ? 'grat' : '' }[r.art] || '';
+    if (d) w.details[r.key] = d; else delete w.details[r.key];
+  }
+}
+/** Gibt es dieses Falzdetail an diesem Rand bei dieser Neigung? Sonst wird es nicht vorgeschlagen */
+const geht = (form, w, r) => { try { detailWerte(form, w.neigung, r); return true; } catch { return false; } };
+/** Grat zur Traufe im Grundriss aus dem Winkel des Randes in der Dachfläche */
+const gratBeta = (r, neigung) => Math.round(Math.atan(Math.abs((r.q[1] - r.p[1]) / (r.q[0] - r.p[0])) * Math.cos(neigung * GRAD)) / GRAD * 10) / 10;
+/** Alle Falzdetails einer Dachfläche mit ihren Maßen, jedes einmal */
+export function detailListe(w) {
+  const m = new Map();
+  if (!istFassade(w)) for (const r of raender(w)) { const form = w.details?.[r.key]; if (FALZE[form]) try { const v = detailWerte(form, w.neigung, r); m.set(JSON.stringify(v), v); } catch { /* Neigung für dieses Detail nicht möglich */ } }
+  return [...m.values()];
 }
 /** Maße für falzvorlage(): Standard, die Neigung der Fläche und eine Aufkantung, die für diese Neigung hoch genug ist */
-export function detailWerte(form, neigung) {
-  const werte = { form, ...FALZE[form].standard, ...(form === 'traufe' ? {} : { neigung }) };
+export function detailWerte(form, neigung, rand = null) {
+  const werte = { form, ...FALZE[form].standard, ...(form === 'traufe' ? {} : { neigung }), ...(form === 'grat' && rand ? { beta: gratBeta(rand, neigung) } : {}) };
   for (;;) {
     try { falzvorlage(werte); return werte; } catch (e) { if (!/zu niedrig/.test(e.message) || werte.auf >= 400) throw e; werte.auf += 10; }
   }
 }
 // Zugabe in der Scharlänge, die das Detail braucht
-function detailZugabe(form, w) {
-  try { const d = detailWerte(form, w.neigung); return form === 'traufe' ? d.traufe : d.auf + (d.rueck || 0); } catch { return 0; }
+function detailZugabe(form, w, rand) {
+  if (FASSADE[form]) return FASSADE[form].zugabe;
+  try { const d = detailWerte(form, w.neigung, rand); return form === 'traufe' ? d.traufe : d.auf + (d.rueck || 0); } catch { return 0; }
 }
 
 const schneiden = (a, b, c, d) => { const s = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return s(a, b, c) * s(a, b, d) < -1e-6 && s(c, d, a) * s(c, d, b) < -1e-6; };
@@ -216,7 +245,7 @@ export function einteilen(w0) {
   const zugaben = new Map(), zugabe = (key, oben) => { const k = key + oben; if (!zugaben.has(k)) zugaben.set(k, zugabeRechnen(key, oben)); return zugaben.get(k); };
   const zugabeRechnen = (key, oben) => {
     if (key[0] === 'q') { const f = einbauten[parseInt(key.slice(1))]; return oben ? f.unterlage + f.einhang : f.umschlag; }
-    const form = w.details[key]; return (form ? detailZugabe(form, w) : (oben ? w.zugOben : w.zugUnten) || 0) / Math.max(0.2, Math.cos(winkel[key] || 0)); };
+    const form = w.details[key]; return (form ? detailZugabe(form, w, rand.find(r => r.key === key)) : (oben ? w.zugOben : w.zugUnten) || 0) / Math.max(0.2, Math.cos(winkel[key] || 0)); };
   // zusammenhängende Zellen eines Streifens sind eine Schar
   const scharen = [];
   for (let i = 1; i < falze.length; i++) {

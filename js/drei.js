@@ -4,6 +4,7 @@
 
 import { bogenPunkte } from './kaminkeil.js';
 import { bankFlaechen } from './fensterbank.js';
+import { ziegelkaminFlaechen } from './ziegelkaminbild.js';
 
 const GRAD = Math.PI / 180;
 const kreuz2 = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -55,8 +56,8 @@ function schneiden(poly, g) {
 function netzAusFlaechen(flaechen) {
   const netz = { tri: [], kanten: [] };
   for (const f of flaechen) {
-    for (let i = 1; i < f.length - 1; i++) netz.tri.push([f[0], f[i], f[i + 1]]);
-    f.forEach((p, i) => netz.kanten.push([p, f[(i + 1) % f.length]]));
+    for (let i = 1; i < f.length - 1; i++) netz.tri.push(Object.assign([f[0], f[i], f[i + 1]], f.farbe ? { farbe: f.farbe } : {})); // v89: eigene Farbe für Kaminstein, Ziegel, Dämmung
+    if (!f.glatt) f.forEach((p, i) => netz.kanten.push([p, f[(i + 1) % f.length]]));
   }
   return netz;
 }
@@ -66,6 +67,9 @@ export function bankNetz(werte) {
   const hoch = werte.ausladung + werte.tropfkante + werte.hinten + 2 * werte.seite, lang = Math.min(werte.laenge, 3.5 * hoch);
   return { ...netzAusFlaechen(bankFlaechen({ ...werte, laenge: lang })), kurz: lang < werte.laenge };
 }
+
+/** v89: Kamin im Ziegeldach, Verwahrung oder Verkleidung */
+export const ziegelkaminNetz = (werte) => netzAusFlaechen(ziegelkaminFlaechen(werte));
 
 /** Kaminkeil: die Abwicklung d (aus kaminkeil()) an den vier Kantlinien in den Raum falten */
 export function keilNetz(d, links) {
@@ -138,14 +142,14 @@ export function netzZeichnen(canvas, netz, farbe, gier, nick) {
   };
   const [r0, g0, b0] = hex(farbe), licht = [-0.35, -0.5, 0.79];
   for (const t of netz.tri) {
-    const [a, b, c] = t.map(bildschirm);
+    const [a, b, c] = t.map(bildschirm), [r, g, bl] = t.farbe ? hex(t.farbe) : [r0, g0, b0];
     const fl = kreuz2(a, b, c);
     if (Math.abs(fl) < 1e-6) continue;
     let nrm = kreuz3([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
     const l = Math.hypot(...nrm) || 1;
     nrm = nrm.map(x => x / l * (nrm[2] < 0 ? -1 : 1)); // beide Seiten des Blechs sind sichtbar
     const hell = 0.5 + 0.5 * Math.max(0, nrm[0] * licht[0] + nrm[1] * licht[1] + nrm[2] * licht[2]);
-    const farbwert = (255 << 24) | (Math.round(b0 * hell) << 16) | (Math.round(g0 * hell) << 8) | Math.round(r0 * hell);
+    const farbwert = (255 << 24) | (Math.round(bl * hell) << 16) | (Math.round(g * hell) << 8) | Math.round(r * hell);
     const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))), x1 = Math.min(W - 1, Math.ceil(Math.max(a[0], b[0], c[0])));
     const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))), y1 = Math.min(H - 1, Math.ceil(Math.max(a[1], b[1], c[1])));
     for (let y = y0; y <= y1; y++) {

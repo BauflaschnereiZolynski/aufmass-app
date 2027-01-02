@@ -1,9 +1,8 @@
 // v80: Plan, Haftenplan und Scharenliste zur Einteilung. Der Plan liefert dieselben Elemente wie kaminkeil.js, damit gehen
 // Blatt, PDF und DXF ohne eigenen Weg. Haftenplan und Liste sind eigene Seiten im PDF.
 
-import { einteilen, laibungen, meter, EINBAUTEN, MATERIAL, LAGEN } from './einteilung.js';
+import { einteilen, detailName, randName, laibungen, meter, EINBAUTEN, MATERIAL, LAGEN } from './einteilung.js';
 import { haften, haftenFehlt, lageText } from './haften.js';
-import { FALZE } from './falze.js';
 import { QUERFALZ } from './kaminblech.js';
 import { kaminSeiten } from './kaminblechbild.js';
 
@@ -53,12 +52,12 @@ export function einteilungsplan(w) {
   const linie = (p, q, ebene, mehr) => el.push({ typ: 'linie', ebene, punkte: [p, q], ...mehr });
   const text = (t, x, y, mehr = {}) => el.push({ typ: 'text', ebene: 'TEXT', x, y, text: t, winkel: 0, hoehe: H, ...mehr });
   const breite = (t, h = H) => t.length * h * 0.75;
-  const mass = (a, b, fest, t, quer, gesamt) => { // Maßlinie waagrecht bei y = fest oder senkrecht (quer) bei x = fest
+  const mass = (a, b, fest, t, quer, gesamt, kette) => { // Maßlinie waagrecht bei y = fest oder senkrecht (quer) bei x = fest
     const P = (l, v = 0) => (quer ? [fest + v, l] : [l, fest + v]), z = H * 0.35;
-    linie(P(a), P(b), 'MASSE');
-    for (const l of [a, b]) linie(quer ? [fest - z, l - z] : [l - z, fest - z], quer ? [fest + z, l + z] : [l + z, fest + z], 'MASSE');
+    linie(P(a), P(b), 'MASSE', { kette });
+    for (const l of [a, b]) linie(quer ? [fest - z, l - z] : [l - z, fest - z], quer ? [fest + z, l + z] : [l + z, fest + z], 'MASSE', { kette });
     const eng = !quer && breite(t) > b - a, m = (a + b) / 2;
-    text(t, quer ? fest - H * 0.9 : m, quer ? m : eng ? fest - breite(t) / 2 - H * 0.4 : fest - H, { ebene: 'MASSE', gesamt, winkel: quer || eng ? Math.PI / 2 : 0 });
+    text(t, quer ? fest - H * 0.9 : m, quer ? m : eng ? fest - breite(t) / 2 - H * 0.4 : fest - H, { ebene: 'MASSE', gesamt, kette, ...(kette && quer ? { hoehe: H * Math.max(0.5, Math.min(1, (b - a) * 1.1 / breite(t))) } : {}), winkel: quer || eng ? Math.PI / 2 : 0 });
   };
   for (const f of e.falzStuecke) linie([f.x, f.unten], [f.x, f.oben], 'KANTEN', { vorn: true });
   // Kaminbleche: beide Querfalze, die Nähte an den Kaminecken und der Gefällekeil
@@ -88,19 +87,27 @@ export function einteilungsplan(w) {
   for (const f of e.falze) linie([f, U - 0.4 * H], [f, y1 - 0.35 * H], 'MASSE');
   for (const k of ketten) mass(k.von, k.bis, y1, k.n > 1 ? `${k.n} x ${k.b}` : k.b);
   const eng = ketten.map(k => [k.n > 1 ? `${k.n} x ${k.b}` : k.b, k.bis - k.von]).filter(([t, b]) => breite(t) > b).map(([t]) => breite(t));
-  const y2 = y1 - Math.max(2.8 * H, ...eng.map(b => b + 1.2 * H));
+  let y2 = y1 - Math.max(2.8 * H, ...eng.map(b => b + 1.2 * H)), rechts = 0;
+  // v88: selbst gezeichnete Ansicht von Hand bemaßt: Kette mit allen Ecken und Öffnungen unten und rechts, in Metern
+  const stufen = (l) => [...new Set(l.map(v => Math.round(v)))].sort((a, b) => a - b).filter((v, i, a) => !i || v - a[i - 1] > 4);
+  if (w.skizze) {
+    const o = w.oeffnungen || [], kx = stufen([...xs, ...o.flatMap(q => [q.x, q.x + q.b])]), ky = stufen([...pts.map(p => p[1]), ...o.flatMap(q => [q.y, q.y + q.h])]);
+    if (kx.length > 2) { const t = kx.slice(1).map((x, i) => [kx[i], x, meter(x - kx[i])]); for (const [a, b, m] of t) mass(a, b, y2, m, false, null, true); y2 -= Math.max(2.8 * H, ...t.filter(([a, b, m]) => breite(m) > b - a).map(([, , m]) => breite(m) + 1.2 * H)); }
+    if (ky.length > 2) { rechts = 3.4 * H; ky.slice(1).forEach((y, i) => mass(ky[i], y, R + rechts + 0.6 * H, meter(y - ky[i]), true, null, true)); }
+  }
   mass(L, R, y2, `${meter(R - L)} m`, false, 'breite'); // gesamt: Im Fenster steht dort ein Feld zum Ändern (v82)
   mass(U, O, L - 2.2 * H, `${meter(O - U)} m`, true, 'hoehe');
   // Ränder mit Detail, außerhalb der Fläche
   const fuss = [];
   for (const r of e.raender) {
     const d = w.details?.[r.key];
-    if (r.oeffnung) { if (d) fuss.push(`${r.name}: ${FALZE[d].name}`); continue; }
-    if (r.art === 'unten') { text(r.name + (d ? ': ' + FALZE[d].name : ''), (r.p[0] + r.q[0]) / 2, y2 - 2.8 * H); continue; }
+    if (r.oeffnung) { if (d) fuss.push(`${r.name}: ${detailName(d)}`); continue; }
+    if (r.art === 'unten') { text(randName(r, d), (r.p[0] + r.q[0]) / 2, y2 - 2.8 * H, { rand: true }); continue; }
     const l = Math.hypot(r.q[0] - r.p[0], r.q[1] - r.p[1]), n = [(r.q[1] - r.p[1]) / l, -(r.q[0] - r.p[0]) / l], ab = (r.art === 'seite' && n[0] < 0 ? 4.8 : 1.3) * H;
     let g = Math.atan2(r.q[1] - r.p[1], r.q[0] - r.p[0]); if (g > Math.PI / 2 + 1e-6) g -= Math.PI; if (g <= -Math.PI / 2 + 1e-6) g += Math.PI;
-    const t = r.art === 'schraeg' ? '' : r.name + (d ? ': ' + FALZE[d].name : '');
-    if (t) text(t, (r.p[0] + r.q[0]) / 2 + n[0] * ab, (r.p[1] + r.q[1]) / 2 + n[1] * ab, { winkel: g });
+    const t = r.art === 'schraeg' && !w.skizze ? '' : r.art === 'schraeg' ? `${meter(l)} m, ${zahl(Math.abs(g) * 180 / Math.PI, 1).replace(',0', '')}°${d ? ', ' + detailName(d) : ''}` : randName(r, d);
+    const dazu = r.art === 'seite' && n[0] > 0 && r.p[0] > R - 1 && rechts ? rechts + 0.9 * H : 0, kurz = Math.min(1, l * 1.25 / breite(t)); // lange Namen an kurzen Rändern kleiner
+    if (t) text(t, (r.p[0] + r.q[0]) / 2 + n[0] * (ab + dazu), (r.p[1] + r.q[1]) / 2 + n[1] * (ab + dazu), { rand: true, winkel: g, ...(kurz < 1 && w.skizze ? { hoehe: H * Math.max(0.6, kurz) } : {}) });
   }
   const M = MATERIAL[e.w.material], h = haftenVon(e);
   // Festhaftbereich gestrichelt
@@ -110,7 +117,7 @@ export function einteilungsplan(w) {
     ...(h.punkte ? [`Haften Schatzer, höchstens ${h.max} mm Abstand${e.fassade ? '' : ', für PV ausgelegt'}: ${h.fest} Festhaften im Festhaftbereich (gestrichelt), ${h.schiebe} Schiebehaften`] : []), ...(fuss.length ? [fuss.join(', ')] : []),
     ...felder.map(f => `Kamin ${f.nr}: Querfalz ${zahl(f.o.y - f.y)} mm unter und ${zahl(f.y + f.h - f.o.y - f.o.h)} mm über dem Kamin (${QUERFALZ[f.ergebnis.quer]}), dazwischen ${f.ergebnis.bleche.length} Anschlussbleche`)];
   zeilen.forEach((t, i) => text(t, L - 6 * H, y2 - (5 + i * 1.7) * H, { links: true, hoehe: H * 0.85 }));
-  const rahmen = { minX: L - 6.4 * H, maxX: R + 3 * H, minY: y2 - (5.8 + zeilen.length * 1.7) * H, maxY: O + 2.4 * H };
+  const rahmen = { minX: L - 6.4 * H, maxX: R + 3 * H + rechts * 1.25, minY: y2 - (5.8 + zeilen.length * 1.7) * H, maxY: O + 2.4 * H };
   for (const t of el) if (t.links) rahmen.maxX = Math.max(rahmen.maxX, t.x + t.text.length * t.hoehe * 0.66);
   // Für die DXF kommen die Haften dazu: kurze Striche auf der Ebene ZUGABE, Festhaften als Kreuz
   const cad = [...el];

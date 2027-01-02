@@ -3,8 +3,9 @@
 // Alle Maße in mm, x nach rechts, y zum Bauteil (Wand, First) hin nach oben. Liefert dieselben Elemente wie kaminkeil.js.
 //
 // Quetschfalte an einer Aufkantung (Wand senkrecht, Dach fällt von ihr weg): Zwischen Dach und Wand bleiben am Falz 90° + Neigung,
-// flach sind es 180°. Das übrige Blech, 90° - Neigung, liegt doppelt. Erste Faltlinie bei 90° + Neigung ab der Dachfläche,
-// die zweite halbiert den Rest bis zur Wand.
+// flach sind es 180°. Das übrige Blech, 90° - Neigung, liegt doppelt. First und Grat: erste Faltlinie bei 90° + Neigung ab der Dachfläche,
+// die zweite halbiert den Rest. Wandanschluss (v88, Papierprobe 27.12.2026): erste Faltlinie auf der Kantlinie, zweite (90° - Neigung) / 2 darüber.
+// Traufe und Grat (v88): nach Stefans Skizze und Papierprobe vom 27.12.2026.
 //
 // Linien (Stefan 24.12.2026, für alle Schablonen): Blick auf die Oberseite, durchgezogen = nach vorne gelegt, gestrichelt = nach hinten.
 // Rot Kantung, blau Quetschfalte. Bezeichnungen stehen nie in der Zeichnung, sondern außerhalb.
@@ -16,10 +17,11 @@ const zahl = (w, stellen = 1) => w.toFixed(stellen).replace('.', ',').replace(/,
 const FALZMASSE = [['falz', 'Falzhöhe', 'mm'], ['um1', 'Oberfalz, erster Umschlag', 'mm'], ['um2', 'Oberfalz, zweiter Umschlag', 'mm'], ['unter', 'Unterfalz, Umschlag', 'mm']];
 const NEIGUNG = ['neigung', 'Dachneigung', '°', true];
 export const FALZE = {
-  traufe: { name: 'Schwäbische Traufe', felder: [...FALZMASSE, ['traufe', 'Traufumschlag und Radius', 'mm']], standard: { falz: 25, um1: 11, um2: 9, unter: 10, traufe: 25 } },
-  wand: { name: 'Wandanschluss Bündnerfalz', felder: [NEIGUNG, ...FALZMASSE, ['auf', 'Aufkantung an der Wand', 'mm'], ['loch', 'Lochdurchmesser am Einschnitt', 'mm'], ['rueck', 'Rückkantung oben', 'mm', true]], standard: { falz: 25, um1: 12, um2: 8, unter: 10, auf: 150, loch: 3, rueck: 25 } },
-  vorgekantet: { name: 'Falzabschluss vorgekantet', felder: [NEIGUNG, ...FALZMASSE, ['auf', 'Aufkantung', 'mm'], ['kuerzer', 'Oberfalz kürzer als die Aufkantung', 'mm']], standard: { falz: 25, um1: 12, um2: 8, unter: 10, auf: 60, kuerzer: 15 } },
-  einlaufend: { name: 'Falzabschluss einlaufend', felder: [NEIGUNG, ...FALZMASSE, ['auf', 'Aufkantung', 'mm'], ['kuerzer', 'Oberfalz kürzer als die Aufkantung', 'mm']], standard: { falz: 25, um1: 12, um2: 8, unter: 10, auf: 60, kuerzer: 15 } },
+  traufe: { name: 'Traufabschlüsse', felder: [...FALZMASSE, ['traufe', 'Traufumschlag', 'mm']], standard: { falz: 25, um1: 11, um2: 9, unter: 10, traufe: 25 } },
+  wand: { name: 'Wandanschluss', felder: [NEIGUNG, ...FALZMASSE, ['auf', 'Aufkantung an der Wand', 'mm'], ['loch', 'Lochdurchmesser am Einschnitt', 'mm'], ['rueck', 'Rückkantung oben', 'mm', true]], standard: { falz: 25, um1: 12, um2: 8, unter: 10, auf: 150, loch: 3, rueck: 25 } },
+  vorgekantet: { name: 'First, Falzabschluss vorgekantet', gruppe: 'First und Grat', felder: [NEIGUNG, ...FALZMASSE, ['auf', 'Aufkantung', 'mm'], ['kuerzer', 'Oberfalz kürzer als die Aufkantung', 'mm']], standard: { falz: 25, um1: 12, um2: 8, unter: 10, auf: 60, kuerzer: 15 } },
+  einlaufend: { name: 'First, Falzabschluss einlaufend', gruppe: 'First und Grat', felder: [NEIGUNG, ...FALZMASSE, ['auf', 'Aufkantung', 'mm'], ['kuerzer', 'Oberfalz kürzer als die Aufkantung', 'mm']], standard: { falz: 25, um1: 12, um2: 8, unter: 10, auf: 60, kuerzer: 15 } },
+  grat: { name: 'Grat, Falz stehend einlaufend', gruppe: 'First und Grat', felder: [NEIGUNG, ['beta', 'Grat zur Traufe im Grundriss', '°'], ...FALZMASSE, ['auf', 'Aufkantung an der Gratleiste', 'mm'], ['kuerzer', 'Oberfalz kürzer als die Aufkantung', 'mm']], standard: { beta: 45, falz: 25, um1: 12, um2: 8, unter: 10, auf: 60, kuerzer: 15 } },
 };
 export const falzName = (werte) => FALZE[werte?.form]?.name || 'Falz';
 
@@ -43,13 +45,14 @@ function seite(w, ober) {
 
   if (w.form === 'traufe') { // y = 0 ist das Scharende, bei a wird um die Traufe gekantet
     const a = w.traufe, r = 1.5, xl = -Math.sqrt(a * a - r * r);
-    Object.assign(s, { R: a + 10, oben: a + 65, unten: 0 });
-    zug([U, s.oben], [U, ober ? 0 : Math.min(1.8, a)], [ober ? U : f, 0], [0, 0]);
-    s.bogen.push({ m: [0, a], r: a, von: Math.PI + Math.asin(r / a), bis: 1.5 * Math.PI }, { m: [xl - r, a - r], r, von: 0, bis: Math.PI });
-    zug([xl - 2 * r, a - r], [xl - 2 * r - 2, 0], [-s.R, 0]);
+    const k = 6, sp = 2, xe = xl + sp, xr = xl - 2 * r - sp, auf = (x0, x1) => x0 + (x1 - x0) * k / (a - r); // v88: Ecke gerade, beide Spitzen k x k gekappt (Skizze 27.12.2026)
+    Object.assign(s, { R: a + 13, oben: a + 65, unten: 0 });
+    zug([U, s.oben], [U, ober ? 0 : Math.min(1.8, a)], [ober ? U : f, 0], [0, 0], [xe + k, 0], [auf(xe, xl), k], [xl, a - r]);
+    s.bogen.push({ m: [xl - r, a - r], r, von: 0, bis: Math.PI });
+    zug([xl - 2 * r, a - r], [auf(xr, xl - 2 * r), k], [xr - k, 0], [-s.R, 0]);
     knicke.forEach(u => kante(u, 0, s.oben));
     s.quer = { p: [[-s.R, a], [xl - r, a]], hinten: true };
-    s.kanten.push({ p: [[xl, a - r], [0, 0]], hinten: true }); // Sehne: hier wird der Viertelkreis abgekantet
+    s.kanten.push({ p: [[xl, a - r], [0, 0]], hinten: true }); // Sehne: hier wird die Ecke abgekantet
     s.hilfe = [[xl - r, a], [U, a]];
     return s;
   }
@@ -63,9 +66,10 @@ function seite(w, ober) {
     s.bogen.push({ m: [k, 0], r, von: Math.PI / 2, bis: 1.5 * Math.PI });
     knicke.forEach(u => { if (u > f) { kante(u, s.unten, -r); kante(u, r, s.oben); } else kante(u, s.unten, s.oben); });
     if (w.rueck) { zug([U, s.oben], [0, s.oben], [0, s.oben + w.rueck], [-s.R, s.oben + w.rueck]); s.kanten.push({ p: [[-s.R, s.oben], [0, s.oben]] }); }
-    falte(false, [0, 0], strahl(t, U, s.oben)); falte(true, [0, 0], strahl(t2, U, s.oben));
-    const z = strahl(t2, U, s.oben), l = Math.hypot(...z), v = ober ? -3 : 3; // 3 mm am Rand versetzt: am Oberfalz zum Dach, am Unterfalz zur Wand
-    s.zange = [[0, 0], z[0] < U ? [z[0] - v * l / s.oben, s.oben] : [U, Math.min(s.oben, z[1] + v)]];
+    const tw = Math.tan((45 - (w.neigung || 0) / 2) * GRAD); // v88: erste Falte auf der Kantlinie, zweite (90° - Neigung) / 2 darüber (Papierprobe 27.12.2026)
+    falte(false, [0, 0], [f, 0]); falte(true, [0, 0], strahl(tw, U, s.oben));
+    const z = strahl(tw, U, s.oben), v = ober ? -3 : 3; // 3 mm am Rand versetzt: am Oberfalz zum Dach, am Unterfalz zur Wand
+    s.zange = [[0, 0], z[0] < U ? [Math.min(U, z[0] - v), s.oben] : [U, Math.min(s.oben, z[1] + v)]];
     return s;
   }
   const h = w.auf, kopf = h - w.kuerzer;
@@ -90,13 +94,40 @@ function seite(w, ober) {
   return s;
 }
 
+/** Winkel am Grat. beta = Grat zur Traufe im Grundriss. Alle in Grad ab der Falzrichtung abwärts, unten = Schar traufseitig, oben = firstseitig */
+export function gratWinkel(neigung, beta) {
+  const a = neigung * GRAD, b = beta * GRAD, phi = 90 - Math.atan(Math.tan(b) / Math.cos(a)) / GRAD, gam = Math.atan(Math.tan(a) * Math.sin(b)) / GRAD;
+  const art = (grat, psi, rest) => ({ grat, psi, rest, falten: [90 + neigung, 90 + neigung + rest / 2, 90 + neigung + rest] });
+  return { phi, gam, kanten: Math.acos(Math.sin(a) * Math.cos(b)) / GRAD, unten: art(phi, 90 + gam, 180 - phi - gam - neigung), oben: art(180 - phi, 90 - gam, phi + gam - neigung) };
+}
+// Grat: links die Schar traufseitig mit Oberfalz, rechts firstseitig mit Unterfalz. Der Falz wird stehend zur Firstseite umgelegt.
+function gratSeite(w, ober) {
+  const f = w.falz, U = ober ? f + w.um1 + w.um2 : f + w.unter, h = w.auf, L = 62, unten = -62, t = Math.tan(w.neigung * GRAD), v = gratWinkel(w.neigung, w.beta)[ober ? 'unten' : 'oben'];
+  const d = (g, l) => [Math.sin(g * GRAD) * l, -Math.cos(g * GRAD) * l], [, m, k] = v.falten, gr = [-Math.sin(v.grat * GRAD) * L, -Math.cos(v.grat * GRAD) * L];
+  let n = [-gr[1] / L, gr[0] / L]; if (n[1] < 0) n = [-n[0], -n[1]];
+  const T = d(k, h / Math.sin(v.psi * GRAD)), K = d(k, (h - (ober ? w.kuerzer : 0)) / Math.sin(v.psi * GRAD)), M = d(m, f / Math.max(Math.sin(m * GRAD), Math.sin(v.rest / 2 * GRAD)));
+  const y1 = f * t, y = (u) => (2 * f - u) * t, hoch = [gr[0] + n[0] * h, gr[1] + n[1] * h], schnitt = [hoch, T, K, M, [f, y1], [U, y(U)], [U, unten]];
+  const s = { U, unten, maxU: Math.max(...schnitt.map(p => p[0])), oben: Math.max(...schnitt.map(p => p[1])), schnitt: [], bogen: [], gr, hoch, quer: { p: [[0, 0], gr] },
+    kanten: [{ p: [[0, unten], [0, 0]] }, { p: [[f, unten], [f, y1]], hinten: ober }, ...(ober ? [{ p: [[f + w.um1, unten], [f + w.um1, y(f + w.um1)]], hinten: true }] : [])],
+    falten: [{ p: [[0, 0], [f, y1]], hinten: ober }, { p: [[0, 0], M] }, { p: [[0, 0], K], hinten: true }], rand: [hoch, gr, [gr[0], unten], [U, unten]] };
+  schnitt.forEach((q, i) => { if (i && Math.hypot(q[0] - schnitt[i - 1][0], q[1] - schnitt[i - 1][1]) > 1e-6) s.schnitt.push([schnitt[i - 1], q]); });
+  return s;
+}
+
 function pruefen(w) {
   const fehlt = falzFehlt(w);
   if (fehlt.length) throw new Error('Es fehlt: ' + fehlt.join(', ') + '.');
   if (w.neigung > 60) throw new Error('Die Dachneigung muss zwischen 0 und 60° liegen.');
   if (w.form !== 'traufe' && Math.max(w.um1, w.unter) >= w.falz) throw new Error('Die Umschläge müssen kürzer sein als die Falzhöhe.');
-  if (w.form === 'traufe' && w.traufe < 5) throw new Error('Der Traufumschlag muss mindestens 5 mm haben.');
+  if (w.form === 'traufe' && w.traufe < 12) throw new Error('Der Traufumschlag muss mindestens 12 mm haben, sonst passt die gekappte Ecke nicht.');
   if (w.form === 'wand' && w.loch > Math.min(w.um1, w.unter)) throw new Error('Der Lochdurchmesser ist zu groß für die Umschläge.');
+  if (w.form === 'grat') {
+    if (w.neigung < 3) throw new Error('Der Gratfalz braucht mindestens 3° Dachneigung.');
+    if (w.beta < 10 || w.beta > 80) throw new Error('Der Winkel zwischen Grat und Traufe muss zwischen 10 und 80° liegen.');
+    const v = gratWinkel(w.neigung, w.beta), hoch = w.falz * Math.tan(w.neigung * GRAD) + w.kuerzer;
+    if (Math.min(v.unten.rest, v.oben.rest) < 5) throw new Error('Bei diesen Winkeln bleibt für die Quetschfalte kein Platz.');
+    if (w.kuerzer >= w.auf || hoch >= w.auf) throw new Error(`Die Aufkantung ist zu niedrig für diese Dachneigung: Nötig sind mehr als ${Math.ceil(hoch)} mm.`);
+  }
   if (w.form === 'vorgekantet' || w.form === 'einlaufend') {
     const t = Math.tan(w.neigung * GRAD), t2 = Math.tan((45 + w.neigung / 2) * GRAD), einl = w.form === 'einlaufend';
     const hoch = Math.max((einl ? w.falz + w.um1 + w.um2 : w.falz) * t + w.kuerzer, einl ? w.falz * t2 : 0);
@@ -117,7 +148,7 @@ function cadElemente(elemente) {
 /** Fertige Zeichnung beider Scharseiten: {elemente, rahmen, flaeche} in mm. flaeche = Rahmen ohne die Angaben darunter. */
 export function falzvorlage(w) {
   pruefen(w);
-  const el = [], H = 3.2, ab = 9, o = seite(w, true), n = seite(w, false), x2 = o.U + 14 + n.U;
+  const el = [], H = 3.2, ab = 9, grat = w.form === 'grat', bau = grat ? gratSeite : seite, o = bau(w, true), n = bau(w, false), x2 = grat ? o.maxU + 12 + n.maxU : o.U + (w.form === 'traufe' ? 8 : 14) + n.U;
   const linie = (p, q, ebene, mehr) => el.push({ typ: 'linie', ebene, punkte: [p, q], ...mehr });
   const text = (t, p, winkel = 0, ebene = 'TEXT', hoehe = H, links = false) => el.push({ typ: 'text', ebene, x: p[0], y: p[1], text: t, winkel, hoehe, ...(links ? { links } : {}) });
   const mass = (p, q, wert, d, name = '') => { // d = Versatz der Maßlinie [x, y]
@@ -141,6 +172,16 @@ export function falzvorlage(w) {
     for (const { p, hinten } of s.falten) linie(X(p[0]), X(p[1]), 'KANTEN', { falte: true, ...art(hinten) });
     if (s.zange) linie(X(s.zange[0]), X(s.zange[1]), 'HILFSLINIE', { zange: true });
     if (s.hilfe) linie(X(s.hilfe[0]), X(s.hilfe[1]), 'HILFSLINIE');
+    if (grat) { // schräger Rand, eigene Maße
+      s.rand.slice(1).forEach((q, i) => linie(X(s.rand[i]), X(q), 'HILFSLINIE'));
+      const st = v > 0 ? [0, w.falz, w.falz + w.um1, s.U] : [0, w.falz, s.U], l = Math.hypot(...s.gr), aus = [s.gr[0] / l, s.gr[1] / l];
+      st.slice(1).forEach((u, i) => { const [a, b] = [X([st[i], s.unten]), X([u, s.unten])].sort((p, q) => p[0] - q[0]); mass(a, b, u - st[i], [0, -5]); });
+      const p = [s.gr[0] + aus[0] * 5, s.gr[1] + aus[1] * 5], q = [s.hoch[0] + aus[0] * 5, s.hoch[1] + aus[1] * 5], g = Math.atan2(q[1] - p[1], v * (q[0] - p[0]));
+      linie(X(p), X(q), 'MASSE'); for (const e of [s.gr, s.hoch]) linie(X([e[0] + aus[0] * 2, e[1] + aus[1] * 2]), X([e[0] + aus[0] * 6.5, e[1] + aus[1] * 6.5]), 'MASSE');
+      text(`Aufkantung ${zahl(w.auf)}`, X([(p[0] + q[0]) / 2 + aus[0] * H, (p[1] + q[1]) / 2 + aus[1] * H]), Math.abs(g) > Math.PI / 2 ? g - Math.sign(g) * Math.PI : g, 'MASSE');
+      text(name, X([s.gr[0] / 2, s.unten - 5]), 0, 'TEXT', H * 1.1); text(v > 0 ? 'Schar traufseitig' : 'Schar firstseitig', X([s.gr[0] / 2, s.unten - 10]));
+      continue;
+    }
     // Rand der Schablone, hier geht das Blech weiter
     const traufe = w.form === 'traufe', wand = w.form === 'wand';
     const ganz = s.oben + (wand ? w.rueck : 0);
@@ -151,7 +192,7 @@ export function falzvorlage(w) {
     const stufen = v > 0 ? [0, w.falz, w.falz + w.um1, s.U] : [0, w.falz, s.U];
     stufen.slice(1).forEach((u, i) => { const [a, b] = [X([stufen[i], ganz]), X([u, ganz])].sort((p, q) => p[0] - q[0]); mass(a, b, u - stufen[i], [0, ab]); });
     const hoehe = (von, bis, d, name) => mass(X([-s.R, von]), X([-s.R, bis]), bis - von, [-v * d, 0], name);
-    if (traufe) hoehe(0, w.traufe, ab, 'Umschlag ');
+    if (traufe) hoehe(0, w.traufe, ab - 2, 'Umschlag ');
     else { hoehe(0, w.auf, ab + (w.kuerzer && v > 0 ? 7 : 0), wand ? 'Wand ' : 'Aufkantung '); if (w.kuerzer && v > 0) hoehe(w.auf - w.kuerzer, w.auf, ab - 2); }
     if (wand && w.rueck) hoehe(w.auf, ganz, ab, 'Rückk. ');
     text(name, X([0, s.unten - 5]), 0, 'TEXT', H * 1.1);
@@ -167,11 +208,14 @@ export function falzvorlage(w) {
     }
     return r;
   };
-  const flaeche = rahmenVon(), falten = w.form === 'traufe' ? null : faltWinkel(w.neigung).map(g => Math.round(g / GRAD));
+  const flaeche = rahmenVon(), falten = w.form === 'traufe' ? null : (w.form === 'wand' ? [90 * GRAD, (135 - w.neigung / 2) * GRAD] : faltWinkel(w.neigung)).map(g => Math.round(g / GRAD)), gw = grat ? gratWinkel(w.neigung, w.beta) : null, ganz = (l) => l.map(g => Math.round(g) + '°').join(', ');
   const zeilen = [`${falzName(w)}, Blick auf die Oberseite. Maße in mm, ohne Biegekorrektur`,
-    falten ? `Dachneigung ${zahl(w.neigung)}°. Faltlinien ${falten[0]}° und ${falten[1]}° ab der Dachfläche, ${w.form === 'wand' ? 'Wand' : 'Aufkantung'} ${Math.ceil(90 - w.neigung - 0.15)}° kanten` : 'Zuerst verfalzen, dann das Scharende umschlagen, zuletzt den Viertelkreis nach hinten abkanten',
+    grat ? `Dachneigung ${zahl(w.neigung)}°, Grat ${zahl(w.beta)}° zur Traufe. Faltlinien ab der Falzrichtung: traufseitig ${ganz(gw.unten.falten)}, firstseitig ${ganz(gw.oben.falten)}`
+      : falten ? `Dachneigung ${zahl(w.neigung)}°. Faltlinien ${falten[0]}° und ${falten[1]}° ab der Dachfläche, ${w.form === 'wand' ? 'Wand' : 'Aufkantung'} ${Math.ceil(90 - w.neigung - 0.15)}° kanten` : 'Zuerst verfalzen, dann das Scharende umschlagen, zuletzt die Ecke nach hinten abkanten',
     `Schwarz schneiden, rot kanten${falten ? ', blau Quetschfalte' : ''}. Durchgezogen nach vorne, gestrichelt nach hinten`,
-    ...(w.form === 'wand' ? ['Blau gepunktet: Ansatz der Quetschfaltenzange, am Rand 3 mm versetzt'] : [])];
+    ...(w.form === 'wand' ? ['Gepunktet: Ansatz der Zange. Erst die Quetschfalte drücken, dann die Umschläge legen'] : []),
+    ...(w.form === 'traufe' ? ['Beide Spitzen 6 x 6 gekappt'] : []),
+    ...(grat ? [`Aufkantung ${Math.ceil(gw.kanten - 0.15)}° kanten, steht lotrecht an der Gratleiste. Am anderen Grat spiegelbildlich`] : [])];
   zeilen.forEach((z, i) => text(z, [flaeche.minX, flaeche.minY - 5 - i * 5], 0, 'TEXT', H * 0.9, true));
   return { elemente: el, cad: cadElemente(el), rahmen: rahmenVon(), flaeche };
 }

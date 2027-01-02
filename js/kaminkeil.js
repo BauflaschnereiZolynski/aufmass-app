@@ -7,6 +7,7 @@ import { fensterbank } from './fensterbank.js';
 import { falzvorlage } from './falze.js';
 import { einteilungsplan } from './einteilungsbild.js';
 import { attikaplan } from './attikabild.js';
+import { ziegelkaminplan } from './ziegelkaminbild.js';
 
 const GRAD = Math.PI / 180;
 const zahl = (w, stellen = 1) => w.toFixed(stellen).replace('.', ',');
@@ -216,7 +217,7 @@ export function kaminkeil(w) {
   }
   const angaben = `Dachneigung ${zahl(w.neigung).replace(',0', '')}°, Kaminbreite ${cm(B)}, Keilhöhe ${cm(h)}, Keiltiefe ${cm(t)}, Aufkantung ${cm(AUF)}, Dachblech ${cm(DACH)}, Überstand ${cm(UEB)}, freie Fläche ${cm(FL)}, Radius ${cm(R)}`;
   const zugText = ZUGABEN.filter(([n]) => zug(n)).map(([n, name]) => `${name} ${w.zugabe[n].art} ${cm(zug(n))}`);
-  const zeilen = [`Kaminkeil, Kaminecke ${w.ecke}, Sichtseite. Maße in cm am Bau, Zeichnung in mm. auf = zur Sichtseite`, angaben,
+  const zeilen = [`Kaminverwahrung Blechdach, Kaminecke ${w.ecke}, Sichtseite. Maße in cm am Bau, Zeichnung in mm. auf = zur Sichtseite`, angaben,
     'Zugaben: ' + (zugText.join(', ') || 'keine'),
     `Blech ${zahl(s)} mm, ` + (korrektur ? 'Umriss mit Biegekorrektur (Schröder POS3000), Kantlinie = Biegemitte' : 'ohne Biegekorrektur (unter 1 mm)')];
   const unten = rahmen.minY - 2.5 * H, links = rahmen.minX;
@@ -225,9 +226,9 @@ export function kaminkeil(w) {
 }
 
 const fertig = new Map();
-/** Abwicklung zu einem Element des Blatts, gemerkt, damit das Zeichnen flüssig bleibt. art: 'kaminkeil' (auch ohne Angabe) 'fensterbank' (v78), 'falz' (v79) 'einteilung' (v80) oder 'attika' (v83). */
+/** Abwicklung zu einem Element des Blatts, gemerkt, damit das Zeichnen flüssig bleibt. art: 'kaminkeil' (auch ohne Angabe) 'fensterbank' (v78), 'falz' (v79) 'einteilung' (v80), 'attika' (v83) oder 'ziegelkamin' (v89). */
 export function verwahrungVon(el) {
-  const rechnen = { fensterbank, falz: falzvorlage, einteilung: einteilungsplan, attika: attikaplan }[el.art] || kaminkeil, k = (el.art || '') + JSON.stringify(el.werte);
+  const rechnen = { fensterbank, falz: falzvorlage, einteilung: einteilungsplan, attika: attikaplan, ziegelkamin: ziegelkaminplan }[el.art] || kaminkeil, k = (el.art || '') + JSON.stringify(el.werte);
   if (!fertig.has(k)) { if (fertig.size > 40) fertig.clear(); fertig.set(k, rechnen(el.werte)); }
   return fertig.get(k);
 }

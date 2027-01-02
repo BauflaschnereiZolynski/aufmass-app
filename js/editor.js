@@ -14,6 +14,7 @@ import { verwahrungVon, verwahrungZeichnen } from './kaminkeil.js';
 import { VORLAGE_JE_CM } from './details.js';
 import { einteilungSeiten } from './einteilungsbild.js';
 import { attikaSeiten } from './attikabild.js';
+import { ziegelkaminSeiten } from './ziegelkaminbild.js';
 import { CONFIG } from './config.js';
 
 const KANTLISTE_ZEILEN = 6; // Zeilen je Seite (jede Zeile mit Skizze des Teils)
@@ -1276,7 +1277,7 @@ export class Editor {
     const ziel = alt && this.elemente.includes(alt) ? alt : null;
     if (ziel) {
       let f = ziel.w / gr(ziel)[0];
-      if (ziel.art === 'einteilung' || ziel.art === 'attika') f = Math.min((BLATT_BREITE - 160) / b, (BLATT_HOEHE - KOPF_HOEHE - 160) / h); // v80: neue Dachgröße passt wieder aufs Blatt
+      if (['einteilung', 'attika', 'ziegelkamin'].includes(ziel.art)) f = Math.min((BLATT_BREITE - 160) / b, (BLATT_HOEHE - KOPF_HOEHE - 160) / h); // v80: neue Dachgröße passt wieder aufs Blatt
       Object.assign(ziel, { werte: el.werte, w: b * f, h: h * f });
     } else {
       const platz = BLATT_HOEHE - KOPF_HOEHE, f = Math.min((BLATT_BREITE - 160) / b, (platz - 160) / h);
@@ -1302,10 +1303,10 @@ export class Editor {
     let nr = 0;
     while (this.elemente.some(x => { const r = this._rahmen(x); return r.maxY > nr * SEITE && r.minY < nr * SEITE + BLATT_HOEHE; })) nr++;
     // v86: bei ungleichen Wänden stehen mehrere Profile links und die Leisten rechts, was nicht passt, kommt auf die nächste Seite
-    const viele = teile.some(t => t.rolle.includes('-'));
+    const viele = teile.some(t => t.rolle.includes('-')), klein = !teile.some(t => t.art); // klein: nur kleine Profile (Fassade), beide Spalten nutzen
     const platz = (t) => { // erster Platz, an dem nichts steht, auch auf den folgenden Seiten
       for (let k = 0; ; k++) {
-        const [x0, x1, x, y, hoch] = t.art ? [0, 0.56, 0.28, (nr + (k >> 1)) * SEITE + KOPF_HOEHE + 330 + (k % 2) * 820, 300] : [0.56, 1, 0.78, (nr + (k >> 2)) * SEITE + KOPF_HOEHE + 230 + (k % 4) * 400, 195];
+        const [x0, x1, x, y, hoch] = t.art ? [0, 0.56, 0.28, (nr + (k >> 1)) * SEITE + KOPF_HOEHE + 330 + (k % 2) * 820, 300] : klein && !(k & 1) ? [0, 0.5, 0.25, (nr + (k >> 3)) * SEITE + KOPF_HOEHE + 270 + ((k >> 1) % 4) * 400, 195] : klein ? [0.5, 1, 0.75, (nr + (k >> 3)) * SEITE + KOPF_HOEHE + 270 + ((k >> 1) % 4) * 400, 195] : [0.56, 1, 0.78, (nr + (k >> 2)) * SEITE + KOPF_HOEHE + 230 + (k % 4) * 400, 195];
         if (!this.elemente.some(e => { const r = this._rahmen(e); return r.maxX > x0 * BLATT_BREITE && r.minX < x1 * BLATT_BREITE && r.maxY > y - hoch && r.minY < y + hoch; })) return [BLATT_BREITE * x, y];
       }
     };
@@ -1326,7 +1327,7 @@ export class Editor {
   }
   /** v80: Seiten, die eine Einteilung im PDF hinten anhängt (Scharenliste, Haftenplan) */
   _einteilungSeiten() {
-    return this.verwahrungen().filter(el => el.art === 'einteilung' || el.art === 'attika').flatMap(el => { try { const d = verwahrungVon(el); return el.art === 'attika' ? attikaSeiten(d, verwahrungZeichnen) : einteilungSeiten(d); } catch { return []; } });
+    return this.verwahrungen().filter(el => ['einteilung', 'attika', 'ziegelkamin'].includes(el.art)).flatMap(el => { try { const d = verwahrungVon(el); return el.art === 'ziegelkamin' ? ziegelkaminSeiten(d) : el.art === 'attika' ? attikaSeiten(d, verwahrungZeichnen) : einteilungSeiten(d); } catch { return []; } });
   }
   verwahrungen() { return this.elemente.filter(el => el.typ === 'verwahrung'); }
 
